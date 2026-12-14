@@ -379,7 +379,7 @@ impl Desk {
             killed: false,
             budget: Budget {
                 remaining_artifacts: 256,
-                remaining_cost: 256 * 1,
+                remaining_cost: 256,
                 cost_per_artifact: 1,
             },
             memory: BTreeMap::new(),
@@ -514,6 +514,7 @@ impl Desk {
         self.store(kind, OperatingRole::Assess, &snapshot_id, &payload, vintage.decision_ms, None, true)
     }
 
+    #[allow(clippy::too_many_arguments)] // leakage flags stay positional so one cannot be skipped
     fn leakage(
         &mut self,
         vintage: Vintage,
@@ -804,6 +805,7 @@ impl Desk {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)] // artifact fields stay positional so a store call cannot omit one
     fn store(
         &mut self,
         kind: ArtifactKind,

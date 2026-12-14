@@ -7,6 +7,8 @@
 //! Posture: Exports sign_hybrid, verify_hybrid, sign_sha256_hybrid, and verify_sha256_hybrid. SHA-256 is not an authenticity check by itself. Domains must not depend on this crate.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod crypto;
 pub mod pqc;

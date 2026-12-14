@@ -2,6 +2,8 @@
 //!
 //! Posture: Risk constrains a proposal. It does not broadcast and it does not seal AuthorizedPlan. skye does not call this crate.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod risk_conductor;
 pub mod asset_quality_filter;

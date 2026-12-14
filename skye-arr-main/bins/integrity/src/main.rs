@@ -29,6 +29,8 @@
 //! Posture: keygen, trap, and baseline are not Landlock-confined. check and watch ask the adapter to confine. This process does not trade. check re-reads FS_APPEND_FL before it loads a chain tip.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![deny(rust_2018_idioms)]
 
 use adapter_integrity::{crypto, lifecycle, trap, watchdog};

@@ -162,6 +162,9 @@ struct Lifecycle {
 }
 
 impl<S: ConfigSource> SkyeBase<S> {
+    // The nine arguments are the existing base record. Splitting them would
+    // break every caller without changing behavior, so the lint stays suppressed.
+    #[allow(clippy::too_many_arguments)]
     #[doc = "New."] pub fn new(
         component: impl Into<String>,
         version: impl Into<String>,

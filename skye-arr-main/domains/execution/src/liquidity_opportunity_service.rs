@@ -277,7 +277,7 @@ impl LiquidityOpportunityService {
                 && candidate.liquidity_atomic < self.policy.maximum_liquidity_atomic
                 && candidate.volume_atomic > self.policy.minimum_volume_atomic
         }).collect();
-        candidates.sort_by(|left, right| right.volume_atomic.cmp(&left.volume_atomic));
+        candidates.sort_by_key(|item| std::cmp::Reverse(item.volume_atomic));
         for candidate in candidates.into_iter().take(self.policy.discovery_limit) {
             validate_opportunity(&candidate, &self.policy)?;
             {

@@ -16,6 +16,8 @@
 //! Posture: Regime and risk run before the policy threshold. The decision is journaled before it is visible. This domain does not call a chain method. skye does not evaluate it.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 #[cfg(feature = "learned-policy")]
 pub mod learned;
@@ -442,7 +444,7 @@ where
             state.journal_ack = true;
             state.mark_hybrid_signed(proof);
         } else {
-            drop(proof);
+            let _ = proof;
         }
         state.records_written = state.records_written.saturating_add(1);
         Ok(SensoryOutcome {
@@ -640,11 +642,11 @@ fn lock_state<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 mod hybrid_gate {
     use super::*;
 
-    pub struct VerifiedHybrid {
+    pub(super) struct VerifiedHybrid {
         _priv: (),
     }
 
-    pub fn verified<S: DualSigner>(
+    pub(super) fn verified<S: DualSigner>(
         signer: &S,
         msg: &[u8],
         sig: &port_sensory::HybridSignatureHex,

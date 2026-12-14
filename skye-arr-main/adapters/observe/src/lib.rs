@@ -7,6 +7,8 @@
 //!
 //! Posture: core_pq_adapter is always compiled. The core-pq feature is an empty alias. This crate does not start the dashboard and does not broadcast.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod core_mcp_adapter;
 pub mod core_pq_adapter;

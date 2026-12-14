@@ -3,6 +3,8 @@
 //!
 //! Posture: No network client is bundled. desk emits artifacts. mind_adapter is not called by skye.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod desk;
 pub mod mind_adapter;

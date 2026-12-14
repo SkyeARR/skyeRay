@@ -13,6 +13,8 @@
 
 #![allow(unsafe_code)]
 
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod notif_state;
 mod user_notif;
 
@@ -85,7 +87,7 @@ fn args_from_context(uctx: *mut libc::c_void) -> (u64, u64) {
         let ctx = unsafe { &*(uctx as *const libc::ucontext_t) };
         let rdi = ctx.uc_mcontext.gregs[libc::REG_RDI as usize] as u64;
         let rsi = ctx.uc_mcontext.gregs[libc::REG_RSI as usize] as u64;
-        return (rdi, rsi);
+        (rdi, rsi)
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
@@ -376,8 +378,7 @@ pub fn arm_sigio_probe() -> io::Result<()> {
                 (flags | libc::O_ASYNC) as libc::c_long,
             )
         };
-        let mut byte = [b'x'];
-        let wrote = libc::write(fds[1], byte.as_mut_ptr() as *const libc::c_void, 1);
+        let wrote = libc::write(fds[1], b"x".as_ptr().cast::<libc::c_void>(), 1);
         let err = io::Error::last_os_error();
         libc::close(fds[0]);
         libc::close(fds[1]);

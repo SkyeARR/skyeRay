@@ -149,7 +149,7 @@ impl DynamicBufferCalculator {
             if let Some(v)=s.flights.get(&cfg.price_asset_id){(v.clone(),false,stale)}else{
                 let v=Arc::new((Mutex::new(Flight{done:false,result:None}),Condvar::new()));
                 s.flights.insert(cfg.price_asset_id.clone(),v.clone());s.stats.fetch_misses+=1;(v,true,stale)}};
-        if !owner{let(m,c)=&*slot;let mut f=m.lock().unwrap_or_else(|poisoned| poisoned.into_inner());while !f.done{f=c.wait(f).unwrap_or_else(|poisoned| poisoned.into_inner());}return f.result.clone().unwrap().map(|(p,s,b)|(p,true,s,b));}
+        if !owner{let(m,c)=&*slot;let mut f=m.lock().unwrap_or_else(|poisoned| poisoned.into_inner());while !f.done{f=c.wait(f).unwrap_or_else(|poisoned| poisoned.into_inner());}return f.result.clone().ok_or_else(|| BufferError("flight finished without a result".into()))?.map(|(p,s,b)|(p,true,s,b));}
         let fetched=self.source.price_quote_atomic(&cfg.price_asset_id,cfg.quote_scale,self.policy.fetch_timeout);
         let result=match fetched{Ok(price)if price>0=>{self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).cache.insert(cfg.price_asset_id.clone(),CacheEntry{price,inserted:Instant::now()});Ok((price,false,false))},_
         =>{let mut s=self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());s.stats.fetch_errors+=1;if let Some(c)=stale_value{if c.inserted.elapsed()<=self.policy.stale_ttl{s.stats.stale_uses+=1;Ok((c.price,true,false))}else{s.stats.fallbacks_used+=1;Ok((cfg.fallback_price_quote_atomic,false,true))}}else{s.stats.fallbacks_used+=1;Ok((cfg.fallback_price_quote_atomic,false,true))}}};

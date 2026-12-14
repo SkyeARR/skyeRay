@@ -2,6 +2,8 @@
 //!
 //! Posture: The mission binary refuses a live run before this runner. A dry run journals and returns. This library does not open a sandbox by itself.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod mission_runner;
 

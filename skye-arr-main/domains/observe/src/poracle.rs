@@ -570,11 +570,13 @@ mod tests {
 
     #[test]
     fn get_price_does_not_return_a_degraded_principal() {
-        let mut config = OracleConfig::default();
-        config.max_retries = 0;
-        config.source_timeout = Duration::from_millis(200);
-        config.journal_timeout = Duration::from_millis(200);
-        config.retry_base = Duration::from_millis(1);
+        let config = OracleConfig {
+            max_retries: 0,
+            source_timeout: Duration::from_millis(200),
+            journal_timeout: Duration::from_millis(200),
+            retry_base: Duration::from_millis(1),
+            ..OracleConfig::default()
+        };
         let oracle = PriceOracle::new(Arc::new(Quiet), Arc::new(EmptyStore), config).expect("oracle");
         oracle.register_symbol("SOL", SymbolConfig {
             source_id: None,
@@ -587,9 +589,11 @@ mod tests {
 
     #[test]
     fn a_static_fallback_is_not_a_price_without_a_principal() {
-        let mut config = OracleConfig::default();
-        config.max_retries = 0;
-        config.source_timeout = Duration::from_millis(50);
+        let config = OracleConfig {
+            max_retries: 0,
+            source_timeout: Duration::from_millis(50),
+            ..OracleConfig::default()
+        };
         let oracle = PriceOracle::new(Arc::new(Quiet), Arc::new(EmptyStore), config).expect("oracle");
         oracle.register_symbol("SOL", SymbolConfig {
             source_id: None,

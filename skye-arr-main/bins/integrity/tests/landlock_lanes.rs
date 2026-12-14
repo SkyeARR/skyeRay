@@ -5,6 +5,8 @@
 
 #![cfg(target_os = "linux")]
 
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 use std::process::Command;
 
 fn watchdog() -> Command {

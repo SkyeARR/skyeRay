@@ -218,6 +218,7 @@ impl MetricEvent {
 }
 
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // Metric carries the sample; boxing every arm would change the journal shape
 #[doc = "Journal Event."] pub enum JournalEvent {
     #[doc = "Init."] Init {
         #[doc = "Version."] version: &'static str,

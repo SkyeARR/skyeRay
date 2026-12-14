@@ -358,7 +358,10 @@ impl TrendTracker {
 
 impl Default for TrendTracker {
     fn default() -> Self {
-        Self::new(DEFAULT_WINDOW_SIZE).expect("default trend configuration is valid")
+        // DEFAULT_WINDOW_SIZE is inside 2..=1_000_000, so `new` accepts it.
+        #[allow(clippy::expect_used)]
+        let tracker = Self::new(DEFAULT_WINDOW_SIZE).expect("default trend configuration is valid");
+        tracker
     }
 }
 

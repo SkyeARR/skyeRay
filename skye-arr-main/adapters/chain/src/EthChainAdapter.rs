@@ -296,7 +296,7 @@ where S: RpcSelector, A: AddressCodec, H: CryptographicHasher,
         let started = Instant::now();
         let rpc = self.selector.select_for_execution("ethereum")?;
         let tx_hash = rpc.send_raw_transaction(&transaction, self.config.rpc_timeout)
-            .map_err(|error| { self.selector.mark_failure("ethereum", classify_failure(&error)); error })?;
+            .inspect_err(|error| { self.selector.mark_failure("ethereum", classify_failure(error)); })?;
         let verify = self.hasher.digest_hex(transaction.as_bytes())?;
         if verify != commitment {
             return Err(EthError::new(ErrorKind::PolicyViolation,
@@ -347,7 +347,7 @@ where S: RpcSelector, A: AddressCodec, H: CryptographicHasher,
         }
     }
 
-    pub fn estimate_fee(&self) -> Result<FeeEstimate, EthError> {
+    #[doc = "Estimate fee."] pub fn estimate_fee(&self) -> Result<FeeEstimate, EthError> {
         let rpc = self.selector.select_for_execution("ethereum")?;
         let data = rpc.fee_data(self.config.health_timeout)?;
         if data.base_fee_per_gas_wei == 0 {

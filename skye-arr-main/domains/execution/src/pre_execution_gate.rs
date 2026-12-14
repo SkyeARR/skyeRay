@@ -520,8 +520,10 @@ mod tests {
 
     #[test]
     fn forbidden_regime_is_rejected() {
-        let mut policy = GatePolicy::default();
-        policy.forbidden_regimes = vec!["PANIC".into()];
+        let policy = GatePolicy {
+            forbidden_regimes: vec!["PANIC".into()],
+            ..GatePolicy::default()
+        };
         let gate = PreExecutionGate::new(vec![], Arc::new(OkJournal), policy).expect("gate");
         let context = EvaluationContext {
             attributes: BTreeMap::from([("regime".into(), "PANIC".into())]),
@@ -534,8 +536,10 @@ mod tests {
 
     #[test]
     fn untrusted_signal_attributes_cannot_mask_trusted_policy_values() {
-        let mut policy = GatePolicy::default();
-        policy.forbidden_regimes = vec!["PANIC".into()];
+        let policy = GatePolicy {
+            forbidden_regimes: vec!["PANIC".into()],
+            ..GatePolicy::default()
+        };
         let gate = PreExecutionGate::new(vec![], Arc::new(OkJournal), policy).expect("gate");
         let signal = signal(BTreeMap::from([
             ("regime".into(), "SAFE".into()),

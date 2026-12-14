@@ -74,7 +74,13 @@ fn patterns() -> &'static [Pattern] {
         ]
         .into_iter()
         .map(|(re, why)| Pattern {
-            re: Regex::new(re).expect("scan pattern"),
+            re: match Regex::new(re) {
+                Ok(re) => re,
+                Err(err) => {
+                    eprintln!("scan pattern rejected: {err}");
+                    std::process::exit(2);
+                }
+            },
             why,
         })
         .collect()
@@ -95,7 +101,7 @@ pub(crate) fn has_scan_ext(name: &str) -> bool {
 
 pub(crate) fn is_dependency_manifest(name: &str) -> bool {
     let base = base_name(name);
-    MANIFESTS.iter().any(|n| *n == base)
+    MANIFESTS.contains(&base)
 }
 
 pub(crate) fn scan_content(path: &Path) -> Vec<(Severity, String)> {

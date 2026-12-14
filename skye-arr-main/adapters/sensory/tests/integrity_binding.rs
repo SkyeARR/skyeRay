@@ -6,6 +6,8 @@
 //! Posture: Signs with sign_hybrid and verifies with verify_hybrid. A tampered artifact must fail. This test does not contact an exchange.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use adapter_integrity::{gen_keypair, sign_hybrid, verify_hybrid, DOMAIN_CTX};
 use adapter_sensory::{AppendOnlyFileSink, IntegrityArtifactVerifier, IntegrityDualSigner};

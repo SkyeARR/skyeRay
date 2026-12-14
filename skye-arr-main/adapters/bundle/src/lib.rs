@@ -8,6 +8,8 @@
 //! `cc -std=c99 -O2 -ffp-contract=off -o ordinance ordinance.c -lm`.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use std::fs;
 use std::io::Read;
@@ -198,6 +200,221 @@ pub fn fuzz_manifest(data: &[u8]) {
     let _ = parse_manifest(data);
 }
 
+/// Remote inscription download and remote compilation stay blocked.
+pub const REMOTE_IMPORT_BLOCK: &str =
+    "remote bundle import blocked pending multi-indexer consensus and legal review";
+
+/// Why stage A will not fetch or compile a remote bundle.
+pub fn remote_import_blocked() -> &'static str {
+    REMOTE_IMPORT_BLOCK
+}
+
+/// Limits passed to `sandbox-exec`. The helper also caps these.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ResourceLimits {
+    /// Wall-clock timeout. The parent kills the child.
+    pub timeout: Duration,
+    /// `RLIMIT_AS` bytes.
+    pub memory_bytes: u64,
+    /// `RLIMIT_CPU` seconds.
+    pub cpu_seconds: u64,
+    /// `RLIMIT_NPROC`.
+    pub max_processes: u64,
+}
+
+impl ResourceLimits {
+    /// Defaults: 20s wall, 512 MiB, 20s CPU, 256 processes.
+    pub fn default_runner() -> Self {
+        Self {
+            timeout: Duration::from_secs(20),
+            memory_bytes: 512 * 1024 * 1024,
+            cpu_seconds: 20,
+            max_processes: 256,
+        }
+    }
+}
+
+/// What `run_verified_model` will spawn. The prompt is one argv, never a shell.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SpawnPlan {
+    /// `sandbox-exec`.
+    pub program: PathBuf,
+    /// Arguments, including the runner, model, tokenizer, and prompt.
+    pub args: Vec<String>,
+    /// Parent timeout.
+    pub timeout: Duration,
+}
+
+/// Local, already-verified model run.
+///
+/// `model_path` and `tokenizer_path` must be absolute files in one directory
+/// whose `manifest.json` hashes match. `SKYE_MODEL_RUNNER` is the runner.
+/// `SKYE_SANDBOX_EXEC` is the `sandbox-exec` helper. Output is returned as
+/// text and is not stored.
+pub fn run_verified_model(
+    model_path: &Path,
+    tokenizer_path: &Path,
+    prompt: &str,
+) -> Result<String, BundleError> {
+    let runner = env_path("SKYE_MODEL_RUNNER")?;
+    let helper = env_path("SKYE_SANDBOX_EXEC")?;
+    run_verified_model_with(
+        model_path,
+        tokenizer_path,
+        prompt,
+        &runner,
+        &helper,
+        &ResourceLimits::default_runner(),
+    )
+}
+
+/// Same as [`run_verified_model`] with explicit paths. Tests use this.
+pub fn run_verified_model_with(
+    model_path: &Path,
+    tokenizer_path: &Path,
+    prompt: &str,
+    runner: &Path,
+    helper: &Path,
+    limits: &ResourceLimits,
+) -> Result<String, BundleError> {
+    let plan = plan_verified_model(model_path, tokenizer_path, prompt, runner, helper, limits)?;
+    let mut command = Command::new(&plan.program);
+    command
+        .args(&plan.args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = command
+        .spawn()
+        .map_err(|_| BundleError::Refused("sandbox helper did not start"))?;
+    let status = wait_child(&mut child, plan.timeout)?;
+    if !status.success() {
+        return Err(BundleError::Refused("verified model runner failed"));
+    }
+    read_capped(child.stdout.take())
+}
+
+/// Build the argv. Does not spawn. Refuses URLs, shells, and unverified files.
+pub fn plan_verified_model(
+    model_path: &Path,
+    tokenizer_path: &Path,
+    prompt: &str,
+    runner: &Path,
+    helper: &Path,
+    limits: &ResourceLimits,
+) -> Result<SpawnPlan, BundleError> {
+    check_prompt(prompt)?;
+    local_file(model_path)?;
+    local_file(tokenizer_path)?;
+    local_file(runner)?;
+    local_file(helper)?;
+    if file_name_is(runner, &["sh", "bash", "dash", "zsh", "ksh", "csh"]) {
+        return Err(BundleError::Refused("runner is a shell"));
+    }
+    if !file_name_is(helper, &["sandbox-exec"]) {
+        return Err(BundleError::Refused("helper is not sandbox-exec"));
+    }
+    let model_dir = model_path
+        .parent()
+        .ok_or(BundleError::Refused("model path has no directory"))?;
+    let tokenizer_dir = tokenizer_path
+        .parent()
+        .ok_or(BundleError::Refused("tokenizer path has no directory"))?;
+    if model_dir != tokenizer_dir {
+        return Err(BundleError::Refused("model and tokenizer are not in one bundle"));
+    }
+    let manifest_path = model_dir.join("manifest.json");
+    let bytes = fs::read(&manifest_path).map_err(|_| BundleError::Refused("manifest is missing"))?;
+    let manifest = parse_manifest(&bytes)?;
+    verify_tree(model_dir, &manifest)?;
+    let model_name = file_name(model_path)?;
+    let tokenizer_name = file_name(tokenizer_path)?;
+    if !manifest.files.iter().any(|file| file.name == model_name)
+        || !manifest.files.iter().any(|file| file.name == tokenizer_name)
+    {
+        return Err(BundleError::Refused("path is not in the verified manifest"));
+    }
+    if limits.timeout.is_zero() || limits.timeout > Duration::from_secs(30) {
+        return Err(BundleError::Refused("timeout rejected"));
+    }
+    Ok(SpawnPlan {
+        program: helper.to_path_buf(),
+        args: vec![
+            "--as".into(),
+            limits.memory_bytes.to_string(),
+            "--cpu".into(),
+            limits.cpu_seconds.to_string(),
+            "--nproc".into(),
+            limits.max_processes.to_string(),
+            "--nofile".into(),
+            "32".into(),
+            "--".into(),
+            runner.to_string_lossy().into_owned(),
+            model_path.to_string_lossy().into_owned(),
+            tokenizer_path.to_string_lossy().into_owned(),
+            prompt.to_owned(),
+        ],
+        timeout: limits.timeout,
+    })
+}
+
+fn env_path(name: &str) -> Result<PathBuf, BundleError> {
+    match std::env::var(name) {
+        Ok(value) if !value.is_empty() => Ok(PathBuf::from(value)),
+        _ => Err(BundleError::Refused("runner path is not configured")),
+    }
+}
+
+fn local_file(path: &Path) -> Result<(), BundleError> {
+    let text = path
+        .to_str()
+        .ok_or(BundleError::Refused("path is not utf-8"))?;
+    if text.contains("://") || text.starts_with("http:") || text.contains('\0') {
+        return Err(BundleError::Refused("remote path rejected"));
+    }
+    if !path.is_absolute() {
+        return Err(BundleError::Refused("path must be absolute"));
+    }
+    for component in path.components() {
+        if matches!(component, std::path::Component::ParentDir) {
+            return Err(BundleError::Refused("path escapes its directory"));
+        }
+    }
+    if !path.is_file() {
+        return Err(BundleError::Refused("path is not a file"));
+    }
+    Ok(())
+}
+
+fn file_name(path: &Path) -> Result<&str, BundleError> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(BundleError::Refused("path has no file name"))
+}
+
+fn file_name_is(path: &Path, names: &[&str]) -> bool {
+    match file_name(path) {
+        Ok(name) => names.contains(&name),
+        Err(_) => false,
+    }
+}
+
+fn read_capped(stdout: Option<std::process::ChildStdout>) -> Result<String, BundleError> {
+    let mut stdout = stdout.ok_or(BundleError::Refused("runner has no output"))?;
+    let mut output = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        if output.len() > MAX_OUTPUT {
+            return Err(BundleError::Refused("runner output is too large"));
+        }
+        match stdout.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => output.extend_from_slice(&chunk[..n]),
+            Err(_) => return Err(BundleError::Refused("runner output unreadable")),
+        }
+    }
+    String::from_utf8(output).map_err(|_| BundleError::Refused("runner output is not utf-8"))
+}
 /// Fuzz entry for prompt bytes.
 pub fn fuzz_prompt(data: &[u8]) {
     if let Ok(text) = std::str::from_utf8(data) {
@@ -337,5 +554,16 @@ mod tests {
         fuzz_manifest(b"{");
         fuzz_prompt(b"ok");
         let _ = ORDINANCE_CC;
+        assert!(remote_import_blocked().contains("remote bundle import blocked"));
+        let limits = ResourceLimits::default_runner();
+        assert!(plan_verified_model(
+            Path::new("https://example.com/model.bin"),
+            Path::new("https://example.com/tokenizer.bin"),
+            "hello",
+            Path::new("/usr/bin/echo"),
+            Path::new("/usr/bin/sandbox-exec"),
+            &limits,
+        )
+        .is_err());
     }
 }

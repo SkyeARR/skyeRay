@@ -1,6 +1,8 @@
 //! Price-feed port. Adapters fetch quotes. Domains only see this contract.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 /// One quote in atomic units. No floating point.
 #[derive(Clone, Debug, Eq, PartialEq)]

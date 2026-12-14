@@ -2,6 +2,8 @@
 //!
 //! Posture: No socket and no signature. lineage uses WelfordAccumulator and StateSpaceWorker from this crate. skyebase and the ring buffer are not called by skye.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod skyebase;
 pub mod ring_buffer;

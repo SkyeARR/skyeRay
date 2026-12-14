@@ -2,6 +2,8 @@
 //!
 //! Posture: Identity and fee estimates. Execution methods refuse until an executor is supplied. skye does not supply one. The historical module name Etherumadapter stays.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 #[allow(non_snake_case)]
 pub mod Etherumadapter;

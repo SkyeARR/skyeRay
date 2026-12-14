@@ -21,7 +21,8 @@ impl AdapterRegistry{
  /// Boots every definition. Any `wait_ready` failure, a missing required
  /// adapter, or a failed boot journal append returns an error and leaves
  /// `booted` false. Partial success never marks the registry booted.
- pub(crate) fn boot(&self,definitions:Vec<(String,Arc<dyn ManagedAdapter>)>)->Result<(),RegistryError>{let started=Instant::now();{let s=self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());if s.shutting_down{return Err(RegistryError("cannot boot during shutdown".into()))}if s.booted{return Ok(())}} let mut loaded:Vec<(String,Arc<dyn ManagedAdapter>)>=Vec::with_capacity(definitions.len());
+ pub(crate) fn boot(&self,definitions:Vec<(String,Arc<dyn ManagedAdapter>)>)->Result<(),RegistryError>{let started=Instant::now();{let s=self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());if s.shutting_down{return Err(RegistryError("cannot boot during shutdown".into()))}
+if s.booted{return Ok(())}} let mut loaded:Vec<(String,Arc<dyn ManagedAdapter>)>=Vec::with_capacity(definitions.len());
  for(key,adapter)in definitions{adapter.wait_ready(self.policy.boot_timeout).map_err(|e|RegistryError(format!("adapter '{key}' failed to become ready: {}",e.0)))?;loaded.push((key,adapter));}
  for required in &self.policy.required_adapters{if !loaded.iter().any(|(key,_)|key==required){return Err(RegistryError(format!("required adapter '{required}' did not boot")))}}
  let registered=loaded.len();

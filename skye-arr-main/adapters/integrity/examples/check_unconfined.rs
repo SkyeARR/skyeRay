@@ -10,8 +10,16 @@ use std::process::ExitCode;
 
 fn main() -> anyhow::Result<ExitCode> {
     let mut args = std::env::args().skip(1);
-    let root = PathBuf::from(args.next().expect("usage: check_unconfined <dir> <pub>"));
-    let pub_path = PathBuf::from(args.next().expect("usage: check_unconfined <dir> <pub>"));
+    let Some(root_arg) = args.next() else {
+        eprintln!("usage: check_unconfined <dir> <pub>");
+        return Ok(ExitCode::from(2));
+    };
+    let Some(pub_arg) = args.next() else {
+        eprintln!("usage: check_unconfined <dir> <pub>");
+        return Ok(ExitCode::from(2));
+    };
+    let root = PathBuf::from(root_arg);
+    let pub_path = PathBuf::from(pub_arg);
     let pubs = vec![crypto::load_public(&pub_path)?];
     let wd = Watchdog::new(root, false, pubs)?;
     let diffs = wd.check_once(false)?;

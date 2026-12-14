@@ -2,6 +2,8 @@
 //!
 //! Posture: An empty or refused transaction is not broadcast. A caller that supplies a non-empty signed transaction can still broadcast. skye uses the memory factories, which refuse, and does not take that path.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod utxo_rpc_adapter;
 

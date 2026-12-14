@@ -172,7 +172,7 @@ pub fn gen_keypair() -> Result<(PublicBundle, PrivateBundle)> {
     }
 
     let ed_pub_hex = hex::encode(ed_vk.to_bytes());
-    let ml_pk_hex = hex::encode(&ml_pk_bytes);
+    let ml_pk_hex = hex::encode(ml_pk_bytes);
     let key_id = compute_key_id(&ed_pub_hex, &ml_pk_hex)?;
 
     let pub_bundle = PublicBundle {
@@ -209,7 +209,7 @@ impl PrivateBundle {
 
         let seed = decode_secret::<32>("Ed25519 seed", &self.ed25519_seed)?;
         let derived_hex = hex::encode(
-            Ed25519Sk::from_bytes(&*seed)
+            Ed25519Sk::from_bytes(&seed)
                 .verifying_key()
                 .to_bytes(),
         );
@@ -251,7 +251,7 @@ pub fn sign_hybrid(pb: &PrivateBundle, msg: &[u8]) -> Result<HybridSignature> {
     let derived = pb.to_public()?;
 
     let seed = decode_secret::<32>("Ed25519 seed", &pb.ed25519_seed)?;
-    let ed_sig = Ed25519Sk::from_bytes(&*seed).sign(msg);
+    let ed_sig = Ed25519Sk::from_bytes(&seed).sign(msg);
 
     let ml_sk_bytes = decode_secret::<SK_LEN>("ML-DSA-65 secret key", &pb.ml_dsa_65_sk)?;
     let ml_sk = ml_dsa_65::PrivateKey::try_from_bytes(*ml_sk_bytes)

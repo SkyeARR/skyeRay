@@ -2,6 +2,8 @@
 //!
 //! Posture: redact_endpoint strips userinfo, query strings, and secret-shaped path segments before a status string is shown. This crate does not sign and skye does not dial it.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod rpc_selector;
 pub mod high_quality_chain_connection;
@@ -42,7 +44,9 @@ pub(crate) fn redact_endpoint(endpoint: &str) -> String {
         .map(mask_segment)
         .collect::<Vec<_>>()
         .join("/");
-    let mut out = format!("{scheme}{authority}{path}");
+    let mut out = format!("{scheme}
+{authority}
+{path}");
     if query {
         out.push_str("?***");
     }
@@ -62,7 +66,9 @@ fn strip_userinfo(value: &str) -> String {
     let Some(at) = authority.rfind('@') else {
         return value.to_string();
     };
-    format!("{}{}{}", &value[..start], &authority[at + 1..], &value[end..])
+    format!("{}
+{}
+{}", &value[..start], &authority[at + 1..], &value[end..])
 }
 
 fn mask_segment(part: &str) -> String {

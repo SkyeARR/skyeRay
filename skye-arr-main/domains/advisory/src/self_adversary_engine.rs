@@ -284,7 +284,7 @@ impl SelfAdversaryEngine {
         let mut projected = state.rules.clone();
         for (key, rule) in &staged { projected.insert(key.clone(), rule.clone()); }
         let mut snapshot: Vec<_> = projected.into_iter().collect();
-        snapshot.sort_by(|left,right| right.1.confidence_ppm.cmp(&left.1.confidence_ppm));
+        snapshot.sort_by_key(|item| std::cmp::Reverse(item.1.confidence_ppm));
         snapshot.truncate(self.policy.maximum_persisted_rules);
         drop(state);
         // Zero-loss learning: journal and persist before applying rules in memory.
@@ -352,7 +352,7 @@ impl SelfAdversaryEngine {
         state.shutting_down = true; state.flush_in_progress = true;
         while state.analyzing { state = self.state_cv.wait(state).map_err(poison)?; }
         let mut rules: Vec<_> = state.rules.iter().map(|(k,v)|(k.clone(),v.clone())).collect();
-        rules.sort_by(|left,right| right.1.confidence_ppm.cmp(&left.1.confidence_ppm));
+        rules.sort_by_key(|item| std::cmp::Reverse(item.1.confidence_ppm));
         rules.truncate(self.policy.maximum_persisted_rules);
         let stats = self.stats(); drop(state);
         let result = self.store.save_atomic(&rules, self.policy.journal_timeout).and_then(|_| {
@@ -383,7 +383,7 @@ fn simulate_attack(trade:&ProposedTrade,attack_type:AttackType,seed:u64)->Attack
     AttackResult{attack_type,success,severity_ppm:severity,seed,duration_micros:micros(started.elapsed()),wall_ms:unix_ms()}
 }
 fn mitigation(kind:AttackType)->Mitigation{match kind{AttackType::Sandwich=>Mitigation::ReduceSize{factor_ppm:650_000},AttackType::FrontRun=>Mitigation::AddDelay{milliseconds:400},AttackType::BackRun=>Mitigation::IncreaseSlippageBuffer{basis_points:60},AttackType::LiquidityWithdraw=>Mitigation::RequireHigherMarketCap,AttackType::PriceSpoof=>Mitigation::RequireMultiSourcePrice}}
-fn generate_defenses(attacks:&[AttackResult])->Vec<Defense>{let mut seen=HashSet::new();let mut out=Vec::new();for attack in attacks{if seen.insert(attack.attack_type){out.push(Defense{attack_type:attack.attack_type,severity_ppm:attack.severity_ppm,adjustment:mitigation(attack.attack_type)});}}out.sort_by(|a,b|b.severity_ppm.cmp(&a.severity_ppm));out}
+fn generate_defenses(attacks:&[AttackResult])->Vec<Defense>{let mut seen=HashSet::new();let mut out=Vec::new();for attack in attacks{if seen.insert(attack.attack_type){out.push(Defense{attack_type:attack.attack_type,severity_ppm:attack.severity_ppm,adjustment:mitigation(attack.attack_type)});}}out.sort_by_key(|item| std::cmp::Reverse(item.severity_ppm));out}
 fn validate_trade(trade:&ProposedTrade,policy:&AdversaryPolicy)->Result<(),AdversaryError>{validated(&trade.asset_identifier,policy.max_identifier_len)?;validated(&trade.action,policy.max_identifier_len)?;if trade.size_multiplier_ppm==0{return Err(AdversaryError::invalid("size multiplier must be positive"));}Ok(())}
 fn fail_closed(detail:&str,elapsed:Duration)->AnalysisResult{AnalysisResult{should_proceed:false,survival_rate_ppm:0,defenses:Vec::new(),attack_count:0,successful_attacks:0,narrative:format!("adversary analysis error: {detail}"),analysis_micros:micros(elapsed)}}
 struct Lcg{state:u64}impl Lcg{fn new(seed:u64)->Self{Self{state:seed%233_280}}fn next_ppm(&mut self)->u32{self.state=(self.state*9_301+49_297)%233_280;((self.state*u64::from(PPM_SCALE))/233_280)as u32}}

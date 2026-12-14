@@ -7,6 +7,8 @@
 //! Posture: Market-data port. Sensory must not call a chain method from this contract. skye does not open a venue through it.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use std::time::Duration;
 

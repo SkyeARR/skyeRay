@@ -2,6 +2,8 @@
 //!
 //! Posture: Any invocation that is not dry-run with a manifest and a public key exits 2 before a sandbox or a chain client.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod dry_run;
 

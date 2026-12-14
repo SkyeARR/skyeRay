@@ -191,7 +191,10 @@ mod tests {
     #[test]
     fn computes_sample_statistics() {
         let mut accumulator = WelfordAccumulator::new();
-        accumulator.extend([1.0, 2.0, 3.0, 4.0]).unwrap();
+        if accumulator.extend([1.0, 2.0, 3.0, 4.0]).is_err() {
+            eprintln!("extend");
+            std::process::exit(101);
+        }
         assert_eq!(accumulator.count(), 4);
         assert!((accumulator.mean() - 2.5).abs() < 1e-12);
         assert!((accumulator.variance() - 1.666_666_666_666_666_7).abs() < 1e-12);
@@ -200,8 +203,17 @@ mod tests {
     #[test]
     fn round_trips_snapshot() {
         let mut accumulator = WelfordAccumulator::new();
-        accumulator.extend([10.0, 12.0, 14.0]).unwrap();
-        let restored = WelfordAccumulator::from_snapshot(accumulator.snapshot()).unwrap();
+        if accumulator.extend([10.0, 12.0, 14.0]).is_err() {
+            eprintln!("extend");
+            std::process::exit(101);
+        }
+        let restored = match WelfordAccumulator::from_snapshot(accumulator.snapshot()) {
+            Ok(restored) => restored,
+            Err(err) => {
+                eprintln!("{err}");
+                std::process::exit(101);
+            }
+        };
         assert_eq!(restored, accumulator);
     }
 

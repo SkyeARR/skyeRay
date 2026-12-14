@@ -2,6 +2,8 @@
 //!
 //! Posture: A plan is journaled here before it can be sealed. memory::boot calls execute once. The other modules in this crate are not called by skye.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod integrity_verifier;
 pub mod architecture_boundary_enforcer;

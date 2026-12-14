@@ -2,6 +2,8 @@
 //!
 //! Posture: Regime and trend observations. This crate does not submit an order. skye does not call it. It cannot see a future bar unless the caller hands it one.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod regime_detector;
 pub mod trend_tracker;

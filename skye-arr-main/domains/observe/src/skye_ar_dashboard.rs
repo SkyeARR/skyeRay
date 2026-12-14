@@ -1995,7 +1995,7 @@ mod tests {
         let ready = dashboard.get_execution_readiness().await;
         assert!(ready.ready);
         assert_eq!(ready.pqc_status, PqcStatus::Verified);
-        assert_eq!(dashboard.get_skye_status().policy_compliant, true);
+        assert!(dashboard.get_skye_status().policy_compliant);
     }
 
     #[tokio::test]

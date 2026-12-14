@@ -278,6 +278,7 @@ impl<G, C, R, M, A, H, S, J> YieldArbitrageController<G, C, R, M, A, H, S, J>
 where G: Gate, C: Consciousness, R: RegimeEngine, M: CapitalManager,
       A: AdapterRegistry, H: CryptographicHasher, S: StateStore, J: Journal
 {
+    #[allow(clippy::too_many_arguments)] // each type parameter is a separate port
     #[doc = "New."] pub fn new(gate: Arc<G>, consciousness: Arc<C>, regimes: Arc<R>, capital: Arc<M>,
         adapters: Arc<A>, hasher: Arc<H>, store: Arc<S>, journal: Arc<J>,
         profile: ChainProfile, config: YieldArbConfig) -> Result<Self, YieldArbError>

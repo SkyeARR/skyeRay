@@ -1,9 +1,10 @@
 #!/bin/sh
-# Local stand-in for the security-gates workflow.
-# Run from anywhere. The clippy gate is -D warnings on the signer, price,
-# and RPC crates. cargo audit and cargo deny cover the workspace lockfile.
+# Security gates. SBOM is best-effort and does not fail this script.
 set -eu
 cd "$(dirname "$0")/.."
-cargo clippy -p port-signer -p port-price -p port-bundle -p adapter-signer -p adapter-price -p adapter-jsonrpc -p adapter-bundle --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo audit
 cargo deny check
+cargo vet
+sh scripts/repro-check.sh
+sh scripts/sbom.sh

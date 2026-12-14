@@ -6,6 +6,8 @@
 //! Posture: The only unsafe syscall for the Landlock version probe. adapter-integrity forbids unsafe and calls this crate. A probe is not confinement and not a send.
 
 #![allow(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 /// Why [`probe`] could not read a Landlock ABI version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

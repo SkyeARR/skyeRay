@@ -253,7 +253,7 @@ unsafe fn veto_loop(listener: RawFd, report: RawFd) -> ! {
         let resp = libc::seccomp_notif_resp {
             id: notif.id,
             val: 0,
-            error: -(libc::EPERM as i32),
+            error: -libc::EPERM,
             flags: 0,
         };
         if libc::ioctl(listener, libc::SECCOMP_IOCTL_NOTIF_SEND, &resp) < 0 {

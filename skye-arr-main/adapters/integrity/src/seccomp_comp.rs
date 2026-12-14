@@ -282,7 +282,7 @@ mod tests {
                 && probe.setfl_nonblock == 0;
             let setown_veto = signal_lane::wait_for_veto(
                 |line| {
-                    signal_lane::veto_matches(line, libc::SYS_fcntl as i64, libc::F_SETOWN as u64)
+                    signal_lane::veto_matches(line, libc::SYS_fcntl, libc::F_SETOWN as u64)
                 },
                 std::time::Duration::from_secs(2),
             );
@@ -292,7 +292,7 @@ mod tests {
             };
             let kill = rustix::process::kill_process(parent, rustix::process::Signal::KILL);
             let kill_veto = signal_lane::wait_for_veto(
-                |line| signal_lane::veto_matches(line, libc::SYS_kill as i64, libc::SIGKILL as u64),
+                |line| signal_lane::veto_matches(line, libc::SYS_kill, libc::SIGKILL as u64),
                 std::time::Duration::from_secs(2),
             );
             let sent = rustix::process::pidfd_send_signal(&pidfd, rustix::process::Signal::URG);
@@ -313,12 +313,12 @@ mod tests {
             );
             let ioctl_owner = signal_lane::probe_sigio_ioctl_owner();
             let ioctl_owner_veto = signal_lane::wait_for_veto(
-                |line| signal_lane::veto_matches(line, libc::SYS_ioctl as i64, 0x8902),
+                |line| signal_lane::veto_matches(line, libc::SYS_ioctl, 0x8902),
                 std::time::Duration::from_secs(2),
             );
             let ioctl_async = signal_lane::probe_sigio_ioctl_async();
             let ioctl_async_veto = signal_lane::wait_for_veto(
-                |line| signal_lane::veto_matches(line, libc::SYS_ioctl as i64, 0x5452),
+                |line| signal_lane::veto_matches(line, libc::SYS_ioctl, 0x5452),
                 std::time::Duration::from_secs(2),
             );
             let ioctl_ok = matches!(ioctl_owner, Ok(code) if code == libc::EPERM)
@@ -385,7 +385,7 @@ mod tests {
             let kill = rustix::process::kill_process(parent, rustix::process::Signal::KILL);
             let trapped = signal_lane::take_sigsys();
             let veto = signal_lane::wait_for_veto(
-                |line| signal_lane::veto_matches(line, libc::SYS_kill as i64, libc::SIGKILL as u64),
+                |line| signal_lane::veto_matches(line, libc::SYS_kill, libc::SIGKILL as u64),
                 std::time::Duration::from_millis(200),
             );
             let trap_won = kill.is_err()

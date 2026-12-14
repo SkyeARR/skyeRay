@@ -376,9 +376,14 @@ where T: UdpTransport, R: Reconstructor, E: EvidenceSink, H: HealthSink,
 }
 
 fn parse_header(bytes: &[u8; SHRED_SIZE]) -> (u64, u32) {
-    let slot = u32::from_be_bytes(bytes[SLOT_OFFSET..SLOT_OFFSET + 4].try_into().unwrap()) as u64;
-    let index = u32::from_be_bytes(bytes[INDEX_OFFSET..INDEX_OFFSET + 4].try_into().unwrap());
+    let slot = be_u32(bytes, SLOT_OFFSET) as u64;
+    let index = be_u32(bytes, INDEX_OFFSET);
     (slot, index)
+}
+fn be_u32(bytes: &[u8], offset: usize) -> u32 {
+    let mut buf = [0u8; 4];
+    buf.copy_from_slice(&bytes[offset..offset + 4]);
+    u32::from_be_bytes(buf)
 }
 fn find_program(bytes: &[u8; SHRED_SIZE], program: &[u8; 32]) -> Option<usize> {
     bytes.windows(PROGRAM_ID_SIZE).position(|window| window == program)

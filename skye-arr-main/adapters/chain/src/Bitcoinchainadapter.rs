@@ -227,7 +227,7 @@ impl Psbt {
     /// existing token and does not write another record.
     fn commit_intent(&self, key: &[u8; 32], event: &JournalEvent, timeout: Duration)
         -> Result<JournaledBroadcast, ChainError>;
-    fn commit_completion(&self, key: &[u8; 32], txid: &str, event: &JournalEvent, timeout: Duration)
+    #[doc = "Commit completion."] fn commit_completion(&self, key: &[u8; 32], txid: &str, event: &JournalEvent, timeout: Duration)
         -> Result<(), ChainError>;
 }
 
@@ -239,18 +239,18 @@ pub struct JournaledBroadcast {
     key: [u8; 32],
 }
 impl JournaledBroadcast {
-    pub fn issued(key: [u8; 32]) -> Self { Self { key } }
-    pub fn key(&self) -> &[u8; 32] { &self.key }
+    #[doc = "Issued."] pub fn issued(key: [u8; 32]) -> Self { Self { key } }
+    #[doc = "Key."] pub fn key(&self) -> &[u8; 32] { &self.key }
 }
 
 #[derive(Clone, Debug)]
-pub enum BroadcastReconcile {
+#[doc = "BroadcastReconcile."] pub enum BroadcastReconcile {
     /// Nothing durable for this key. The caller may append once.
     Absent,
     /// The intent is durable and no completion was recorded. Do not append again.
     Ready(JournaledBroadcast),
     /// A completion is already durable. Do not send again.
-    Completed { txid: String },
+    Completed { #[doc = "Txid."] txid: String },
 }
 
 #[derive(Clone, Debug)]
@@ -332,7 +332,7 @@ where
         self.addresses.normalize(address.trim(), self.config.network)
     }
 
-    pub fn execute_raw(&self, tx: RawTransaction) -> Result<BroadcastReceipt, ChainError> {
+    #[doc = "Execute raw."] pub fn execute_raw(&self, tx: RawTransaction) -> Result<BroadcastReceipt, ChainError> {
         let intent = JournalEvent::RawBroadcastIntent { bytes: tx.0.len(),
             wall_ms: unix_ms(), monotonic_ms: millis(self.started.elapsed()) };
         self.send_journaled(tx, intent)    }
@@ -380,7 +380,7 @@ where
         self.send_journaled(verified.raw_transaction, intent)
     }
 
-    pub fn estimate_fee(&self) -> Result<FeeEstimate, ChainError> {
+    #[doc = "Estimate fee."] pub fn estimate_fee(&self) -> Result<FeeEstimate, ChainError> {
         let rpc = self.selector.select_for_execution("bitcoin")?;
         let value = rpc.estimate_smart_fee(
             self.config.confirmation_target_blocks, self.config.rpc_timeout)?;
@@ -389,7 +389,7 @@ where
         Ok(FeeEstimate { sat_per_vb: value.sat_per_vb, confidence: "rpc", strategy: "estimatesmartfee" })
     }
 
-    pub fn health(&self) -> Result<(), ChainError> {
+    #[doc = "Health."] pub fn health(&self) -> Result<(), ChainError> {
         let rpc = self.selector.select_for_execution("bitcoin")?;
         rpc.blockchain_info(self.config.rpc_timeout)    }
 
@@ -454,10 +454,7 @@ where
         // substitute: calling it here used to broadcast anyway.
         let _fallback_is_not_a_send_path = &self.fallback_rpc;
         let _ = _fallback_is_not_a_send_path;
-        let client = match self.selector.select_for_execution("bitcoin") {
-            Ok(client) => client,
-            Err(error) => return Err(error),
-        };
+        let client = self.selector.select_for_execution("bitcoin")?;
         let txid = match client.send_raw_transaction(&transaction, self.config.broadcast_timeout) {
             Ok(value) => value,
             Err(error) => {

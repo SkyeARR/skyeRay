@@ -577,9 +577,9 @@ impl OrchestrationHarness {
             cumulative_pnl_atomic: state.cumulative_pnl_atomic,
             target_profit_atomic: self.policy.target_profit_atomic,
             total_trades: state.total_trades,
-            win_rate_ppm: if state.wins + state.losses == 0 { 0 } else {
-                i64::try_from(state.wins.saturating_mul(PPM_SCALE as u64)
-                    / (state.wins + state.losses)).unwrap_or(PPM_SCALE) },
+            win_rate_ppm: state.wins.saturating_mul(PPM_SCALE as u64)
+                .checked_div(state.wins + state.losses)
+                .map_or(0, |rate| i64::try_from(rate).unwrap_or(PPM_SCALE)),
             maximum_drawdown_atomic: state.maximum_drawdown_atomic,
             restart_count: state.restart_count,
             acceleration_active: self.accelerator.active(),

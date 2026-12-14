@@ -1,6 +1,8 @@
 //! Spawns `skye` and checks the trading sandbox fails closed when Landlock
 //! cannot be enforced, and does not claim success on a kernel that refused it.
 
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 use std::process::Command;
 
 fn fail(msg: &str) -> ! {

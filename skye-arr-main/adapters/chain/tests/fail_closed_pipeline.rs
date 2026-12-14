@@ -2,6 +2,8 @@
 //!
 //! Posture: Includes safety_pipeline by path so this crate does not depend on a domain crate. The included tests do not open a network. seal_authorized still has that one call site.
 #![allow(unreachable_pub)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #[path = "../../../domains/safety/src/safety_pipeline.rs"]
 mod safety_pipeline;
 

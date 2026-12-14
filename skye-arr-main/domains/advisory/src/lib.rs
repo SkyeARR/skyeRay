@@ -2,6 +2,8 @@
 //!
 //! Posture: Proposals only. They do not authorize and they do not broadcast. lineage calls EmotionEngine and SelfEvolutionLoop from the names re-exported here. The other modules are not called by skye.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod autonomous_signal_generator;
 pub mod competitive_intelligence;

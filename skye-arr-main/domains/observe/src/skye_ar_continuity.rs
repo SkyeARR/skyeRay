@@ -426,7 +426,7 @@ impl<J: Journal, C: Clock> SkyeArContinuity<J, C> {
           .map_err(io_error("Directory sync failed"))?;
 
         let written = fs::read_to_string(&self.state_path).await.ok();
-        if written.as_ref().map_or(true, |s| s.len() < json_text.len()) {
+        if written.as_ref().is_none_or(|s| s.len() < json_text.len()) {
             return Err(SkyeArContinuityError::with_context(
                 "Persist verify failed: file shorter than written content",
                 json!({"expected": json_text.len(), "actual": written.as_ref().map_or(0, String::len), "path": self.state_path}),
@@ -442,7 +442,8 @@ fn trim<T>(items: &mut VecDeque<T>, max: usize) {
     while items.len() > max { items.pop_front(); }
 }
 fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
-    PathBuf::from(format!("{}{}", path.display(), suffix))
+    PathBuf::from(format!("{}
+{}", path.display(), suffix))
 }
 
 #[cfg(all(test, unix))]

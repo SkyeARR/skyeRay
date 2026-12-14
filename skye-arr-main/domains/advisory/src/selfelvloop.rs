@@ -584,6 +584,7 @@ where
         result
     }
 
+    #[allow(clippy::too_many_arguments)] // one field per cycle fact; a struct would be a second event type
     fn record_cycle(
         &self,
         cycle_id: u64,

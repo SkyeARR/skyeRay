@@ -19,6 +19,7 @@ use subtle::ConstantTimeEq;
 /// alone is not enough; the grant is checked in addition to the key.
 /// Classification itself is `route_requires_operator`: every `ApiRoute` arm
 /// says operator or not, so a new handler cannot skip the check.
+#[allow(dead_code)] // live check is route_requires_operator; this list is the operator table it must match
 const OPERATOR_ROUTES: &[&str] = &[
     "/assess",
     "/oracle/lock",
@@ -326,8 +327,8 @@ impl skyear_api {
           if !state.running || state.shutting_down { return Err(ApiError{status:503,message:"API unavailable".into()}); } }
         if request.method==Method::Options { return Ok((204,BTreeMap::new())); }
         if !self.authorized(request) { return Err(ApiError{status:401,message:"unauthorized".into()}); }
-        if request.method==Method::Post {
-            if !self.take_token(request,path) { return Err(ApiError{status:429,message:"too many requests".into()}); }
+        if request.method==Method::Post && !self.take_token(request,path) {
+            return Err(ApiError{status:429,message:"too many requests".into()});
         }
         let Some(route) = parse_route(request.method, path) else {
             return Err(ApiError{status:404,message:"not found".into()});

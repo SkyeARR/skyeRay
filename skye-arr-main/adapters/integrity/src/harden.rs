@@ -531,7 +531,7 @@ fn sigkill_canary(
         )),
         Err(err) if err.raw_os_error() == libc::EPERM && !user_notif => Ok("EPERM"),
         Err(err) if err.raw_os_error() == libc::EPERM => match signal_lane::wait_for_veto(
-            |line| signal_lane::veto_matches(line, libc::SYS_kill as i64, libc::SIGKILL as u64),
+            |line| signal_lane::veto_matches(line, libc::SYS_kill, libc::SIGKILL as u64),
             std::time::Duration::from_secs(2),
         ) {
             Ok(true) => Ok("USER_NOTIF"),
@@ -616,7 +616,7 @@ fn fcntl_owner_canary(user_notif: bool) -> Result<()> {
         return Ok(());
     }
     match signal_lane::wait_for_veto(
-        |line| signal_lane::veto_matches(line, libc::SYS_fcntl as i64, libc::F_SETOWN as u64),
+        |line| signal_lane::veto_matches(line, libc::SYS_fcntl, libc::F_SETOWN as u64),
         std::time::Duration::from_secs(2),
     ) {
         Ok(true) => Ok(()),
@@ -655,7 +655,7 @@ fn ioctl_owner_canary(user_notif: bool) -> Result<()> {
     }
     for request in [0x8902u64, 0x5452u64] {
         match signal_lane::wait_for_veto(
-            |line| signal_lane::veto_matches(line, libc::SYS_ioctl as i64, request),
+            |line| signal_lane::veto_matches(line, libc::SYS_ioctl, request),
             std::time::Duration::from_secs(2),
         ) {
             Ok(true) => {}

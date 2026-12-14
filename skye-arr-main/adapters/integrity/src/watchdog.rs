@@ -203,6 +203,7 @@ pub fn check_confined(
 }
 
 /// See [`check_confined`] for the pre-opened alert descriptor contract.
+#[allow(clippy::too_many_arguments)] // pre-opened descriptors stay positional so one cannot be defaulted away
 pub fn watch_confined(
     root: PathBuf,
     alert: fs::File,
@@ -697,7 +698,8 @@ impl Watchdog {
 
     fn emit(&self, a: &Alert) {
         let line = format!(
-            "[{}] {:<4} {} :: {}",
+            "[{}] {:<4}
+{} :: {}",
             Utc::now().format("%Y-%m-%d %H:%M:%S"),
             a.sev.as_str(),
             one_line(&a.rel),
@@ -735,7 +737,7 @@ impl Watchdog {
         if src.symlink_metadata().is_err() {
             return;
         }
-        let flat = rel.replace('/', "__").replace('\\', "__");
+        let flat = rel.replace(['/', '\\'], "__");
         for i in 0..1_000u32 {
             let name = if i == 0 {
                 flat.clone()
@@ -867,6 +869,7 @@ impl Watchdog {
         self.note_symlink_and_scan(alerts, abs, rel, name, None, &obs);
     }
 
+    #[allow(clippy::too_many_arguments)] // observation context stays positional so a flag cannot be skipped
     fn note_known(
         &self,
         alerts: &mut Vec<Alert>,
@@ -997,7 +1000,7 @@ impl Watchdog {
                 return;
             }
             for (sev, why) in scan::scan_content(abs) {
-                alerts.push(alert(sev, rel.to_string(), why.into()));
+                alerts.push(alert(sev, rel.to_string(), why));
             }
         }
     }
@@ -1312,7 +1315,6 @@ fn append_link(dir: &Path, log: &Path, link: &ChainLink) -> Result<()> {
     }
     set_owner_mode(&record, 0o400)?;
     let mut file = fs::OpenOptions::new()
-        .write(true)
         .append(true)
         .open(log)
         .with_context(|| format!("append {}", log.display()))?;
@@ -1701,10 +1703,7 @@ fn is_excluded_rel(rel: &str) -> bool {
         return true;
     }
     if first == ".git" {
-        return match comps.get(1).copied() {
-            Some("hooks" | "config") => false,
-            _ => true,
-        };
+        return !matches!(comps.get(1).copied(), Some("hooks" | "config"));
     }
     false
 }
@@ -1838,6 +1837,7 @@ fn alert(sev: Severity, rel: String, why: String) -> Alert {
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)] // baseline cases stay beside the watchdog tests, not inside them
 mod baseline_tests {
     use super::*;
     use std::os::unix::fs::symlink;

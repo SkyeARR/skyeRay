@@ -47,6 +47,7 @@ pub fn acquire_singleton(lock_path: &Path) -> Result<LockGuard> {
         .read(true)
         .write(true)
         .create(true)
+        .truncate(false) // the lock file must survive; do not wipe another holder's contents
         .open(lock_path)
         .with_context(|| format!("open lock {}", lock_path.display()))?;
     file.try_lock_exclusive().map_err(|_| {

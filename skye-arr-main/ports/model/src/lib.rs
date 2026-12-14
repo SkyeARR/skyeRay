@@ -2,6 +2,8 @@
 //!
 //! Posture: untrusted_reason refuses control bytes, injection needles, and secret shapes before a model is called. Homoglyphs and one level of base64 are folded back into those needles. A paraphrase that avoids the needles is not matched, and this function is not a shell sanitizer. This port does not send and does not hold a key.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -298,9 +300,7 @@ fn b64_decode(token: &str) -> Option<Vec<u8>> {
         let mut value = 0u32;
         let mut pad = 0;
         for (index, byte) in chunk.iter().enumerate() {
-            let Some(digit) = b64_digit(*byte) else {
-                return None;
-            };
+            let digit = b64_digit(*byte)?;
             if *byte == b'=' {
                 if index < 2 {
                     return None;

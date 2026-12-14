@@ -9,21 +9,21 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const VERSION: &str = "1.2-rust";
-pub const PPM: u128 = 1_000_000;
+#[doc = "VERSION."] pub const VERSION: &str = "1.2-rust";
+#[doc = "PPM."] pub const PPM: u128 = 1_000_000;
 
 const REASON_MAX_LEN: usize = 64;
 const ALLOWED_REASONS: &[&str] = &["gas_fee_too_high", "unknown"];
 
 #[derive(Clone, Debug)]
-pub struct ReflectorPolicy {
-    pub minimum_samples: usize,
-    pub rejection_threshold_ppm: u32,
-    pub proposal_cooldown: Duration,
-    pub analysis_window: Duration,
-    pub minimum_regime_samples: usize,
-    pub deep_sleep_duration: Duration,
-    pub journal_timeout: Duration,
+#[doc = "ReflectorPolicy."] pub struct ReflectorPolicy {
+    #[doc = "Minimum samples."] pub minimum_samples: usize,
+    #[doc = "Rejection threshold ppm."] pub rejection_threshold_ppm: u32,
+    #[doc = "Proposal cooldown."] pub proposal_cooldown: Duration,
+    #[doc = "Analysis window."] pub analysis_window: Duration,
+    #[doc = "Minimum regime samples."] pub minimum_regime_samples: usize,
+    #[doc = "Deep sleep duration."] pub deep_sleep_duration: Duration,
+    #[doc = "Journal timeout."] pub journal_timeout: Duration,
 }
 impl Default for ReflectorPolicy {
     fn default() -> Self {
@@ -40,87 +40,87 @@ impl Default for ReflectorPolicy {
 }
 
 #[derive(Clone, Debug)]
-pub struct Evaluation {
-    pub regime: String,
-    pub action: String,
-    pub reason: String,
-    pub wall_ms: u64,
+#[doc = "Evaluation."] pub struct Evaluation {
+    #[doc = "Regime."] pub regime: String,
+    #[doc = "Action."] pub action: String,
+    #[doc = "Reason."] pub reason: String,
+    #[doc = "Wall ms."] pub wall_ms: u64,
 }
-pub trait EvidenceSource: Send + Sync + 'static {
-    fn recent_gate_evaluations(&self, limit: usize, timeout: Duration) -> Result<Vec<Evaluation>, String>;
+#[doc = "EvidenceSource."] pub trait EvidenceSource: Send + Sync + 'static {
+    #[doc = "Recent gate evaluations."] fn recent_gate_evaluations(&self, limit: usize, timeout: Duration) -> Result<Vec<Evaluation>, String>;
 }
-pub trait Journal: Send + Sync + 'static {
-    fn append(&self, event: &JournalEvent, timeout: Duration) -> Result<(), String>;
+#[doc = "Journal."] pub trait Journal: Send + Sync + 'static {
+    #[doc = "Append."] fn append(&self, event: &JournalEvent, timeout: Duration) -> Result<(), String>;
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct RegimeStats {
-    pub total: u64,
-    pub rejected: u64,
-    pub reasons: BTreeMap<String, u64>,
+#[doc = "RegimeStats."] pub struct RegimeStats {
+    #[doc = "Total."] pub total: u64,
+    #[doc = "Rejected."] pub rejected: u64,
+    #[doc = "Reasons."] pub reasons: BTreeMap<String, u64>,
 }
 #[derive(Clone, Debug)]
-pub struct Proposal {
-    pub policy: String,
-    pub reason: String,
-    pub suggested_duration_ms: u64,
-    pub regime: String,
-    pub rejection_rate_ppm: u32,
-    pub dominant_reason: Option<(String, u64)>,
+#[doc = "Proposal."] pub struct Proposal {
+    #[doc = "Policy."] pub policy: String,
+    #[doc = "Reason."] pub reason: String,
+    #[doc = "Suggested duration ms."] pub suggested_duration_ms: u64,
+    #[doc = "Regime."] pub regime: String,
+    #[doc = "Rejection rate ppm."] pub rejection_rate_ppm: u32,
+    #[doc = "Dominant reason."] pub dominant_reason: Option<(String, u64)>,
 }
 #[derive(Clone, Debug)]
-pub struct Analysis {
-    pub total_entries: usize,
-    pub note: Option<String>,
-    pub by_regime: BTreeMap<String, RegimeStats>,
-    pub proposal: Option<Proposal>,
-    pub wall_ms: u64,
-    pub mono_ms: u64,
+#[doc = "Analysis."] pub struct Analysis {
+    #[doc = "Total entries."] pub total_entries: usize,
+    #[doc = "Note."] pub note: Option<String>,
+    #[doc = "By regime."] pub by_regime: BTreeMap<String, RegimeStats>,
+    #[doc = "Proposal."] pub proposal: Option<Proposal>,
+    #[doc = "Wall ms."] pub wall_ms: u64,
+    #[doc = "Mono ms."] pub mono_ms: u64,
 }
 #[derive(Clone, Debug)]
-pub struct EnactedPolicy {
-    pub name: String,
-    pub expires_wall_ms: u64,
+#[doc = "EnactedPolicy."] pub struct EnactedPolicy {
+    #[doc = "Name."] pub name: String,
+    #[doc = "Expires wall ms."] pub expires_wall_ms: u64,
 }
 #[derive(Clone, Debug, Default)]
-pub struct ReflectorMetrics {
-    pub analyses: u64,
-    pub proposals_made: u64,
-    pub policies_enacted: u64,
+#[doc = "ReflectorMetrics."] pub struct ReflectorMetrics {
+    #[doc = "Analyses."] pub analyses: u64,
+    #[doc = "Proposals made."] pub proposals_made: u64,
+    #[doc = "Policies enacted."] pub policies_enacted: u64,
 }
 #[derive(Clone, Debug)]
-pub enum JournalEvent {
-    Initialized {
-        minimum_samples: usize,
-        rejection_threshold_ppm: u32,
-        proposal_cooldown_ms: u64,
-        wall_ms: u64,
-        mono_ms: u64,
+#[doc = "JournalEvent."] pub enum JournalEvent {
+    #[doc = "Initialized."] Initialized {
+        #[doc = "Minimum samples."] minimum_samples: usize,
+        #[doc = "Rejection threshold ppm."] rejection_threshold_ppm: u32,
+        #[doc = "Proposal cooldown ms."] proposal_cooldown_ms: u64,
+        #[doc = "Wall ms."] wall_ms: u64,
+        #[doc = "Mono ms."] mono_ms: u64,
     },
-    PolicyEnacted {
-        policy: String,
-        duration_ms: u64,
-        expires_wall_ms: u64,
-        wall_ms: u64,
-        mono_ms: u64,
+    #[doc = "PolicyEnacted."] PolicyEnacted {
+        #[doc = "Policy."] policy: String,
+        #[doc = "Duration ms."] duration_ms: u64,
+        #[doc = "Expires wall ms."] expires_wall_ms: u64,
+        #[doc = "Wall ms."] wall_ms: u64,
+        #[doc = "Mono ms."] mono_ms: u64,
     },
-    Flushed {
-        metrics: ReflectorMetrics,
-        wall_ms: u64,
-        mono_ms: u64,
+    #[doc = "Flushed."] Flushed {
+        #[doc = "Metrics."] metrics: ReflectorMetrics,
+        #[doc = "Wall ms."] wall_ms: u64,
+        #[doc = "Mono ms."] mono_ms: u64,
     },
 }
 #[derive(Clone, Debug)]
-pub struct ReflectorStatus {
-    pub component: &'static str,
-    pub version: &'static str,
-    pub healthy: bool,
-    pub active_policies: BTreeMap<String, u64>,
-    pub metrics: ReflectorMetrics,
-    pub last_proposal_wall_ms: Option<u64>,
-    pub uptime_ms: u64,
-    pub wall_ms: u64,
-    pub mono_ms: u64,
+#[doc = "ReflectorStatus."] pub struct ReflectorStatus {
+    #[doc = "Component."] pub component: &'static str,
+    #[doc = "Version."] pub version: &'static str,
+    #[doc = "Healthy."] pub healthy: bool,
+    #[doc = "Active policies."] pub active_policies: BTreeMap<String, u64>,
+    #[doc = "Metrics."] pub metrics: ReflectorMetrics,
+    #[doc = "Last proposal wall ms."] pub last_proposal_wall_ms: Option<u64>,
+    #[doc = "Uptime ms."] pub uptime_ms: u64,
+    #[doc = "Wall ms."] pub wall_ms: u64,
+    #[doc = "Mono ms."] pub mono_ms: u64,
 }
 
 struct State {
@@ -132,7 +132,7 @@ struct State {
     flush: Option<Result<(), String>>,
 }
 
-pub struct Reflector {
+#[doc = "Reflector."] pub struct Reflector {
     source: Arc<dyn EvidenceSource>,
     journal: Arc<dyn Journal>,
     policy: ReflectorPolicy,
@@ -141,7 +141,7 @@ pub struct Reflector {
 }
 
 impl Reflector {
-    pub fn new(
+    #[doc = "New."] pub fn new(
         source: Arc<dyn EvidenceSource>,
         journal: Arc<dyn Journal>,
         policy: ReflectorPolicy,
@@ -179,7 +179,7 @@ impl Reflector {
         Ok(r)
     }
 
-    pub fn analyze(&self) -> Analysis {
+    #[doc = "Analyze."] pub fn analyze(&self) -> Analysis {
         let now = wall();
         {
             let mut s = lock(&self.state);
@@ -280,7 +280,7 @@ impl Reflector {
         }
     }
 
-    pub fn enact_policy(&self, name: &str, duration: Duration) -> Result<EnactedPolicy, String> {
+    #[doc = "Enact policy."] pub fn enact_policy(&self, name: &str, duration: Duration) -> Result<EnactedPolicy, String> {
         if name.trim().is_empty() || duration.is_zero() {
             return Err("invalid policy".into());
         }
@@ -306,7 +306,7 @@ impl Reflector {
         Ok(EnactedPolicy { name: name.into(), expires_wall_ms: expiry })
     }
 
-    pub fn active_policies(&self) -> BTreeMap<String, u64> {
+    #[doc = "Active policies."] pub fn active_policies(&self) -> BTreeMap<String, u64> {
         let mut s = lock(&self.state);
         let now = wall();
         s.active.retain(|_, expiry| *expiry > now);
@@ -316,12 +316,12 @@ impl Reflector {
             .collect()
     }
 
-    pub fn prune_policies(&self) {
+    #[doc = "Prune policies."] pub fn prune_policies(&self) {
         let now = wall();
         lock(&self.state).active.retain(|_, expiry| *expiry > now);
     }
 
-    pub fn get_skye_status(&self) -> ReflectorStatus {
+    #[doc = "Get skye status."] pub fn get_skye_status(&self) -> ReflectorStatus {
         let active = self.active_policies();
         let s = lock(&self.state);
         ReflectorStatus {
@@ -337,7 +337,7 @@ impl Reflector {
         }
     }
 
-    pub fn flush(&self) -> Result<(), String> {
+    #[doc = "Flush."] pub fn flush(&self) -> Result<(), String> {
         let metrics = {
             let mut s = lock(&self.state);
             if let Some(r) = &s.flush {
@@ -492,8 +492,8 @@ mod tests {
         let proposal = match &analysis.proposal {
             Some(proposal) => proposal,
             None => {
-                assert!(false, "expected DEEP_SLEEP");
-                return;
+                eprintln!("expected DEEP_SLEEP");
+                std::process::exit(101);
             }
         };
         assert_eq!(proposal.policy, "DEEP_SLEEP");

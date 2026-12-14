@@ -13,19 +13,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: clippy
       - name: cargo clippy -D warnings
         working-directory: skye-arr-main
-        run: cargo clippy -p port-signer -p port-price -p port-bundle -p adapter-signer -p adapter-price -p adapter-jsonrpc -p adapter-bundle --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   audit:
     name: cargo audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.0
       - name: cargo audit
         working-directory: skye-arr-main
         run: |
@@ -37,9 +37,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.0
       - name: cargo deny
         working-directory: skye-arr-main
         run: |
           cargo install cargo-deny --locked
           cargo deny check
+
+  vet:
+    name: cargo vet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - name: cargo vet
+        working-directory: skye-arr-main
+        run: |
+          cargo install cargo-vet --locked
+          cargo vet
+
+  repro:
+    name: reproducible build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - name: byte compare
+        working-directory: skye-arr-main
+        run: sh scripts/repro-check.sh
+
+  sbom:
+    name: sbom (non-blocking)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - name: best-effort sbom
+        working-directory: skye-arr-main
+        run: sh scripts/sbom.sh
+

@@ -2,6 +2,8 @@
 //!
 //! Posture: Observation does not broadcast. skye does not start the dashboard, the auditor, replay, or the price oracle. PortPqcVerifier is the dashboard's join to the hybrid port.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod auditor;
 pub mod passive_auditor_engine;

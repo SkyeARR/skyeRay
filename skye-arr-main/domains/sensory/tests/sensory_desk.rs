@@ -4,6 +4,8 @@
 //! Posture: Tests journal-before-accept, degraded mode, and replay. They do not open an exchange and they do not broadcast.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use domain_market::regime_detector::{RegimeConfig, RegimeDetector};
 use domain_risk::risk_conductor::{RiskConductor, RiskPolicy};

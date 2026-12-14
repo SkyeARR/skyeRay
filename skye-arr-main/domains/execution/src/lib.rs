@@ -2,6 +2,8 @@
 //!
 //! Posture: Does not mint AuthorizedPlan. skye does not call this crate. A prepared payload is not a broadcast until some other caller hands it to an adapter that sends.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod transm;
 pub mod execution_clutch;

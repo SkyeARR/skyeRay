@@ -2,6 +2,8 @@
 //!
 //! Posture: Operator API. Privileged routes require the operator grant. skye does not serve this API. An invoke body is not the model-text gate and is not a send authority.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod skyear_api;
 

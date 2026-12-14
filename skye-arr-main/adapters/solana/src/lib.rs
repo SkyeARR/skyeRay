@@ -2,6 +2,8 @@
 //!
 //! Posture: The shred socket defaults to loopback and refuses a wildcard bind. skye does not open it. Leader-signature verification was not added. SolanaChainAdapter's correlation anchor is FNV-1a, not SHA-256 and not hybrid.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 #[allow(non_snake_case)]
 pub mod SolanaChainAdapter;

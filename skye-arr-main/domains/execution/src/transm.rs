@@ -332,6 +332,7 @@ where
     R: ReputationEngine, X: ExecutionClutch, G: PreExecutionGate,
     J: Journal, E: EmergencyStore,
 {
+    #[allow(clippy::too_many_arguments)] // each type parameter is a separate port
     #[doc = "New."] pub fn new(clock: Arc<M>, detector: Arc<O>, strategies: Arc<S>, reputation: Arc<R>,
         clutch: Arc<X>, gate: Arc<G>, journal: Arc<J>, emergency_store: Arc<E>,
         config: TransmissionConfig) -> Result<Self, TransmissionError>

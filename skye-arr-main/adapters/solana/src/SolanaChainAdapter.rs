@@ -269,6 +269,8 @@ where
     R: SolanaRpc, S: RpcSelector, A: AddressCodec, T: TipAccountProvider,
     K: TipTransactionSigner, J: Journal, Q: SecureRandom,
 {
+    // Ten constructor arguments are the existing adapter record.
+    #[allow(clippy::too_many_arguments)]
     #[doc = "New."] pub fn new(fallback_rpc: Arc<R>, selector: Arc<S>, addresses: Arc<A>, tips: Arc<T>,
         signer: Option<Arc<K>>, jito: Option<Arc<dyn JitoClient>>,
         reconstructor: Option<Arc<dyn TransactionReconstructor>>, journal: Arc<J>,
@@ -303,13 +305,10 @@ where
         // Selector failure aborts. The fallback client must not send in its place.
         let _fallback_is_not_a_send_path = &self.fallback_rpc;
         let _ = _fallback_is_not_a_send_path;
-        let client = match self.selector.select_for_execution("solana") {
-            Ok(client) => client,
-            Err(error) => return Err(error),
-        };
+        let client = self.selector.select_for_execution("solana")?;
         let result = client.send_transaction(&tx, self.config.bundle_timeout);
-        let signature = result.map_err(|error| {
-            self.selector.mark_failure("solana", classify_failure(&error)); error
+        let signature = result.inspect_err(|error| {
+            self.selector.mark_failure("solana", classify_failure(error));
         })?;
         let latency = millis(started.elapsed());
         self.journal_first(JournalEvent::BroadcastCompleted { signature: signature.as_str().to_owned(),
@@ -363,7 +362,7 @@ where
             correlation_id, tip_lamports, tip_account })
     }
 
-    pub fn estimate_fee(&self, tx: Option<&SerializedTransaction>) -> Result<FeeEstimate, SolanaError> {
+    #[doc = "Estimate fee."] pub fn estimate_fee(&self, tx: Option<&SerializedTransaction>) -> Result<FeeEstimate, SolanaError> {
         let rpc = self.selector.select_for_execution("solana")?;
         let value = rpc.estimate_fee(tx, self.config.rpc_timeout)?;
         if value.lamports == 0 {
@@ -371,7 +370,7 @@ where
         Ok(FeeEstimate { fee_lamports: value.lamports, confidence: "rpc", strategy: "priority-fee" })
     }
 
-    pub fn health(&self) -> Result<(), SolanaError> {
+    #[doc = "Health."] pub fn health(&self) -> Result<(), SolanaError> {
         let rpc = self.selector.select_for_execution("solana")?;
         rpc.health(self.config.rpc_timeout)    }
 

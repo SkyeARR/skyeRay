@@ -9,4 +9,4 @@ cargo run -p integrity --bin codebase-watchdog -- --help
 ```
 
 
-Posture: Commands run from this directory. The desk behavior is the repository README and SECURITY.md, not this file. cargo test is the check. Clippy -D warnings is not claimed clean. Live send is refused.
+Posture: Commands run from this directory. The desk behavior is the repository README and SECURITY.md, not this file. cargo test is the check. `cargo clippy --workspace --all-targets --locked -- -D warnings` is the shipping gate. Live send is refused unless `--live`, `SKYE_LIVE_CONFIRM=yes`, and an `https://` URL are all set. `sandbox-exec` is the seccomp and resource-limit helper for a local model runner. Remote bundle import is blocked.

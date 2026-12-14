@@ -1,9 +1,17 @@
-//! Concrete JSON-RPC adapter over HTTP/1.1.
+//! JSON-RPC adapters.
 //!
-//! `http://host:port` only. The body is size-capped. `send_raw_transaction`
-//! accepts a hex payload and returns the result string. It does not retry.
+//! [`HttpJsonRpc`] speaks plaintext `http://` and is the loopback unit-test
+//! client. The live path is [`live_broadcast`], which accepts only `https://`
+//! and uses rustls. Sends retry the same bytes on one provider. Reads use the
+//! per-chain check in `consensus`.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+mod consensus;
+mod desk;
+mod tls;
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -11,7 +19,31 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-const MAX_BODY: usize = 64 * 1024;
+pub use consensus::Audit;
+pub use consensus::ConsensusError;
+pub use consensus::ProviderReply;
+pub use consensus::SolanaAdmission;
+pub use consensus::SolanaPeerView;
+pub use consensus::SOLANA_MAX_SLOT_LAG;
+pub use consensus::admit_solana_peers;
+pub use consensus::bitcoin_read;
+pub use consensus::ethereum_read;
+pub use consensus::ordinals_majority;
+pub use consensus::rotate_write;
+pub use consensus::solana_commitment_is_final;
+pub use desk::BroadcastError;
+pub use desk::BroadcastOutcome;
+pub use desk::CircuitBreaker;
+pub use desk::ReadProvider;
+pub use desk::RpcCall;
+pub use desk::TlsTransport;
+pub use desk::append_audit;
+pub use desk::guarded_broadcast;
+pub use desk::live_broadcast;
+pub use desk::solana_status_is_final;
+pub use tls::HttpsEndpoint;
+
+pub(crate) const MAX_BODY: usize = 64 * 1024;
 
 /// A parsed JSON-RPC outcome. Exactly one of result or error is set.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -2,6 +2,8 @@
 //!
 //! Posture: Bitcoinchainadapter and EthChainAdapter in this crate can broadcast when a caller supplies a client and a transaction. The Solana adapter is a different crate and can too. skye does not construct those clients. ChainExecutionAdapter::broadcast_transaction returns not implemented until a concrete type overrides it.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 #[allow(non_snake_case)]
 pub mod Bitcoinchainadapter;

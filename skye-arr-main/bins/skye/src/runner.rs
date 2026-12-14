@@ -4,6 +4,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[cfg(test)]
 use adapter_price::FixturePriceFeed;
 use domain_capital::{ExecutionMode, LiveCapital};
 use domain_safety::safety_pipeline::{
@@ -63,10 +64,13 @@ impl ExecutionJournal for MemoryJournal {
     }
 }
 
+/// Caller-supplied broadcast. The mutex lets `ChainExecutor` share the closure.
+type BroadcastHook<'a> = Mutex<&'a mut dyn FnMut(&[u8]) -> Result<(), String>>;
+
 struct CallbackExec<'a> {
     payload: &'a [u8],
     calls: &'a AtomicUsize,
-    callback: Mutex<&'a mut dyn FnMut(&[u8]) -> Result<(), String>>,
+    callback: BroadcastHook<'a>,
 }
 
 impl ChainExecutor for CallbackExec<'_> {
@@ -136,7 +140,8 @@ pub(crate) fn run_plan(
     })
 }
 
-pub(crate) fn eth_fixture() -> FixturePriceFeed {
+#[cfg(test)]
+fn eth_fixture() -> FixturePriceFeed {
     FixturePriceFeed::new("ETH", 250_000, 8, "fixture")
 }
 

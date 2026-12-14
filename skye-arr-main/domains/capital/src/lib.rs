@@ -2,6 +2,8 @@
 //!
 //! Posture: Journaled positions and nonces. Overflow fails closed. The no-argument `skye` process does not load this tracker. [`LiveCapital`] is the opt-in runner `bins/skye` calls for `--dry-run` and `--live`. Desk roles still refuse live capital in `desk.rs` and do not call this crate.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod live_capital;
 pub mod runtime_state;

@@ -1,6 +1,8 @@
 //! Desk process. It boots in-memory Solana, Bitcoin, and Ethereum factories, runs one safety-pipeline pass, and refuses broadcast and execute on those adapters.
 //!
 //! Posture: compose calls lineage then memory::boot and exits. lineage runs the historical bootstrap and the named intelligence once. wire(None) still returns None. Nothing in this function stays up or broadcasts.
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod adapter_registry;
 mod app;
 mod bootstrap;
@@ -510,15 +512,19 @@ impl integration_manager::Journal for QuietIntegrationJournal {
     fn persist_emergency_atomic(&self, _events: &[integration_manager::JournalEvent], _timeout: Duration) -> Result<(), integration_manager::IntegrationError> { Ok(()) }
 }
 
+type AppParts = (
+    Arc<dyn app::Journal>,
+    HashMap<String, Arc<dyn app::AdapterFactory>>,
+);
+type RegistryParts = (
+    Arc<dyn adapter_registry::Journal>,
+    adapter_registry::RegistryPolicy,
+);
+
+#[allow(dead_code)] // boot does not call this; wire(None) stays None and does not broadcast
 fn wire(
-    app_parts: Option<(
-        Arc<dyn app::Journal>,
-        HashMap<String, Arc<dyn app::AdapterFactory>>,
-    )>,
-    registry_parts: Option<(
-        Arc<dyn adapter_registry::Journal>,
-        adapter_registry::RegistryPolicy,
-    )>,
+    app_parts: Option<AppParts>,
+    registry_parts: Option<RegistryParts>,
     adapters: Vec<(String, Arc<dyn adapter_registry::ManagedAdapter>)>,
 ) -> Option<()> {
     let (journal, factories) = app_parts?;
@@ -650,14 +656,55 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
 fn live_send(bytes: &[u8]) -> Result<(), String> {
     let url = std::env::var("SKYE_RPC_URL").map_err(|_| "SKYE_RPC_URL is required".to_owned())?;
     let text = std::str::from_utf8(bytes).map_err(|_| "payload is not utf-8".to_owned())?;
-    let venue = std::env::var("SKYE_CHAIN").unwrap_or_else(|_| "ethereum".to_owned());
-    let venue = adapter_jsonrpc::venue(&venue).map_err(|_| "SKYE_CHAIN must be ethereum, bitcoin, or solana".to_owned())?;
-    let rpc = adapter_jsonrpc::HttpJsonRpc::connect(&url).map_err(|err| format!("{err:?}"))?;
-    let hash = rpc
-        .broadcast(venue, text)
-        .map_err(|err| format!("{err:?}"))?;
-    println!("broadcast {hash}");
+    let venue_name = std::env::var("SKYE_CHAIN").unwrap_or_else(|_| "ethereum".to_owned());
+    let venue = adapter_jsonrpc::venue(&venue_name)
+        .map_err(|_| "SKYE_CHAIN must be ethereum, bitcoin, or solana".to_owned())?;
+    let reads = split_env("SKYE_READ_URLS");
+    let domains = split_env("SKYE_ADMIN_DOMAINS");
+    let providers = if domains.is_empty() {
+        reads
+            .iter()
+            .map(|url| adapter_jsonrpc::ReadProvider {
+                name: url.clone(),
+                admin_domain: url.clone(),
+            })
+            .collect::<Vec<_>>()
+    } else if domains.len() != reads.len() {
+        return Err("SKYE_ADMIN_DOMAINS must match SKYE_READ_URLS".into());
+    } else {
+        reads
+            .iter()
+            .zip(domains.iter())
+            .map(|(url, domain)| adapter_jsonrpc::ReadProvider {
+                name: url.clone(),
+                admin_domain: domain.clone(),
+            })
+            .collect()
+    };
+    let outcome = adapter_jsonrpc::live_broadcast(venue, text, &url, &providers).map_err(|err| {
+        if let adapter_jsonrpc::BroadcastError::Halted { audit, .. } = &err {
+            if let Ok(dir) = std::env::var("SKYE_JOURNAL_DIR") {
+                let _ = adapter_jsonrpc::append_audit(std::path::Path::new(&dir), audit.as_ref());
+            }
+        }
+        format!("{err:?}")
+    })?;
+    if let Ok(dir) = std::env::var("SKYE_JOURNAL_DIR") {
+        adapter_jsonrpc::append_audit(std::path::Path::new(&dir), &outcome.audit)
+            .map_err(|err| format!("{err:?}"))?;
+    }
+    println!("broadcast {}", outcome.result);
     Ok(())
+}
+
+fn split_env(name: &str) -> Vec<String> {
+    std::env::var(name)
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn open_signer(

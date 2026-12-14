@@ -2,6 +2,8 @@
 //!
 //! Posture: Query surface. Methods that are not implemented return not_implemented. This is not a running bot and it does not send.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod bot_port;
 

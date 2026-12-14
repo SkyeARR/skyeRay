@@ -425,7 +425,7 @@ unsafe fn attempt() -> io::Result<Attempt> {
     let resp = libc::seccomp_notif_resp {
         id: notif.id,
         val: 0,
-        error: -(libc::EPERM as i32),
+        error: -libc::EPERM,
         flags: 0,
     };
     let sent = libc::ioctl(listener, libc::SECCOMP_IOCTL_NOTIF_SEND, &resp);

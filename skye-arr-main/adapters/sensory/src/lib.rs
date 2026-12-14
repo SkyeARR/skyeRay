@@ -13,6 +13,8 @@
 //! Posture: Exchange client over rustls. Signing uses the existing Ed25519 + ML-DSA-65 bundle. skye does not open this socket. Sensory must not call a chain send from the domain.
 
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use adapter_integrity::{
     decrypt_private, load_public, sign_hybrid, verify_hybrid, EncryptedPrivateBundle,
@@ -202,6 +204,9 @@ pub struct RustlsExchangeClient {
     pub depth_limit: u32,
 }
 
+/// Status, headers, and body from one venue GET. Split out so the signature stays readable.
+type HttpResponse = (u16, HashMap<String, String>, Vec<u8>);
+
 impl RustlsExchangeClient {
     #[doc = "New."] pub fn new(config: EnvConfig) -> Result<Self, SensoryError> {
         let provider = rustls::crypto::aws_lc_rs::default_provider();
@@ -222,7 +227,7 @@ impl RustlsExchangeClient {
         })
     }
 
-    fn http_get(&self, path: &str, timeout: Duration) -> Result<(u16, HashMap<String, String>, Vec<u8>), SensoryError> {
+    fn http_get(&self, path: &str, timeout: Duration) -> Result<HttpResponse, SensoryError> {
         let (host, port, prefix) = parse_https_base(&self.config.base_url)?;
         let deadline = Instant::now() + timeout;
         let addr = format!("{host}:{port}");
@@ -248,7 +253,8 @@ impl RustlsExchangeClient {
         let mut stream = rustls::Stream::new(&mut conn, &mut tcp);
 
         let request = format!(
-            "GET {prefix}{path} HTTP/1.1\r\nHost: {host}\r\nX-MBX-APIKEY: {}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
+            "GET {prefix}
+{path} HTTP/1.1\r\nHost: {host}\r\nX-MBX-APIKEY: {}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
             self.config.api_key.as_str()
         );
         stream.write_all(request.as_bytes()).map_err(map_io)?;
@@ -559,9 +565,9 @@ impl AppendOnlyFileSink {
     /// Open (creating if needed) in append-only, write-only mode.
     pub fn open(path: &Path) -> Result<Self, SensoryError> {
         let file = std::fs::OpenOptions::new()
-            .write(true)
             .append(true)
             .create(true)
+            .truncate(false) // append-only sink; never wipe an existing record file
             .open(path)
             .map_err(|e| SensoryError::Sink(format!("open: {e}")))?;
         Ok(Self { file: Mutex::new(file) })

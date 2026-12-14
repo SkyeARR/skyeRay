@@ -1,0 +1,551 @@
+//! Hardened chain desk. Reads follow the per-chain rule. Sends do not.
+//!
+//! `eth_sendRawTransaction`, `sendrawtransaction`, and `sendTransaction` go to
+//! one provider and retry the same bytes. They are not quorum reads. A circuit
+//! breaker opens after three failures and then refuses. Nothing here writes a
+//! private key, a seed, or the raw payload into the audit line.
+
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::Path;
+
+use crate::consensus::Audit;
+use crate::consensus::ConsensusError;
+use crate::consensus::ProviderReply;
+use crate::consensus::SolanaPeerView;
+use crate::consensus::admit_solana_peers;
+use crate::consensus::bitcoin_read;
+use crate::consensus::ethereum_read;
+use crate::tls::HttpsEndpoint;
+use crate::RpcClientError;
+use crate::Venue;
+
+const RETRIES: u32 = 3;
+const BREAKER: u32 = 3;
+
+/// A named read provider. `name` is what the transport is called with.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadProvider {
+    /// Transport key. For TLS this is the `https://` URL.
+    pub name: String,
+    /// Operator administrative domain. Required to be unique for Bitcoin.
+    pub admin_domain: String,
+}
+
+/// Result of a send that passed the configured read check.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BroadcastOutcome {
+    /// Transaction hash or signature. Not the raw transaction.
+    pub result: String,
+    /// Who was consulted. Payloads are not in here.
+    pub audit: Audit,
+}
+
+/// Send refused, with an audit when a read check ran.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BroadcastError {
+    /// Rejected locally. No audit was produced.
+    Local(&'static str),
+    /// A read check or the breaker stopped the send.
+    Halted {
+        /// Stable reason. Not the payload.
+        message: &'static str,
+        /// Who was consulted before the halt.
+        audit: Box<Audit>,
+    },
+}
+
+/// JSON-RPC call without owning a socket. Tests supply a script.
+pub trait RpcCall {
+    /// `params_json` is a JSON array. Implementations must not log it.
+    fn call(&self, provider: &str, method: &str, params_json: &str) -> Result<String, RpcClientError>;
+}
+
+/// Opens after `BREAKER` consecutive failures and then refuses.
+#[derive(Clone, Debug)]
+pub struct CircuitBreaker {
+    failures: u32,
+    open: bool,
+}
+
+impl CircuitBreaker {
+    /// Closed breaker.
+    pub fn new() -> Self {
+        Self { failures: 0, open: false }
+    }
+
+    /// `false` after the limit is reached.
+    pub fn allow(&self) -> bool {
+        !self.open
+    }
+
+    /// Reset the failure count.
+    pub fn succeed(&mut self) {
+        self.failures = 0;
+        self.open = false;
+    }
+
+    /// Count one failure. Opens at [`BREAKER`].
+    pub fn fail(&mut self) {
+        self.failures = self.failures.saturating_add(1);
+        if self.failures >= BREAKER {
+            self.open = true;
+        }
+    }
+}
+
+impl Default for CircuitBreaker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// TLS-backed calls. The map key is the provider name (`https://` URL).
+pub struct TlsTransport {
+    endpoints: Vec<(String, HttpsEndpoint)>,
+}
+
+impl TlsTransport {
+    /// Every URL must be `https://`. `submit` is included.
+    pub fn connect(submit: &str, reads: &[ReadProvider]) -> Result<Self, RpcClientError> {
+        let mut endpoints = Vec::new();
+        endpoints.push((submit.to_owned(), HttpsEndpoint::connect(submit)?));
+        for read in reads {
+            if endpoints.iter().any(|(name, _)| name == &read.name) {
+                continue;
+            }
+            endpoints.push((read.name.clone(), HttpsEndpoint::connect(&read.name)?));
+        }
+        Ok(Self { endpoints })
+    }
+}
+
+impl RpcCall for TlsTransport {
+    fn call(&self, provider: &str, method: &str, params_json: &str) -> Result<String, RpcClientError> {
+        let endpoint = self
+            .endpoints
+            .iter()
+            .find(|(name, _)| name == provider)
+            .map(|(_, endpoint)| endpoint)
+            .ok_or(RpcClientError::Refused("provider is not configured"))?;
+        endpoint.call(method, params_json)
+    }
+}
+
+/// Live send used by `skye --live`. Reads, when configured, run first.
+pub fn live_broadcast(
+    venue: Venue,
+    payload: &str,
+    submit: &str,
+    reads: &[ReadProvider],
+) -> Result<BroadcastOutcome, BroadcastError> {
+    let transport = TlsTransport::connect(submit, reads).map_err(|_| BroadcastError::Local("https endpoint rejected"))?;
+    guarded_broadcast(&transport, venue, payload, submit, reads)
+}
+
+/// Read check, then one-provider retry of the same payload.
+pub fn guarded_broadcast<T: RpcCall>(
+    transport: &T,
+    venue: Venue,
+    payload: &str,
+    submit: &str,
+    reads: &[ReadProvider],
+) -> Result<BroadcastOutcome, BroadcastError> {
+    if payload_names_key(payload) {
+        return Err(BroadcastError::Local("payload looks like key material"));
+    }
+    validate_payload(venue, payload)?;
+    let mut breaker = CircuitBreaker::new();
+    let audit = match venue {
+        Venue::Ethereum => ethereum_preflight(transport, reads)?,
+        Venue::Bitcoin => bitcoin_preflight(transport, reads)?,
+        Venue::Solana => solana_preflight(transport, reads)?,
+    };
+    let (method, params) = submit_params(venue, payload)?;
+    let result = retry_same(transport, submit, method, &params, &mut breaker)?;
+    Ok(BroadcastOutcome { result, audit })
+}
+
+/// Append one JSON line. The line is the audit, which has no raw payload.
+pub fn append_audit(dir: &Path, audit: &Audit) -> Result<(), RpcClientError> {
+    let path = dir.join("consensus-audit.jsonl");
+    let mut line = serde_json::json!({
+        "chain": audit.chain,
+        "kind": audit.kind,
+        "value_fingerprint": audit.value_fingerprint,
+        "agreed": audit.agreed,
+        "dissented": audit.dissented,
+        "failed": audit.failed,
+        "independence": audit.independence,
+        "note": audit.note,
+    })
+    .to_string();
+    line.push('\n');
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|_| RpcClientError::Unavailable("audit file was not opened".into()))?;
+    file.write_all(line.as_bytes())
+        .map_err(|_| RpcClientError::Unavailable("audit file was not written".into()))?;
+    Ok(())
+}
+
+fn ethereum_preflight<T: RpcCall>(
+    transport: &T,
+    reads: &[ReadProvider],
+) -> Result<Audit, BroadcastError> {
+    if reads.len() < 3 {
+        return Ok(Audit {
+            chain: "ethereum",
+            kind: "submit",
+            value_fingerprint: "none".into(),
+            agreed: Vec::new(),
+            dissented: Vec::new(),
+            failed: Vec::new(),
+            independence: Vec::new(),
+            note: "ethereum submit has no 3-provider read quorum configured",
+        });
+    }
+    let (replies, failed) = collect(transport, reads, "eth_chainId", "[]");
+    match ethereum_read(reads.len(), &replies, &failed) {
+        Ok((_, audit)) => Ok(audit),
+        Err(ConsensusError::Disagreement(audit) | ConsensusError::Insufficient(audit)) => {
+            Err(BroadcastError::Halted {
+                message: "ethereum read quorum refused the send",
+                audit,
+            })
+        }
+        Err(ConsensusError::Refused(_)) => Err(BroadcastError::Local("ethereum read refused")),
+    }
+}
+
+fn bitcoin_preflight<T: RpcCall>(
+    transport: &T,
+    reads: &[ReadProvider],
+) -> Result<Audit, BroadcastError> {
+    if reads.len() < 2 {
+        return Ok(Audit {
+            chain: "bitcoin",
+            kind: "submit",
+            value_fingerprint: "none".into(),
+            agreed: Vec::new(),
+            dissented: Vec::new(),
+            failed: Vec::new(),
+            independence: Vec::new(),
+            note: "bitcoin submit has no disjoint read quorum configured; one provider is not withholding detection",
+        });
+    }
+    let (replies, _) = collect(transport, reads, "getbestblockhash", "[]");
+    match bitcoin_read(&replies) {
+        Ok((_, audit)) => Ok(audit),
+        Err(ConsensusError::Disagreement(audit) | ConsensusError::Insufficient(audit)) => {
+            Err(BroadcastError::Halted {
+                message: "bitcoin read quorum refused the send",
+                audit,
+            })
+        }
+        Err(ConsensusError::Refused(message)) => Err(BroadcastError::Local(message)),
+    }
+}
+
+fn solana_preflight<T: RpcCall>(
+    transport: &T,
+    reads: &[ReadProvider],
+) -> Result<Audit, BroadcastError> {
+    if reads.is_empty() {
+        return Ok(Audit {
+            chain: "solana",
+            kind: "submit",
+            value_fingerprint: "none".into(),
+            agreed: Vec::new(),
+            dissented: Vec::new(),
+            failed: Vec::new(),
+            independence: Vec::new(),
+            note: "solana submit has no health-aware peer set configured",
+        });
+    }
+    let mut peers = Vec::new();
+    let mut reference_genesis = String::new();
+    let mut reference_slot = 0u64;
+    for (index, read) in reads.iter().enumerate() {
+        let genesis = transport
+            .call(&read.name, "getGenesisHash", "[]")
+            .unwrap_or_default();
+        let health = transport
+            .call(&read.name, "getHealth", "[]")
+            .unwrap_or_default();
+        let slot_text = transport
+            .call(&read.name, "getSlot", "[]")
+            .unwrap_or_default();
+        let slot = slot_text.parse::<u64>().unwrap_or(0);
+        if index == 0 {
+            reference_genesis = genesis.clone();
+            reference_slot = slot;
+        }
+        peers.push(SolanaPeerView {
+            name: read.name.clone(),
+            genesis,
+            healthy: health == "ok",
+            slot,
+        });
+    }
+    let admission = admit_solana_peers(&reference_genesis, reference_slot, &peers);
+    if admission.admitted.is_empty() {
+        return Err(BroadcastError::Halted {
+            message: "no solana peer passed genesis, health, and slot lag",
+            audit: Box::new(admission.audit),
+        });
+    }
+    Ok(admission.audit)
+}
+
+fn collect<T: RpcCall>(
+    transport: &T,
+    reads: &[ReadProvider],
+    method: &str,
+    params: &str,
+) -> (Vec<ProviderReply>, Vec<String>) {
+    let mut replies = Vec::new();
+    let mut failed = Vec::new();
+    for read in reads {
+        match transport.call(&read.name, method, params) {
+            Ok(value) => replies.push(ProviderReply {
+                provider: read.name.clone(),
+                admin_domain: read.admin_domain.clone(),
+                value,
+            }),
+            Err(_) => failed.push(read.name.clone()),
+        }
+    }
+    (replies, failed)
+}
+
+fn retry_same<T: RpcCall>(
+    transport: &T,
+    provider: &str,
+    method: &str,
+    params: &str,
+    breaker: &mut CircuitBreaker,
+) -> Result<String, BroadcastError> {
+    let mut last = BroadcastError::Local("send was not attempted");
+    for _ in 0..RETRIES {
+        if !breaker.allow() {
+            return Err(BroadcastError::Local("circuit breaker is open"));
+        }
+        match transport.call(provider, method, params) {
+            Ok(value) => {
+                breaker.succeed();
+                return Ok(value);
+            }
+            Err(_) => {
+                breaker.fail();
+                last = BroadcastError::Local("submit failed");
+            }
+        }
+    }
+    Err(last)
+}
+
+fn submit_params(venue: Venue, payload: &str) -> Result<(&'static str, String), BroadcastError> {
+    match venue {
+        Venue::Ethereum => Ok(("eth_sendRawTransaction", format!("[\"{payload}\"]"))),
+        Venue::Bitcoin => {
+            let hex_body = payload.strip_prefix("0x").unwrap_or(payload);
+            Ok(("sendrawtransaction", format!("[\"{hex_body}\"]")))
+        }
+        Venue::Solana => Ok(("sendTransaction", format!("[\"{payload}\"]"))),
+    }
+}
+
+fn validate_payload(venue: Venue, payload: &str) -> Result<(), BroadcastError> {
+    let ok = match venue {
+        Venue::Ethereum => hex_payload(payload),
+        Venue::Bitcoin => {
+            let hex_body = payload.strip_prefix("0x").unwrap_or(payload);
+            bare_hex(hex_body)
+        }
+        Venue::Solana => b64_payload(payload),
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(BroadcastError::Local("payload failed validation"))
+    }
+}
+
+/// Solana confirmation looks at commitment text, not at account contents.
+pub fn solana_status_is_final(status_json: &str) -> bool {
+    status_json == "finalized"
+        || status_json.contains("\"confirmationStatus\":\"finalized\"")
+        || status_json.contains("\"confirmationStatus\": \"finalized\"")
+}
+
+fn payload_names_key(payload: &str) -> bool {
+    let lower = payload.to_ascii_lowercase();
+    lower.contains("privatekey") || lower.contains("mnemonic") || lower.contains("seed phrase")
+}
+
+fn hex_payload(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("0x") else {
+        return false;
+    };
+    bare_hex(rest)
+}
+
+fn bare_hex(rest: &str) -> bool {
+    !rest.is_empty()
+        && rest.len() % 2 == 0
+        && rest.len() <= 16_384
+        && rest.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn b64_payload(value: &str) -> bool {
+    (8..=4096).contains(&value.len())
+        && value.len() % 4 == 0
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/' || byte == b'='
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    struct Script {
+        answers: Mutex<BTreeMap<(String, String), String>>,
+        sends: Mutex<u32>,
+    }
+
+    impl RpcCall for Script {
+        fn call(
+            &self,
+            provider: &str,
+            method: &str,
+            _params_json: &str,
+        ) -> Result<String, RpcClientError> {
+            if method == "eth_sendRawTransaction"
+                || method == "sendrawtransaction"
+                || method == "sendTransaction"
+            {
+                let mut sends = self.sends.lock().unwrap_or_else(|err| err.into_inner());
+                *sends = sends.saturating_add(1);
+                return Ok("0xhash".into());
+            }
+            let answers = self.answers.lock().unwrap_or_else(|err| err.into_inner());
+            answers
+                .get(&(provider.to_owned(), method.to_owned()))
+                .cloned()
+                .ok_or(RpcClientError::Unavailable("missing".into()))
+        }
+    }
+
+    fn provider(name: &str, domain: &str) -> ReadProvider {
+        ReadProvider {
+            name: name.into(),
+            admin_domain: domain.into(),
+        }
+    }
+
+    #[test]
+    fn ethereum_disagreement_does_not_send() {
+        let mut answers = BTreeMap::new();
+        answers.insert(("a".into(), "eth_chainId".into()), "0x1".into());
+        answers.insert(("b".into(), "eth_chainId".into()), "0x1".into());
+        answers.insert(("c".into(), "eth_chainId".into()), "0x5".into());
+        let script = Script {
+            answers: Mutex::new(answers),
+            sends: Mutex::new(0),
+        };
+        let reads = vec![
+            provider("a", "a"),
+            provider("b", "b"),
+            provider("c", "c"),
+        ];
+        let err = guarded_broadcast(
+            &script,
+            Venue::Ethereum,
+            "0xabcd",
+            "submit",
+            &reads,
+        );
+        assert!(err.is_err());
+        let sends = script.sends.lock().unwrap_or_else(|err| err.into_inner());
+        assert_eq!(*sends, 0);
+    }
+
+    #[test]
+    fn ethereum_agreement_sends_once_and_bitcoin_domains_are_recorded() {
+        let mut answers = BTreeMap::new();
+        answers.insert(("a".into(), "eth_chainId".into()), "0x1".into());
+        answers.insert(("b".into(), "eth_chainId".into()), "0x1".into());
+        answers.insert(("c".into(), "eth_chainId".into()), "0x1".into());
+        answers.insert(("mempool".into(), "getbestblockhash".into()), "abc".into());
+        answers.insert(("blockstream".into(), "getbestblockhash".into()), "abc".into());
+        let script = Script {
+            answers: Mutex::new(answers),
+            sends: Mutex::new(0),
+        };
+        let reads = vec![provider("a", "a"), provider("b", "b"), provider("c", "c")];
+        let outcome = match guarded_broadcast(&script, Venue::Ethereum, "0xabcd", "submit", &reads) {
+            Ok(outcome) => outcome,
+            Err(err) => {
+                eprintln!("{err:?}");
+                std::process::exit(101);
+            }
+        };
+        assert_eq!(outcome.result, "0xhash");
+        assert_eq!(outcome.audit.agreed.len(), 3);
+        let btc = vec![
+            provider("mempool", "mempool.space"),
+            provider("blockstream", "blockstream.info"),
+        ];
+        let bitcoin = match guarded_broadcast(&script, Venue::Bitcoin, "abcd", "submit", &btc) {
+            Ok(outcome) => outcome,
+            Err(err) => {
+                eprintln!("{err:?}");
+                std::process::exit(101);
+            }
+        };
+        assert_eq!(
+            bitcoin.audit.independence,
+            vec!["mempool.space".to_owned(), "blockstream.info".to_owned()]
+        );
+        assert!(guarded_broadcast(&script, Venue::Ethereum, "mnemonic words", "submit", &reads).is_err());
+        assert!(solana_status_is_final(
+            "{\"confirmationStatus\":\"finalized\"}"
+        ));
+        assert!(!solana_status_is_final("{\"confirmationStatus\":\"processed\"}"));
+        let mut breaker = CircuitBreaker::new();
+        breaker.fail();
+        breaker.fail();
+        breaker.fail();
+        assert!(!breaker.allow());
+    }
+
+    #[test]
+    fn solana_stale_peer_blocks_a_sole_read_set() {
+        let mut answers = BTreeMap::new();
+        for name in ["near", "stale"] {
+            answers.insert((name.into(), "getGenesisHash".into()), "genesis".into());
+            answers.insert((name.into(), "getHealth".into()), "ok".into());
+        }
+        answers.insert(("stale".into(), "getHealth".into()), "behind".into());
+        answers.insert(("stale".into(), "getSlot".into()), "1".into());
+        let script = Script {
+            answers: Mutex::new(answers),
+            sends: Mutex::new(0),
+        };
+        let reads = vec![provider("stale", "stale")];
+        assert!(guarded_broadcast(
+            &script,
+            Venue::Solana,
+            "AAAAAAAA",
+            "submit",
+            &reads,
+        )
+        .is_err());
+    }
+}

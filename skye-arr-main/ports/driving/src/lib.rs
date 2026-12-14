@@ -2,6 +2,8 @@
 //!
 //! Posture: Contracts for propose, risk, safety, and the journal that must accept a plan before it is sealed. Implementing the trait is not a send.
 #![forbid(unsafe_code)]
+// Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 /// A plan offered to risk only after integrity evidence is clear.
 #[derive(Clone, Debug, Eq, PartialEq)]

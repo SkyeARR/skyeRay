@@ -1,12 +1,16 @@
 //! Landlock domain for the `skye` trading path.
 //!
 //! ABI: `landlock_abi::probe()` must be 6 or newer. The ruleset uses
-//! `CompatLevel::HardRequirement`. Landlock is not a seccomp syscall filter.
+//! `CompatLevel::HardRequirement`. Landlock is not a seccomp syscall filter
+//! and it does not set resource limits. The model runner's syscall allowlist
+//! and `RLIMIT_AS` / `RLIMIT_CPU` / `RLIMIT_NPROC` / `RLIMIT_NOFILE` caps live
+//! in `bins/sandbox-exec`. That helper is not installed on the no-argument desk.
 //! After `restrict_self` the process may:
 //! - read files and directories under `read_dir`
 //! - read, write, truncate, create, and unlink regular files under `journal_dir`
 //! - connect TCP only to the ports in `connect_ports` (empty on dry-run, so
 //!   connect is handled and not granted)
+//!
 //! TCP bind is handled and not granted. When the kernel ABI is at least 10,
 //! UDP bind and connect are handled and not granted. Signal and abstract-unix
 //! scopes are applied. The watchdog seccomp supervisor stays on `check` and

@@ -15,6 +15,7 @@ port-signer = { workspace = true }
 port-price = { workspace = true }
 adapter-signer = { workspace = true }
 adapter-price = { workspace = true }
+adapter-bundle = { workspace = true }
 chain-adapters = { workspace = true }
 adapter-ethereum = { workspace = true }
 adapter-solana = { workspace = true }

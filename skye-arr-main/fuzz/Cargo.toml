@@ -8,6 +8,7 @@ edition = "2024"
 libfuzzer-sys = "0.4"
 adapter-price = { path = "../adapters/price" }
 adapter-jsonrpc = { path = "../adapters/jsonrpc" }
+adapter-bundle = { path = "../adapters/bundle" }
 
 [[bin]]
 name = "parse_price"
@@ -19,6 +20,20 @@ bench = false
 [[bin]]
 name = "parse_rpc"
 path = "fuzz_targets/parse_rpc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_manifest"
+path = "fuzz_targets/parse_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_prompt"
+path = "fuzz_targets/parse_prompt.rs"
 test = false
 doc = false
 bench = false

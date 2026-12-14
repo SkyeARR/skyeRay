@@ -18,7 +18,7 @@ jobs:
           components: clippy
       - name: cargo clippy -D warnings
         working-directory: skye-arr-main
-        run: cargo clippy -p port-signer -p port-price -p adapter-signer -p adapter-price -p adapter-jsonrpc --all-targets --locked -- -D warnings
+        run: cargo clippy -p port-signer -p port-price -p port-bundle -p adapter-signer -p adapter-price -p adapter-jsonrpc -p adapter-bundle --all-targets --locked -- -D warnings
 
   audit:
     name: cargo audit

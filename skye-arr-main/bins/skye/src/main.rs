@@ -600,15 +600,12 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
         eprintln!("[skye] live mode requires SKYE_RPC_URL");
         return 2;
     }
-    let signer = match adapter_signer::SoftwareSigner::open(&key_dir, &passphrase) {
+    let signer = match open_signer(&key_dir, &passphrase) {
         Ok(signer) => signer,
-        Err(_) => match adapter_signer::SoftwareSigner::generate(&key_dir, &passphrase) {
-            Ok(signer) => signer,
-            Err(err) => {
-                eprintln!("[skye] signer refused: {err:?}");
-                return 2;
-            }
-        },
+        Err(err) => {
+            eprintln!("[skye] signer refused: {err}");
+            return 2;
+        }
     };
     let ports = connect_ports(mode);
     let confined = adapter_integrity::trading_sandbox::confine_trading(
@@ -622,12 +619,20 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
         eprintln!("[skye] {}", err.diagnostic);
         return err.code;
     }
-    let price = runner::eth_fixture();
+    let asset = chain_asset();
+    let http = std::env::var("SKYE_PRICE_URL").ok();
+    let price = match adapter_price::desk_feed(asset, http.as_deref()) {
+        Ok(price) => price,
+        Err(err) => {
+            eprintln!("[skye] price feed refused: {err:?}");
+            return 2;
+        }
+    };
     let mut broadcast = |bytes: &[u8]| match mode {
         domain_capital::ExecutionMode::DryRun => Err("dry-run does not broadcast".into()),
         domain_capital::ExecutionMode::Live => live_send(bytes),
     };
-    match runner::run_desk(mode, signer, &price, &payload, true, &mut broadcast) {
+    match runner::run_plan(mode, signer, &price, asset, &payload, true, &mut broadcast) {
         Ok(outcome) => {
             println!(
                 "mode={:?} sent_attempts={} price_atomic={} key_id={}",
@@ -645,12 +650,41 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
 fn live_send(bytes: &[u8]) -> Result<(), String> {
     let url = std::env::var("SKYE_RPC_URL").map_err(|_| "SKYE_RPC_URL is required".to_owned())?;
     let text = std::str::from_utf8(bytes).map_err(|_| "payload is not utf-8".to_owned())?;
+    let venue = std::env::var("SKYE_CHAIN").unwrap_or_else(|_| "ethereum".to_owned());
+    let venue = adapter_jsonrpc::venue(&venue).map_err(|_| "SKYE_CHAIN must be ethereum, bitcoin, or solana".to_owned())?;
     let rpc = adapter_jsonrpc::HttpJsonRpc::connect(&url).map_err(|err| format!("{err:?}"))?;
     let hash = rpc
-        .send_raw_transaction(text)
+        .broadcast(venue, text)
         .map_err(|err| format!("{err:?}"))?;
     println!("broadcast {hash}");
     Ok(())
+}
+
+fn open_signer(
+    key_dir: &std::path::Path,
+    passphrase: &str,
+) -> Result<adapter_signer::ConfiguredSigner, String> {
+    let kind = std::env::var("SKYE_SIGNER_BACKEND").unwrap_or_else(|_| "software".to_owned());
+    let kind = adapter_signer::backend_kind(&kind).map_err(|err| err.to_string())?;
+    let kms = match kind {
+        adapter_signer::BackendKind::Software => None,
+        adapter_signer::BackendKind::Kms => Some(adapter_signer::KmsConfig {
+            url: std::env::var("SKYE_KMS_URL").map_err(|_| "SKYE_KMS_URL is required".to_owned())?,
+            key_id: std::env::var("SKYE_KMS_KEY_ID")
+                .map_err(|_| "SKYE_KMS_KEY_ID is required".to_owned())?,
+            public_hex: std::env::var("SKYE_KMS_PUBLIC_HEX")
+                .map_err(|_| "SKYE_KMS_PUBLIC_HEX is required".to_owned())?,
+        }),
+    };
+    adapter_signer::open_backend(kind, key_dir, passphrase, kms.as_ref()).map_err(|err| err.to_string())
+}
+
+fn chain_asset() -> &'static str {
+    match std::env::var("SKYE_CHAIN").ok().as_deref() {
+        Some("bitcoin") => "BTC",
+        Some("solana") => "SOL",
+        _ => "ETH",
+    }
 }
 
 fn connect_ports(mode: domain_capital::ExecutionMode) -> Vec<u16> {

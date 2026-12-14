@@ -84,16 +84,17 @@ impl ChainExecutor for CallbackExec<'_> {
     }
 }
 
-pub(crate) fn run_desk(
+pub(crate) fn run_plan(
     mode: ExecutionMode,
     signer: impl PortSigner,
     price: &impl PriceFeed,
+    asset: &str,
     payload: &[u8],
     allow: bool,
     broadcast: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<DeskOutcome, String> {
     let quote = price
-        .quote("ETH")
+        .quote(asset)
         .map_err(|err| format!("price feed refused: {err:?}"))?;
     let key_id = signer
         .key_id()
@@ -165,10 +166,11 @@ mod tests {
             called.store(true, Ordering::SeqCst);
             Err("dry-run must not broadcast".into())
         };
-        let outcome = match run_desk(
+        let outcome = match run_plan(
             ExecutionMode::DryRun,
             signer_handle(&signer),
             &eth_fixture(),
+            "ETH",
             b"",
             true,
             &mut broadcast,
@@ -205,10 +207,11 @@ mod tests {
             }
             Ok(())
         };
-        let outcome = match run_desk(
+        let outcome = match run_plan(
             ExecutionMode::Live,
             signer_handle(&signer),
             &eth_fixture(),
+            "ETH",
             b"0xabcd",
             true,
             &mut broadcast,
@@ -230,10 +233,11 @@ mod tests {
         let mut denied = |_bytes: &[u8]| {
             fail("safety denial must not broadcast");
         };
-        let denied_run = run_desk(
+        let denied_run = run_plan(
             ExecutionMode::Live,
             signer_handle(&signer),
             &eth_fixture(),
+            "ETH",
             b"0xabcd",
             false,
             &mut denied,

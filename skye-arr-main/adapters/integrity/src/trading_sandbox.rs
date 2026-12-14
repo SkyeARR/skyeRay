@@ -1,11 +1,16 @@
 //! Landlock domain for the `skye` trading path.
 //!
-//! The watchdog lanes stay on `check` and `watch`. This ruleset is the same
-//! floor (ABI v6, filesystem through `IoctlDev`, TCP bind and connect, signal
-//! and abstract-unix scopes) with two grants the desk needs: read on the
-//! config root, and write on the journal directory. TCP connect is granted
-//! only for the ports the caller lists. An empty list means connect is
-//! handled and not granted, which is the dry-run posture.
+//! ABI: `landlock_abi::probe()` must be 6 or newer. The ruleset uses
+//! `CompatLevel::HardRequirement`. Landlock is not a seccomp syscall filter.
+//! After `restrict_self` the process may:
+//! - read files and directories under `read_dir`
+//! - read, write, truncate, create, and unlink regular files under `journal_dir`
+//! - connect TCP only to the ports in `connect_ports` (empty on dry-run, so
+//!   connect is handled and not granted)
+//! TCP bind is handled and not granted. When the kernel ABI is at least 10,
+//! UDP bind and connect are handled and not granted. Signal and abstract-unix
+//! scopes are applied. The watchdog seccomp supervisor stays on `check` and
+//! `watch` only. The no-argument desk boot is not this path and is not confined.
 //!
 //! A kernel that cannot enforce the ruleset returns an error. Callers must
 //! not continue the trading path after that error.

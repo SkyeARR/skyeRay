@@ -67,6 +67,22 @@ impl<E, S> LiveCapital<E, S> {
         self.mode
     }
 
+    /// Domain entry for an already authorized plan.
+    ///
+    /// The executor is injected, so the domain does not name a chain, a URL,
+    /// or a key file. Dry-run signs and does not call the executor.
+    pub fn run_plan(&self, plan: &AuthorizedPlan) -> Result<BroadcastRecord, PipelineError>
+    where
+        E: ChainExecutor,
+        S: PortSigner,
+    {
+        self.execute_authorized(plan)?;
+        self.records()
+            .into_iter()
+            .next_back()
+            .ok_or(PipelineError::ChainUnavailable)
+    }
+
     /// Attempts so far. Lock poison returns an empty list rather than a send.
     pub fn records(&self) -> Vec<BroadcastRecord> {
         match self.records.lock() {

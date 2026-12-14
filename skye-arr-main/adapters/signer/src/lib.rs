@@ -1,11 +1,15 @@
-//! Software signer for the `port_signer` port.
+//! Signer adapter for the `port_signer` port.
 //!
-//! No HSM or secure enclave is available to this process. Secrets are sealed
-//! on disk with Argon2id and XChaCha20-Poly1305, held in memory only while the
-//! signer is open, and zeroized on rotate, destroy, and drop. The KDF cost is
-//! fixed so a file cannot ask for a weaker seal.
+//! Two backends. `SoftwareSigner` seals an Ed25519 key on disk with Argon2id
+//! and XChaCha20-Poly1305, mode `0600` under a `0700` directory, and zeroizes
+//! it on rotate, destroy, and drop. `KmsSigner` sends a digest to an operator
+//! sidecar and never holds a private key. The watchdog public keys in
+//! `adapters/integrity` are not this key. Nothing in this crate is committed
+//! as key material, and errors do not include key bytes.
 
 #![forbid(unsafe_code)]
+
+mod kms;
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -59,6 +63,101 @@ struct SealFile {
     public_hex: String,
     key_id: String,
     ciphertext_hex: String,
+}
+
+pub use kms::{KmsConfig, KmsSigner};
+
+/// Which backend the operator selected. The path is never hard-coded.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BackendKind {
+    /// Sealed file under the directory the caller passes.
+    Software,
+    /// Sidecar. The private key stays in KMS or PKCS#11.
+    Kms,
+}
+
+/// Parse `software` or `kms`. Anything else fails.
+pub fn backend_kind(value: &str) -> Result<BackendKind, SignerError> {
+    match value {
+        "software" => Ok(BackendKind::Software),
+        "kms" => Ok(BackendKind::Kms),
+        _ => Err(SignerError::Refused("signer backend must be software or kms")),
+    }
+}
+
+/// One of the two backends, as `PortSigner`.
+pub enum ConfiguredSigner {
+    /// Local sealed key.
+    Software(Box<SoftwareSigner>),
+    /// Remote sidecar.
+    Kms(KmsSigner),
+}
+
+impl PortSigner for ConfiguredSigner {
+    fn key_id(&self) -> Result<String, SignerError> {
+        match self {
+            Self::Software(inner) => inner.key_id(),
+            Self::Kms(inner) => inner.key_id(),
+        }
+    }
+
+    fn phase(&self) -> Result<KeyPhase, SignerError> {
+        match self {
+            Self::Software(inner) => inner.phase(),
+            Self::Kms(inner) => inner.phase(),
+        }
+    }
+
+    fn public_key(&self) -> Result<Vec<u8>, SignerError> {
+        match self {
+            Self::Software(inner) => inner.public_key(),
+            Self::Kms(inner) => inner.public_key(),
+        }
+    }
+
+    fn sign(&self, domain: &[u8], message: &[u8]) -> Result<Vec<u8>, SignerError> {
+        match self {
+            Self::Software(inner) => inner.sign(domain, message),
+            Self::Kms(inner) => inner.sign(domain, message),
+        }
+    }
+
+    fn rotate(&self, passphrase: &str) -> Result<KeyRecord, SignerError> {
+        match self {
+            Self::Software(inner) => inner.rotate(passphrase),
+            Self::Kms(inner) => inner.rotate(passphrase),
+        }
+    }
+
+    fn destroy(&self) -> Result<(), SignerError> {
+        match self {
+            Self::Software(inner) => inner.destroy(),
+            Self::Kms(inner) => inner.destroy(),
+        }
+    }
+}
+
+/// Open the backend the operator named. `dir` is used only for `software`.
+pub fn open_backend(
+    kind: BackendKind,
+    dir: &Path,
+    passphrase: &str,
+    kms: Option<&KmsConfig>,
+) -> Result<ConfiguredSigner, SignerError> {
+    match kind {
+        BackendKind::Software => {
+            match SoftwareSigner::open(dir, passphrase) {
+                Ok(signer) => Ok(ConfiguredSigner::Software(Box::new(signer))),
+                Err(_) => Ok(ConfiguredSigner::Software(Box::new(SoftwareSigner::generate(
+                    dir, passphrase,
+                )?))),
+            }
+        }
+        BackendKind::Kms => {
+            let config = kms.ok_or(SignerError::Refused("kms config is required"))?;
+            Ok(ConfiguredSigner::Kms(KmsSigner::open(config)?))
+        }
+    }
 }
 
 impl SoftwareSigner {

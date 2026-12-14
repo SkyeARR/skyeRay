@@ -39,6 +39,29 @@ struct Envelope {
     error: Option<serde_json::Value>,
 }
 
+/// Which chain a live broadcast is for. The memory boot does not use this.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Venue {
+    /// `eth_sendRawTransaction`.
+    Ethereum,
+    /// `sendrawtransaction`.
+    Bitcoin,
+    /// `sendTransaction`.
+    Solana,
+}
+
+/// Parse `ethereum`, `bitcoin`, or `solana`.
+pub fn venue(value: &str) -> Result<Venue, RpcClientError> {
+    match value {
+        "ethereum" => Ok(Venue::Ethereum),
+        "bitcoin" => Ok(Venue::Bitcoin),
+        "solana" => Ok(Venue::Solana),
+        _ => Err(RpcClientError::Refused(
+            "venue must be ethereum, bitcoin, or solana",
+        )),
+    }
+}
+
 /// HTTP JSON-RPC client.
 #[derive(Clone, Debug)]
 pub struct HttpJsonRpc {
@@ -68,11 +91,43 @@ impl HttpJsonRpc {
 
     /// `eth_sendRawTransaction`. `raw_hex` must be `0x` plus even hex.
     pub fn send_raw_transaction(&self, raw_hex: &str) -> Result<String, RpcClientError> {
-        if !hex_payload(raw_hex) {
-            return Err(RpcClientError::Refused("raw transaction is not hex"));
-        }
-        let params = format!("[\"{raw_hex}\"]");
-        let outcome = self.call("eth_sendRawTransaction", &params)?;
+        self.broadcast(Venue::Ethereum, raw_hex)
+    }
+
+    /// `sendrawtransaction`. Hex may omit the `0x` prefix.
+    pub fn send_bitcoin_transaction(&self, raw_hex: &str) -> Result<String, RpcClientError> {
+        self.broadcast(Venue::Bitcoin, raw_hex)
+    }
+
+    /// `sendTransaction`. The payload is base64, not a shell string.
+    pub fn send_solana_transaction(&self, raw_b64: &str) -> Result<String, RpcClientError> {
+        self.broadcast(Venue::Solana, raw_b64)
+    }
+
+    /// Send on one venue. Dry-run callers must not call this.
+    pub fn broadcast(&self, venue: Venue, payload: &str) -> Result<String, RpcClientError> {
+        let (method, params) = match venue {
+            Venue::Ethereum => {
+                if !hex_payload(payload) {
+                    return Err(RpcClientError::Refused("raw transaction is not hex"));
+                }
+                ("eth_sendRawTransaction", format!("[\"{payload}\"]"))
+            }
+            Venue::Bitcoin => {
+                let hex_body = payload.strip_prefix("0x").unwrap_or(payload);
+                if !bare_hex(hex_body) {
+                    return Err(RpcClientError::Refused("bitcoin transaction is not hex"));
+                }
+                ("sendrawtransaction", format!("[\"{hex_body}\"]"))
+            }
+            Venue::Solana => {
+                if !b64_payload(payload) {
+                    return Err(RpcClientError::Refused("solana transaction is not base64"));
+                }
+                ("sendTransaction", format!("[\"{payload}\"]"))
+            }
+        };
+        let outcome = self.call(method, &params)?;
         outcome.result.ok_or(RpcClientError::Unavailable(
             outcome.error.unwrap_or_else(|| "empty result".into()),
         ))
@@ -149,10 +204,22 @@ fn hex_payload(value: &str) -> bool {
     let Some(rest) = value.strip_prefix("0x") else {
         return false;
     };
+    bare_hex(rest)
+}
+
+fn bare_hex(rest: &str) -> bool {
     !rest.is_empty()
         && rest.len() % 2 == 0
         && rest.len() <= 16_384
         && rest.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn b64_payload(value: &str) -> bool {
+    (8..=4096).contains(&value.len())
+        && value.len() % 4 == 0
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/' || byte == b'='
+        })
 }
 
 fn parse_origin(endpoint: &str) -> Result<(String, u16), RpcClientError> {

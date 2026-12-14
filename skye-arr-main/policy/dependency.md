@@ -10,7 +10,8 @@ A review rejects a `Cargo.toml` that points outward.
 
 `landlock` is a dependency of `adapter-integrity` only. `domain-safety` cannot name it.
 `bins/mission` calls `domain-mission`. That is the process edge, not a domain rule.
-`bins/skye` calls `domain-safety::safety_pipeline`. That is the same kind of edge: the binary wires ports and does not contain a trading rule.
+`bins/skye` calls `domain-safety::safety_pipeline` on the no-argument desk, and `domain-capital` on `--dry-run` and `--live`. That is the same kind of edge: the binary wires ports. The opt-in runner's risk and safety checks are allow-stubs for one fixed plan id. They are not the compound gate and they are not a trading rule.
+`adapter-jsonrpc` is the HTTP client that binary calls for `eth_sendRawTransaction`. It implements no port. A domain crate must not name it.
 
 
 Posture: A domain crate must not depend on an adapter. This file is the review rule. It does not compile a crate and it does not open a socket.

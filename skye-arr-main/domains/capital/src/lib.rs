@@ -1,11 +1,16 @@
 //! Positions, evaluations, and nonces held by the desk. Mutations are journaled and fail closed on overflow or capacity.
 //!
-//! Posture: Journaled positions and nonces. Overflow fails closed. skye does not load this tracker. Desk live capital is refused in desk.rs, which does not call this crate.
+//! Posture: Journaled positions and nonces. Overflow fails closed. The no-argument `skye` process does not load this tracker. [`LiveCapital`] is the opt-in runner `bins/skye` calls for `--dry-run` and `--live`. Desk roles still refuse live capital in `desk.rs` and do not call this crate.
 #![forbid(unsafe_code)]
 
+pub mod live_capital;
 pub mod runtime_state;
 pub mod portfolio_state_tracker;
 
+pub use live_capital::BroadcastRecord;
+pub use live_capital::ExecutionMode;
+pub use live_capital::LiveCapital;
+pub use live_capital::execution_mode;
 pub use runtime_state::StatePolicy;
 pub use runtime_state::Phase;
 pub use runtime_state::StateError;

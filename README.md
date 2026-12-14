@@ -3,10 +3,10 @@
 > **Safety-first, open-source crypto research desk — written in Rust.**
 
 > [!WARNING]
-> SkyeAR is experimental research software. Crypto markets are volatile, venues fail, and automated systems misbehave. **This repository is not a connected trading desk.** `skye` boots in-memory Solana, Bitcoin, and Ethereum factories, binds the five desk roles, runs one safety-pipeline pass, and exits 0. Those adapters refuse broadcast and execute. No role can send. `mission` exits 2 unless it is a dry run with a manifest and a public key, and even then it only verifies and journals. Nothing here is financial, investment, or legal advice. You are responsible for your own keys, configuration, and compliance.
+> SkyeAR is experimental research software. Crypto markets are volatile, venues fail, and automated systems misbehave. **This repository is not a connected trading desk.** With no arguments, `skye` boots in-memory Solana, Bitcoin, and Ethereum factories, binds the five desk roles, runs one safety-pipeline pass, and exits 0. Those adapters refuse broadcast and execute. No role can send. `skye --dry-run` and `skye --live` are a separate runner: dry-run signs and does not send; live can call `eth_sendRawTransaction` only after `SKYE_LIVE_CONFIRM=yes` and a Landlock ruleset that fully enforces. `mission` exits 2 unless it is a dry run with a manifest and a public key, and even then it only verifies and journals. Nothing here is financial, investment, or legal advice. You are responsible for your own keys, configuration, and compliance.
 
 > [!IMPORTANT]
-> **This tree is unfinished. Not everything is wired up.** If you clone it, expect missing wiring: the modules describe what they are *written* to do once transports and a runner exist. Prices, RPC, signing, and model providers are ports — contracts, not bundled implementations. Verify every command, path, exit code, and default against the tree you actually have, and do not assume this repository is accurate for any tree other than the one it ships with. See [What is not implemented as a running desk](#what-is-not-implemented-as-a-running-desk) for the per-gate breakdown.
+> **This tree is unfinished. Not everything is wired up.** The no-argument desk is an in-memory pass. Model providers and venue transports are still ports. A software signer, a fixture price feed, and a minimal Ethereum JSON-RPC client exist for `skye --dry-run` and `skye --live` only. They are not a production venue, a price vendor, or an HSM. Verify every command, path, exit code, and default against the tree you actually have, and do not assume this repository is accurate for any tree other than the one it ships with. See [What is not implemented as a running desk](#what-is-not-implemented-as-a-running-desk) for the per-gate breakdown.
 
 ---
 
@@ -37,7 +37,9 @@ SkyeAR is a Rust workspace split into `domains/`, `ports/`, `adapters/`, and `bi
 
 Three rules run through the tree. Advisory modules propose. Risk constrains. Safety authorizes. A chain adapter runs only a plan that safety has already accepted, and the signer is the only place a key is supposed to live. When a check cannot complete, the desk stops or asks a person — it does not guess.
 
-Two of the three binaries now run a closed check. `skye` boots in-memory Solana, Bitcoin, and Ethereum factories, binds the five desk roles (Assess, Pattern, Reflect, Adaptive, Custom), runs one `safety_pipeline::execute` pass, signs the stored SHA-256 digest with Ed25519 + ML-DSA-65, and exits 0. The same boot calls Welford, one state-space tick, core MCP consciousness assess, a dry-run red-team signal, one evolution cycle that must not apply a parameter, and one flat emotion update. `send_transaction` and `execute` on those adapters still refuse, and `wire(None, …)` still refuses, so nothing is broadcast. The roles emit typed artifacts through `adapters/model/src/desk.rs`. They do not chat, and none of them is the source of truth. Free text is refused by `port_model::untrusted_reason` before a model is called and before an artifact is stored. The charter is in [skye-arr-main/docs/desk-roles.md](skye-arr-main/docs/desk-roles.md). The CWE and dead-code triage is in [skye-arr-main/docs/posture-triage.md](skye-arr-main/docs/posture-triage.md). `mission` runs only with `--dry-run`, `--manifest`, and `--public-key`: it verifies an Ed25519 + ML-DSA-65 manifest, journals, and returns. Any other mode is exit 2. It does not open a sandbox or a chain client. `codebase-watchdog` records and checks a dual-signed tree.
+Two of the three binaries now run a closed check. `skye` with no arguments boots in-memory Solana, Bitcoin, and Ethereum factories, binds the five desk roles (Assess, Pattern, Reflect, Adaptive, Custom), runs one `safety_pipeline::execute` pass, signs the stored SHA-256 digest with Ed25519 + ML-DSA-65, and exits 0. The same boot calls Welford, one state-space tick, core MCP consciousness assess, a dry-run red-team signal, one evolution cycle that must not apply a parameter, and one flat emotion update. `send_transaction` and `execute` on those adapters still refuse, and `wire(None, …)` still refuses, so that path broadcasts nothing. The roles emit typed artifacts through `adapters/model/src/desk.rs`. They do not chat, and none of them is the source of truth. Free text is refused by `port_model::untrusted_reason` before a model is called and before an artifact is stored. The charter is in [skye-arr-main/docs/desk-roles.md](skye-arr-main/docs/desk-roles.md). The CWE and dead-code triage is in [skye-arr-main/docs/posture-triage.md](skye-arr-main/docs/posture-triage.md). `mission` runs only with `--dry-run`, `--manifest`, and `--public-key`: it verifies an Ed25519 + ML-DSA-65 manifest, journals, and returns. Any other mode is exit 2. It does not open a sandbox or a chain client. `codebase-watchdog` records and checks a dual-signed tree.
+
+`skye --dry-run` and `skye --live` do not run that boot. They open or generate an Ed25519 software key, confine the process on the trading Landlock lane, and run `safety_pipeline::execute` for one fixed plan id (`desk-plan`). The command passes an allow stub for risk and for safety. That stub is not the five-role desk and not the compound safety gate. Dry-run signs the plan id under the domain `skye-arr/trading/v1` and does not broadcast. Live does the same and then, only when `SKYE_LIVE_CONFIRM=yes`, sends `SKYE_RAW_TX_HEX` with `eth_sendRawTransaction`. If the kernel cannot fully enforce Landlock, both commands exit and do not trade.
 
 ---
 
@@ -53,12 +55,12 @@ Research prototype. Crates are publish = false. Three of the five rows are inten
   <tbody>
     <tr>
       <td><strong>Workspace</strong></td>
-      <td>Compiles all 30 crates with <code>cargo build --release</code>. Tests pass with <code>cargo test</code>.</td>
+      <td>Compiles the workspace members with <code>cargo build --release</code>. Tests pass with <code>cargo test</code>.</td>
       <td>Ready to read.</td>
     </tr>
     <tr>
       <td><strong><code>skye</code> — the desk</strong></td>
-      <td>Boots three in-memory chains, binds the five roles, runs one safety-pipeline pass, hybrid-signs the quality-report digest, runs the historical math and MCP facades in memory, and exits 0. Broadcast and execute stay refused. No role can send. The backtest cycle does not apply a parameter.</td>
+      <td>Boots three in-memory chains, binds the five roles, runs one safety-pipeline pass, hybrid-signs the quality-report digest, runs the historical math and MCP facades in memory, and exits 0. Broadcast and execute stay refused. No role can send. The backtest cycle does not apply a parameter. <code>--dry-run</code> and <code>--live</code> are a different command and are not this row.</td>
       <td>Not a live desk.</td>
     </tr>
     <tr>
@@ -73,19 +75,21 @@ Research prototype. Crates are publish = false. Three of the five rows are inten
     </tr>
     <tr>
       <td><strong>Live order routing</strong></td>
-      <td>Not enabled by the composition root.</td>
-      <td>Off by design.</td>
+      <td>Off on the no-argument desk. <code>skye --live</code> can call <code>eth_sendRawTransaction</code> only with <code>SKYE_LIVE_CONFIRM=yes</code>, <code>SKYE_SIGNER_PASSPHRASE</code> (8 or more characters), <code>SKYE_KEY_DIR</code>, <code>SKYE_JOURNAL_DIR</code>, <code>SKYE_RPC_URL</code>, and <code>SKYE_RAW_TX_HEX</code>, and only after the trading Landlock lane fully enforces. <code>--dry-run</code> signs and does not send. Risk and safety on this path allow one fixed plan id. They are not the compound gate.</td>
+      <td>Explicit opt-in. Not the closed desk.</td>
     </tr>
   </tbody>
 </table>
 
-A binary that builds is not a live venue. `skye` exits 0 after one closed pass. `mission` exits 2 unless the dry-run files are present. Live order routing stays off.
+A binary that builds is not a live venue. No-argument `skye` exits 0 after one closed pass and does not broadcast. `mission` exits 2 unless the dry-run files are present. `skye --live` is not implied by that exit 0.
 
 ---
 
 ## Closed in this pass
 
-These checks are in the tree. They do not turn the closed pass into live order routing. `skye` still exits 0 only after that closed pass. `mission` still exits 2 unless the dry-run files are present.
+These checks are in the tree. They do not turn the closed pass into live order routing. `skye` with no arguments still exits 0 only after that closed pass. `mission` still exits 2 unless the dry-run files are present.
+
+**The opt-in runner is not this closed pass.** [live_capital.rs](skye-arr-main/domains/capital/src/live_capital.rs) signs through `port_signer` and calls its chain executor only in `ExecutionMode::Live`. [trading_sandbox.rs](skye-arr-main/adapters/integrity/src/trading_sandbox.rs) is the Landlock lane for `--dry-run` and `--live`. The no-argument process does not call either. The software key is Ed25519, sealed with Argon2id and XChaCha20-Poly1305, and zeroized on rotate and destroy. It is not the watchdog's Ed25519 + ML-DSA-65 key.
 
 **Bitcoin does not send without a durable intent.** [Bitcoinchainadapter.rs](skye-arr-main/adapters/chain/src/Bitcoinchainadapter.rs) broadcasts only with a `JournaledBroadcast` token from `commit_intent` or `reconcile`. `execute_raw`, `execute_psbt`, and the HTLC lock, redeem, and refund paths all use it. A retry after a lost journal acknowledgement does not append a second intent and does not send twice. A selector error returns before any RPC send, including the fallback client.
 
@@ -456,16 +460,16 @@ Data enters through ports, passes through four domain layers in order, and leave
       <td><strong>Chain adapter</strong></td>
       <td>Runs a plan. The signer is the only place a key is supposed to live.</td>
       <td>A broadcast transaction.</td>
-      <td>Nothing is broadcast. A raw proposal has no path here.</td>
+      <td>Nothing is broadcast on the no-argument desk. A raw proposal has no path through this adapter. <code>skye --live</code> does not use it; that command calls <code>eth_sendRawTransaction</code> on a raw hex the operator supplied.</td>
     </tr>
   </tbody>
 </table>
 
 **Authority**, from [policy/authority.md](skye-arr-main/policy/authority.md): *advisory modules propose, risk constrains, safety authorizes.* That file does not order a journal write relative to a chain call; the sensory layer does. The journal append must succeed, then the dual-signed record, before an outcome may be offered onward. See [policy/sensory.md](skye-arr-main/policy/sensory.md).
 
-**Dependency rule**, documented in [policy/dependency.md](skye-arr-main/policy/dependency.md): a domain crate does not depend on an adapter. Landlock is named only by `adapters/integrity`. `bins/mission` calls `domain-mission`. `bins/skye` calls `domain-safety::safety_pipeline` and constructs adapters. The workflows in this tree are [boundaries.yml](.github/workflows/boundaries.yml) and [codeql.yml](.github/workflows/codeql.yml). There is no `landlock-lanes.yml`.
+**Dependency rule**, documented in [policy/dependency.md](skye-arr-main/policy/dependency.md): a domain crate does not depend on an adapter. Landlock is named only by `adapters/integrity`. `bins/mission` calls `domain-mission`. No-argument `bins/skye` calls `domain-safety::safety_pipeline` and constructs adapters. `--dry-run` and `--live` also call `domain-capital`. The workflows in this tree are [.github/workflows/codeql.yml](.github/workflows/codeql.yml), [.github/workflows/security-gates.yml](.github/workflows/security-gates.yml), and [skye-arr-main/.github/workflows/landlock-lanes.yml](skye-arr-main/.github/workflows/landlock-lanes.yml). There is no `boundaries.yml`.
 
-The workspace has 30 members, including `domains/*`, `ports/*`, `adapters/*`, `adapters/integrity/landlock-abi`, and `bins/{skye,integrity,mission}`. The manifest enforces `unsafe_code = "forbid"` workspace-wide.
+The workspace manifest lists 37 members under `domains/*`, `ports/*`, `adapters/*` (including `adapters/integrity/landlock-abi` and `adapters/integrity/signal-lane`), and `bins/{skye,integrity,mission}`. The manifest enforces `unsafe_code = "forbid"` workspace-wide. `skye-arr-main/fuzz` is a separate Cargo workspace so `cargo test` does not build libfuzzer.
 
 ---
 
@@ -503,13 +507,13 @@ The workspace has 30 members, including `domains/*`, `ports/*`, `adapters/*`, `a
     <tr>
       <td><strong>Landlock + seccomp</strong></td>
       <td><code>adapters/integrity</code></td>
-      <td>Active for <code>check</code> and <code>watch</code> only. <code>skye</code> is not confined.</td>
-      <td><code>keygen</code>, <code>trap</code>, and <code>baseline</code> are not sandboxed. <code>check</code> re-reads <code>FS_APPEND_FL</code> before it loads a tip.</td>
+      <td>Active for <code>check</code> and <code>watch</code>, and for <code>skye --dry-run</code>, <code>--live</code>, and <code>--confine-self-test</code>. The no-argument desk is not confined.</td>
+      <td><code>keygen</code>, <code>trap</code>, and <code>baseline</code> are not sandboxed. A trading command exits if the kernel cannot enforce the ruleset. <code>check</code> re-reads <code>FS_APPEND_FL</code> before it loads a tip.</td>
     </tr>
   </tbody>
 </table>
 
-There is no switch in this repository that turns broadcast on.
+There is no switch on the no-argument desk that turns broadcast on. `skye --live` is a separate command. A successful build does not select it, and it does not run unconfined.
 
 ---
 
@@ -519,18 +523,18 @@ The link in the banner points here. These are gaps, not hidden modes. A fork tha
 
 | Gap | What the tree actually does |
 |---|---|
-| Live chain send | `skye` boots in-memory factories, runs one safety pass, and exits 0. `send_transaction` and `execute` on those factories return an error. `DeskEvent::LiveCapital` returns `broadcast_refused` even after two control votes store a `CapitalTicket`. |
-| Runner and transports | Prices, RPC, signing, and model calls are ports. In-tree adapters are contracts plus fail-closed stubs. They are not a production venue, a price vendor, or a model host. |
-| Signer | Ed25519 + ML-DSA-65 verify lives in `adapters/integrity`. The desk does not hold a private key. There is no HSM, no enclave, no rotation service, and no claim against a local process that can read memory. Do not put a live key in this repository. |
-| Sandbox of the desk | Landlock and seccomp run on `codebase-watchdog` `check` and `watch` only. `skye` is not sandboxed. Confining a binary that does not send is not a substitute for confining a future runner. |
-| Dependency audit | `Cargo.lock` is committed. This tree does not run `cargo audit` or `cargo deny` in GitHub Actions. An operator must run those before treating a dependency as reviewed. |
+| Live chain send | No-argument `skye` boots in-memory factories, runs one safety pass, and exits 0. `send_transaction` and `execute` on those factories return an error. `DeskEvent::LiveCapital` returns `broadcast_refused` even after two control votes store a `CapitalTicket`. `skye --live` is not that path. It can call `eth_sendRawTransaction` with a caller-supplied raw transaction, and only after the env vars and the trading Landlock lane succeed. |
+| Runner and transports | The no-argument desk still does not stay up and does not take a price vendor. `--dry-run` reads a fixture ETH quote from `adapters/price`. `--live` uses `adapters/jsonrpc` for one `eth_sendRawTransaction`. Neither is a production venue. Model calls stay ports. |
+| Signer | Ed25519 + ML-DSA-65 verify lives in `adapters/integrity` and is what the closed boot uses on the desk digest. `adapters/signer` is a separate software Ed25519 key for `--dry-run` and `--live`, sealed with Argon2id and XChaCha20-Poly1305 and zeroized on rotate and destroy. There is no HSM and no enclave. Do not put a live key in this repository. |
+| Sandbox of the desk | Landlock and seccomp run on `codebase-watchdog` `check` and `watch`. The no-argument `skye` process is not sandboxed. `--dry-run`, `--live`, and `--confine-self-test` call `trading_sandbox::confine_trading` and exit if the ruleset is not fully enforced. |
+| Dependency audit | `Cargo.lock` is committed. `.github/workflows/security-gates.yml` runs `cargo audit`, `cargo deny`, and clippy `-D warnings` on the signer, price, and JSON-RPC crates. It does not claim the rest of the workspace is clippy-clean. |
 | Clippy | Workspace lints deny `unwrap_used`, `expect_used`, and `panic`, and forbid `unsafe_code`, for crates that opt in. `cargo clippy --workspace --all-targets -- -D warnings` is still not claimed clean. |
-| Tests | Unit tests cover the desk gates, the API route table, the Bitcoin journal abort, and the watchdog. There is no fuzz suite and no live end-to-end test. A live end-to-end test would be a send, and send is refused. |
+| Tests | Unit tests cover the desk gates, the API route table, the Bitcoin journal abort, the watchdog, the software signer, and the opt-in runner. Fuzz harnesses for the price and RPC parsers live in `skye-arr-main/fuzz` and are a separate Cargo workspace. There is no live end-to-end test against a venue. |
 | Input boundary | `port_model::untrusted_reason` folds homoglyphs and one layer of base64 of its needles. A paraphrase that avoids those needles is not matched. It is not a shell sanitizer. The shell path is the structural refusal in `dual_persona_agent`, not the needle list. |
 | Unsigned watcher paths | `<root>/.quarantine` and the root files `.watchdog_baseline.json`, `.watchdog_alerts.log`, and `.watchdog.lock` are not in the signed map. A local owner who can write them is outside the signature. The baseline mode is `0600`. |
 | Disclosure | See [SECURITY.md](SECURITY.md). There is no separate email. |
 
-Shipping a desk that moves capital requires a signer that is not this process, a confined runner, audited dependencies, and a second human on the capital ticket. None of those are in this tree. The ticket can be armed. It still does not send.
+Shipping a desk that moves capital still wants a signer that is not this process, a second human on the capital ticket, and a runner whose risk check is not an allow stub. The ticket on the closed pass can be armed. It still does not send. `--live` can send a raw transaction the operator already built, and only under the conditions above.
 
 ---
 
@@ -540,24 +544,24 @@ Shipping a desk that moves capital requires a signer that is not this process, a
 
 · Rust 1.85 or newer (rust-version in the workspace manifest). Edition 2024.
 · Cargo.
-· Linux kernel with Landlock ABI v6 (Linux 6.12) if you intend to run codebase-watchdog check or watch. keygen, trap, and baseline are not sandboxed. A kernel that cannot enforce the ruleset exits; it does not run the check unconfined.
+· Linux kernel with Landlock ABI v6 (Linux 6.12) if you intend to run `codebase-watchdog` `check` or `watch`, or `skye --dry-run`, `--live`, or `--confine-self-test`. `keygen`, `trap`, and `baseline` are not sandboxed. A kernel that cannot enforce the ruleset exits; it does not run the check or the trading path unconfined.
 
-No market-data vendor is bundled. `skye` does not stay up, and it does not broadcast.
+No market-data vendor is bundled. No-argument `skye` does not stay up, and it does not broadcast. `--dry-run` uses a fixture price, not a vendor.
 
 ## Build, test, lint
 
 From skye-arr-main/:
 
 ```sh
-git clone https://github.com/SkyeARR/SkyeAR.git
-cd SkyeAR/skye-arr-main
+git clone https://github.com/SkyeARR/skyeRay.git
+cd skyeRay/skye-arr-main
 cargo build --release
 cargo test
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo fmt --all --check
 ```
 
-The workflows in `.github/workflows/` are `boundaries.yml` (dependency boundaries and the integrity baseline) and `codeql.yml`. There is no `landlock-lanes.yml`. `cargo clippy -- -D warnings` is not claimed clean: `unwrap_used`, `expect_used`, and `panic` are denied and this tree still has call sites.
+Repo-root workflows are `.github/workflows/codeql.yml` and `.github/workflows/security-gates.yml`. The security-gates job runs clippy `-D warnings` on the signer, price, and JSON-RPC crates, then `cargo audit` and `cargo deny`. `skye-arr-main/.github/workflows/landlock-lanes.yml` is the Landlock lane proof. `cargo clippy --workspace -- -D warnings` is not claimed clean: `unwrap_used`, `expect_used`, and `panic` are denied and this tree still has call sites outside those new crates.
 
 ## Run
 
@@ -565,7 +569,19 @@ The workflows in `.github/workflows/` are `boundaries.yml` (dependency boundarie
 # Closed desk pass. Exits 0. Does not broadcast.
 cargo run -p skye
 
-# Dry run only. Without --dry-run, --manifest, and --public-key this exits 2.
+# Opt-in dry run. Signs one fixed plan and does not send.
+# Refuses to run if Landlock cannot fully enforce.
+SKYE_SIGNER_PASSPHRASE='change-me' \
+SKYE_KEY_DIR=/tmp/skye-keys \
+SKYE_JOURNAL_DIR=/tmp/skye-journal \
+  cargo run -p skye -- --dry-run
+
+# Opt-in live send of one raw Ethereum transaction.
+# Also requires SKYE_LIVE_CONFIRM=yes, SKYE_RPC_URL, and SKYE_RAW_TX_HEX.
+# The risk and safety checks on this command allow the fixed plan id.
+# They are not the compound safety gate.
+
+# Mission dry run only. Without --dry-run, --manifest, and --public-key this exits 2.
 cargo run -p mission -- demo "describe the book" operator --dry-run --manifest path --public-key path
 
 # Tree watcher.
@@ -574,7 +590,7 @@ cargo run -p integrity --bin codebase-watchdog -- --help
 
 The watcher’s --help output documents its exit codes, and the binary’s crate doc repeats them: 0 no differences, 1 differences reported, 2 fatal error, 3 Landlock ENOSYS, 4 Landlock ABI too old, 5 sandbox misconfigured.
 
-There is no paper-trading flag on skye and no config/local.toml. Replay of a recorded sensory stream is the path that does not touch a live venue; see policy/sensory.md.
+There is no config/local.toml. Replay of a recorded sensory stream is the path that does not touch a live venue; see policy/sensory.md. `--dry-run` is not paper trading of the five-role desk. It is the software-signer runner above.
 
 ## Watching the tree
 
@@ -632,7 +648,7 @@ Commands below are run from `skye-arr-main/`.
     <tr><td><code>domains/market</code></td><td>regime and the short trend</td></tr>
     <tr><td><code>domains/advisory</code></td><td>new etchings and inscriptions, other bidders, signals, emotion, courage, the two-model agent, and inference routing</td></tr>
     <tr><td><code>domains/risk</code></td><td>drawdown, leverage, the daily target, the cash buffer, asset quality, wallet scores</td></tr>
-    <tr><td><code>domains/capital</code></td><td>the book: positions, evaluations, nonces, account and price events</td></tr>
+    <tr><td><code>domains/capital</code></td><td>the book: positions, evaluations, nonces, account and price events, and the opt-in <code>LiveCapital</code> runner</td></tr>
     <tr><td><code>domains/execution</code></td><td>posture, hops, entry, exit, fees, staggered submission, account sequence, UTXO reservation, the empty-account sweep</td></tr>
     <tr><td><code>domains/safety</code></td><td>stop rules: signed-tree check, import boundaries, the halt, and the gate that can hand a decision to a person</td></tr>
     <tr><td><code>domains/sensory</code></td><td>journal-then-sign decisions; no chain calls</td></tr>
@@ -640,17 +656,20 @@ Commands below are run from `skye-arr-main/`.
     <tr><td><code>domains/gateway</code></td><td>the API in front of missions, backtests, and proposed changes</td></tr>
     <tr><td><code>domains/mission</code></td><td>the mission itself; the process edge is <code>bins/mission</code></td></tr>
     <tr><td><code>domains/foundation</code></td><td>shared identity, the hot-path buffer, the running mean, the Kalman update</td></tr>
-    <tr><td><code>ports/</code></td><td>contracts the desk calls or offers; the chain contract has no sockets in it</td></tr>
+    <tr><td><code>ports/</code></td><td>contracts the desk calls or offers; the chain contract has no sockets in it. <code>ports/signer</code> and <code>ports/price</code> are the opt-in runner's contracts</td></tr>
     <tr><td><code>adapters/chain</code></td><td>Bitcoin transactions, Ethereum broadcast, shared chain identity, the priority lane</td></tr>
     <tr><td><code>adapters/ethereum</code></td><td>Ethereum identity and fee estimates; closed until an executor is supplied</td></tr>
     <tr><td><code>adapters/solana</code></td><td>broadcast, bundles, and shred ingest; one 1228-byte datagram per slot; parsing is left to the consumer</td></tr>
     <tr><td><code>adapters/utxo</code></td><td>UTXO routing</td></tr>
     <tr><td><code>adapters/rpc</code></td><td>which endpoint to use, and reads that stop when the answer is not good enough</td></tr>
+    <tr><td><code>adapters/jsonrpc</code></td><td>minimal HTTP JSON-RPC client. <code>--live</code> uses it for <code>eth_sendRawTransaction</code>. Domains do not name it</td></tr>
+    <tr><td><code>adapters/price</code></td><td>fixture price feed for the opt-in runner. Not a market-data vendor</td></tr>
+    <tr><td><code>adapters/signer</code></td><td>software Ed25519 key for <code>--dry-run</code> and <code>--live</code>. Sealed at rest. Not the watchdog hybrid key</td></tr>
     <tr><td><code>adapters/model</code></td><td>the call site for a model provider</td></tr>
     <tr><td><code>adapters/observe</code></td><td>operator-facing facades, and the post-quantum check the dashboard turns red on</td></tr>
     <tr><td><code>adapters/sensory</code></td><td>exchange client and dual-signed sensory records</td></tr>
-    <tr><td><code>adapters/integrity</code></td><td>the tree watcher, including <code>scan.rs</code></td></tr>
-    <tr><td><code>bins/skye</code></td><td>starts the desk and names the outside pieces; no trading rule lives here</td></tr>
+    <tr><td><code>adapters/integrity</code></td><td>the tree watcher, including <code>scan.rs</code>, and the trading Landlock lane</td></tr>
+    <tr><td><code>bins/skye</code></td><td>starts the closed desk pass, and the opt-in runner; no five-role trading rule lives here</td></tr>
     <tr><td><code>bins/integrity</code></td><td>how an operator starts the tree watcher</td></tr>
     <tr><td><code>bins/mission</code></td><td>arguments, signals, and the process exit for a mission</td></tr>
     <tr><td><code>policy/</code></td><td>authority, the watched tree, which crate may depend on which, Landlock, and the sensory pipeline</td></tr>
@@ -680,7 +699,7 @@ Commands below are run from `skye-arr-main/`.
     <tr><td>Hops</td><td><code>domains/execution/src/yield_arb_con.rs</code></td></tr>
     <tr><td>Confirmed entry, the open position, the exit</td><td><code>domains/execution/src/confirmed_liquidity_entry.rs</code>, <code>liquidity_opportunity_service.rs</code>, <code>position_exit_manager.rs</code></td></tr>
     <tr><td>Fee ceiling</td><td><code>domains/execution/src/fee_viability_adapter.rs</code></td></tr>
-    <tr><td>The signer</td><td><code>domains/execution/src/aggregated_swap_service.rs</code></td></tr>
+    <tr><td>The signer</td><td>Closed boot: Ed25519 + ML-DSA-65 in <code>adapters/integrity</code>. Opt-in runner: <code>adapters/signer</code> and <code>domains/capital/src/live_capital.rs</code>. The execution crate still names a signer in <code>domains/execution/src/aggregated_swap_service.rs</code>; that is not the software-key adapter.</td></tr>
     <tr><td>Handing a decision to a person</td><td><code>domains/safety/src/compound_safety_gate.rs</code></td></tr>
     <tr><td>Refusing a chain call that was not authorized</td><td><code>domains/safety/src/safety_pipeline.rs</code></td></tr>
     <tr><td>The two-model agent</td><td><code>domains/advisory/src/dual_persona_agent.rs</code></td></tr>
@@ -723,7 +742,7 @@ Read [SECURITY.md](SECURITY.md). Assume the adversary can read this repository. 
 
 Private vulnerability reports go through GitHub Security Advisories on this repository. Do not open a public issue for a vulnerability. There is no separate email in this tree.
 
-Live trading is not enabled by the binaries in this tree. A fork that injects transports changes that, and is outside what this repository guarantees.
+Live broadcast is not the default. The no-argument binaries do not enable it. `skye --live` can submit one raw Ethereum transaction when every flag above is set, and a fork that injects other transports is still outside what this repository guarantees.
 
 ---
 
@@ -731,4 +750,4 @@ Live trading is not enabled by the binaries in this tree. A fork that injects tr
 Apache License 2.0. See LICENSE.
 
 
-Posture: skye exits 0 after an in-memory pass. It does not open a venue. SHA-256 on a stored desk artifact is the digest; Ed25519 + ML-DSA-65 over that digest is the boot signature. Clippy -D warnings is not clean. A self-test is not an operator baseline.
+Posture: no-argument skye exits 0 after an in-memory pass. It does not open a venue. SHA-256 on a stored desk artifact is the digest; Ed25519 + ML-DSA-65 over that digest is the boot signature. `--dry-run` and `--live` are a separate command, Landlock-confined, and their safety check is an allow stub for one plan id. Clippy -D warnings is not clean for the whole workspace. A self-test is not an operator baseline.

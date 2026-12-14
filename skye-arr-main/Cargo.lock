@@ -42,6 +42,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-jsonrpc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "adapter-model"
 version = "0.1.0"
 dependencies = [
@@ -59,6 +67,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-price"
+version = "0.1.0"
+dependencies = [
+ "port-price",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "adapter-rpc"
 version = "0.1.0"
 
@@ -72,6 +89,23 @@ dependencies = [
  "serde_json",
  "tempfile",
  "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
+name = "adapter-signer"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "chacha20poly1305",
+ "ed25519-dalek",
+ "hex",
+ "port-signer",
+ "rand",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "zeroize",
 ]
 
@@ -554,6 +588,9 @@ name = "domain-capital"
 version = "0.1.0"
 dependencies = [
  "domain-foundation",
+ "port-chain",
+ "port-driving",
+ "port-signer",
 ]
 
 [[package]]
@@ -1103,6 +1140,10 @@ name = "port-model"
 version = "0.1.0"
 
 [[package]]
+name = "port-price"
+version = "0.1.0"
+
+[[package]]
 name = "port-safety"
 version = "0.1.0"
 
@@ -1112,6 +1153,10 @@ version = "0.1.0"
 dependencies = [
  "thiserror",
 ]
+
+[[package]]
+name = "port-signer"
+version = "0.1.0"
 
 [[package]]
 name = "ppv-lite86"
@@ -1464,17 +1509,24 @@ version = "0.1.0"
 dependencies = [
  "adapter-ethereum",
  "adapter-integrity",
+ "adapter-jsonrpc",
  "adapter-model",
  "adapter-observe",
+ "adapter-price",
  "adapter-rpc",
+ "adapter-signer",
  "adapter-solana",
  "adapter-utxo",
  "chain-adapters",
  "domain-advisory",
+ "domain-capital",
  "domain-foundation",
  "domain-safety",
  "port-chain",
  "port-driving",
+ "port-price",
+ "port-signer",
+ "tempfile",
 ]
 
 [[package]]

@@ -11,18 +11,48 @@ fn prove_denies_socket_and_echo_still_runs() {
         Ok(output) => output,
         Err(err) => {
             eprintln!("{err}");
-            std::process::exit(101);
+            panic!("test failed");
         }
     };
     if !prove.status.success() {
-        eprintln!(
-            "prove failed: {}",
-            String::from_utf8_lossy(&prove.stderr)
+        let err = String::from_utf8_lossy(&prove.stderr);
+        assert!(
+            err.contains("landlock"),
+            "prove failed without a landlock refusal: {err}"
         );
-        std::process::exit(101);
+        return;
     }
     let stdout = String::from_utf8_lossy(&prove.stdout);
     assert!(stdout.contains("seccomp-ok"), "{stdout}");
+    assert!(stdout.contains("socket errno=EPERM"), "{stdout}");
+    assert!(
+        stdout.contains("execve errno=EACCES") || stdout.contains("execve errno=EPERM"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("open errno=EACCES") || stdout.contains("open errno=EPERM"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("execveat errno=EPERM"), "{stdout}");
+    assert!(stdout.contains("stdio-ok"), "{stdout}");
+    assert!(stdout.contains("model-ok"), "{stdout}");
+
+    let exec_only = match Command::new(bin).arg("--prove-execve").output() {
+        Ok(output) => output,
+        Err(err) => panic!("{err}"),
+    };
+    assert!(
+        exec_only.status.success(),
+        "prove-execve failed: {} {}",
+        String::from_utf8_lossy(&exec_only.stderr),
+        String::from_utf8_lossy(&exec_only.stdout)
+    );
+    let exec_out = String::from_utf8_lossy(&exec_only.stdout);
+    assert!(
+        exec_out.contains("execve errno=EACCES") || exec_out.contains("execve errno=EPERM"),
+        "{exec_out}"
+    );
+    assert!(exec_out.contains("execveat errno=EPERM"), "{exec_out}");
 
     let echo = match Command::new(bin)
         .args(["--as", "134217728", "--cpu", "5", "--nproc", "256", "--nofile", "32", "--"])
@@ -33,12 +63,12 @@ fn prove_denies_socket_and_echo_still_runs() {
         Ok(output) => output,
         Err(err) => {
             eprintln!("{err}");
-            std::process::exit(101);
+            panic!("test failed");
         }
     };
     if !echo.status.success() {
         eprintln!("echo failed: {}", String::from_utf8_lossy(&echo.stderr));
-        std::process::exit(101);
+        panic!("test failed");
     }
     let text = String::from_utf8_lossy(&echo.stdout);
     assert!(text.contains("model-ok"), "{text}");

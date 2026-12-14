@@ -374,7 +374,7 @@ mod tests {
             Ok(pair) => pair,
             Err(err) => {
                 eprintln!("{err:?}");
-                std::process::exit(101);
+                panic!("test failed");
             }
         };
         assert_eq!(value, "0x1");
@@ -408,7 +408,7 @@ mod tests {
             Ok(pair) => pair,
             Err(err) => {
                 eprintln!("{err:?}");
-                std::process::exit(101);
+                panic!("test failed");
             }
         };
         assert_eq!(value, "manifest");

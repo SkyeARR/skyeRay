@@ -56,6 +56,69 @@ pub fn confine_trading(paths: &TradingPaths<'_>) -> Result<(), ConfinementRefusa
 
 #[cfg(target_os = "linux")]
 fn confine_linux(paths: &TradingPaths<'_>) -> Result<(), ConfinementRefusal> {
+    let probed = landlock_abi::probe().ok();
+    match confine_inner(paths) {
+        Ok(()) => {
+            write_landlock_record(paths.journal_dir, probed, true, false, ENFORCED_RIGHTS);
+            Ok(())
+        }
+        Err(err) => {
+            write_landlock_record(
+                paths.journal_dir,
+                probed,
+                false,
+                false,
+                &err.diagnostic,
+            );
+            Err(err)
+        }
+    }
+}
+
+/// Development record. Does not confine and does not trade.
+///
+/// `--dry-run`, `--live`, and `--confine-self-test` do not call this. They
+/// stay fail-closed when the ruleset is not fully enforced.
+pub fn record_best_effort(journal: &Path) -> Result<String, ConfinementRefusal> {
+    let abi = landlock_abi::probe().ok();
+    write_landlock_record(
+        journal,
+        abi,
+        false,
+        true,
+        "development record only; trading commands do not honor best-effort",
+    );
+    Ok(format!("best-effort recorded abi {abi:?}; not trading"))
+}
+
+const ENFORCED_RIGHTS: &str = "handled: execute, write, read, read-dir, remove, make, refer, truncate, ioctl, and resolve-unix when ABI >= 9; granted: read on read_dir, regular-file write/create/unlink on journal_dir only, TCP connect only to the configured ports; TCP bind handled and not granted; UDP bind and connect handled and not granted when ABI >= 10; signal and abstract-unix scopes applied. ABI v6 is Linux 6.12. Network rights are ABI v4. Ioctl rights are ABI v5. The trading path does not downgrade.";
+
+fn write_landlock_record(
+    journal: &Path,
+    abi: Option<u32>,
+    enforced: bool,
+    best_effort: bool,
+    detail: &str,
+) {
+    let body = serde_json::json!({
+        "abi": abi,
+        "required_abi": 6,
+        "best_effort": best_effort,
+        "fully_enforced": enforced,
+        "rights": detail,
+    });
+    if std::fs::create_dir_all(journal).is_err() {
+        return;
+    }
+    let Ok(mut text) = serde_json::to_string(&body) else {
+        return;
+    };
+    text.push('\n');
+    let _ = std::fs::write(journal.join("landlock-boot.json"), text);
+}
+
+#[cfg(target_os = "linux")]
+fn confine_inner(paths: &TradingPaths<'_>) -> Result<(), ConfinementRefusal> {
     if paths.connect_ports.len() > 8 || paths.connect_ports.contains(&0) {
         return Err(misconfigured(
             "landlock: trading connect list is empty-port or longer than 8",

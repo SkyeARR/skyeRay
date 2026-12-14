@@ -38,13 +38,13 @@ mod tests {
         assert!(VerifiedTransaction::parse("").is_err());
         let tx = match VerifiedTransaction::parse("aabbccdd") {
             Ok(tx) => tx,
-            Err(err) => { eprintln!("{err:?}"); std::process::exit(101); }
+            Err(err) => { eprintln!("{err:?}"); panic!("test failed"); }
         };
         let primary = Arc::new(Rec{broadcasts:AtomicUsize::new(0)});
         let fallback = Arc::new(Rec{broadcasts:AtomicUsize::new(0)});
         let adapter = match UtxoRpcAdapter::new(primary.clone(), fallback.clone(), RpcPolicy::default()) {
             Ok(adapter) => adapter,
-            Err(err) => { eprintln!("{err:?}"); std::process::exit(101); }
+            Err(err) => { eprintln!("{err:?}"); panic!("test failed"); }
         };
         assert!(adapter.send_transaction(&tx).success);
         assert_eq!(primary.broadcasts.load(Ordering::SeqCst), 1);

@@ -13,7 +13,7 @@ mod consensus;
 mod desk;
 mod tls;
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::TcpStream;
 use std::time::Duration;
 
@@ -42,6 +42,8 @@ pub use desk::guarded_broadcast;
 pub use desk::live_broadcast;
 pub use desk::solana_status_is_final;
 pub use tls::HttpsEndpoint;
+pub use tls::ALLOWED_METHODS;
+pub use tls::RpcMethod;
 
 pub(crate) const MAX_BODY: usize = 64 * 1024;
 
@@ -61,6 +63,8 @@ pub enum RpcClientError {
     Refused(&'static str),
     /// The endpoint or the document failed.
     Unavailable(String),
+    /// The total deadline elapsed. This does not prove a transaction was rejected.
+    Timeout(&'static str),
 }
 
 #[derive(Debug, Deserialize)]
@@ -166,10 +170,7 @@ impl HttpJsonRpc {
     }
 
     fn call(&self, method: &str, params_json: &str) -> Result<RpcOutcome, RpcClientError> {
-        if !method
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        {
+        if tls::RpcMethod::parse(method).is_err() {
             return Err(RpcClientError::Refused("method rejected"));
         }
         let body = format!(
@@ -301,49 +302,19 @@ fn http_post(
     stream
         .write_all(request.as_bytes())
         .map_err(|err| RpcClientError::Unavailable(err.to_string()))?;
-    let mut raw = Vec::new();
-    let mut chunk = [0u8; 1024];
-    loop {
-        if raw.len() > MAX_BODY + 4096 {
-            return Err(RpcClientError::Refused("response is too large"));
-        }
-        match stream.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => raw.extend_from_slice(&chunk[..n]),
-            Err(err) => return Err(RpcClientError::Unavailable(err.to_string())),
-        }
-    }
-    let marker = raw
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .ok_or(RpcClientError::Unavailable(
-            "response has no header end".into(),
-        ))?;
-    let header = std::str::from_utf8(&raw[..marker])
-        .map_err(|_| RpcClientError::Unavailable("headers are not utf-8".into()))?;
-    let status = header
-        .lines()
-        .next()
-        .ok_or(RpcClientError::Unavailable("no status".into()))?;
-    if !status.starts_with("HTTP/1.1 200") && !status.starts_with("HTTP/1.0 200") {
-        return Err(RpcClientError::Unavailable("rpc did not return 200".into()));
-    }
-    let body = &raw[marker + 4..];
-    if body.len() > MAX_BODY {
-        return Err(RpcClientError::Refused("response is too large"));
-    }
-    Ok(body.to_vec())
+    tls::read_http_message(&mut stream)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
 
     fn fail(msg: &str) -> ! {
         eprintln!("{msg}");
-        std::process::exit(101);
+        panic!("test failed");
     }
 
     #[test]

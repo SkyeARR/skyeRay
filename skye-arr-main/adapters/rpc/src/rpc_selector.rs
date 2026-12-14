@@ -34,13 +34,13 @@ mod tests {
  fn must(value: Result<RpcSelector, String>) -> RpcSelector {
   match value {
    Ok(selector) => selector,
-   Err(err) => { eprintln!("{err}"); std::process::exit(101); }
+   Err(err) => { eprintln!("{err}"); panic!("test failed"); }
   }
  }
  fn must_provider(value: Option<Provider>) -> Provider {
   match value {
    Some(provider) => provider,
-   None => { eprintln!("missing provider"); std::process::exit(101); }
+   None => { eprintln!("missing provider"); panic!("test failed"); }
   }
  }
 

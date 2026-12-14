@@ -46,3 +46,31 @@ pub fn probe() -> Result<u32, ProbeError> {
         })
     }
 }
+
+/// Set `FD_CLOEXEC` and close every descriptor numbered `start` or higher.
+///
+/// `sandbox-exec` calls this with `3` after Landlock is installed and before
+/// `exec`, so the runner inherits stdin, stdout, and stderr only. Descriptors
+/// this process opened for rules are already `O_CLOEXEC`; this closes anything
+/// inherited as well.
+pub fn close_fds_from(start: i32) {
+    let mut fds = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/proc/self/fd") {
+        for entry in entries.flatten() {
+            if let Ok(number) = entry.file_name().to_string_lossy().parse::<i32>() {
+                if number >= start {
+                    fds.push(number);
+                }
+            }
+        }
+    }
+    for fd in fds {
+        // SAFETY: `fd` was listed in this process's `/proc/self/fd`. `fcntl`
+        // and `close` on a number that disappeared return `EBADF` and do not
+        // close a different descriptor. No pointer is dereferenced.
+        unsafe {
+            let _ = libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            let _ = libc::close(fd);
+        }
+    }
+}

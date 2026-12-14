@@ -327,7 +327,7 @@ mod tests {
 
     fn fail(msg: &str) -> ! {
         eprintln!("{msg}");
-        std::process::exit(101);
+        panic!("test failed");
     }
 
     #[test]

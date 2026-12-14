@@ -28,6 +28,7 @@ fn main() {
         Some("--dry-run") => runner_exit(domain_capital::ExecutionMode::DryRun),
         Some("--live") => runner_exit(domain_capital::ExecutionMode::Live),
         Some("--confine-self-test") => confine_exit(&mut args),
+        Some("--best-effort") => best_effort_exit(&mut args),
         Some(other) => {
             eprintln!("[skye] unknown command {other}");
             2
@@ -765,6 +766,28 @@ fn connect_ports(mode: domain_capital::ExecutionMode) -> Vec<u16> {
 
 fn env_path(name: &str) -> Option<std::path::PathBuf> {
     std::env::var(name).ok().map(std::path::PathBuf::from)
+}
+
+fn best_effort_exit(args: &mut impl Iterator<Item = String>) -> i32 {
+    let Some(journal) = args.next() else {
+        eprintln!("[skye] best-effort needs a directory to record the Landlock ABI");
+        return 2;
+    };
+    let journal = std::path::PathBuf::from(journal);
+    if std::fs::create_dir_all(&journal).is_err() {
+        eprintln!("[skye] best-effort directory was not created");
+        return 2;
+    }
+    match adapter_integrity::trading_sandbox::record_best_effort(&journal) {
+        Ok(note) => {
+            println!("{note}");
+            0
+        }
+        Err(err) => {
+            eprintln!("[skye] {}", err.diagnostic);
+            err.code
+        }
+    }
 }
 
 fn confine_exit(args: &mut impl Iterator<Item = String>) -> i32 {

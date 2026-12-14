@@ -346,8 +346,6 @@ pub fn plan_verified_model(
             limits.cpu_seconds.to_string(),
             "--nproc".into(),
             limits.max_processes.to_string(),
-            "--nofile".into(),
-            "32".into(),
             "--".into(),
             runner.to_string_lossy().into_owned(),
             model_path.to_string_lossy().into_owned(),
@@ -521,7 +519,7 @@ mod tests {
 
     fn fail(msg: &str) -> ! {
         eprintln!("{msg}");
-        std::process::exit(101);
+        panic!("test failed");
     }
 
     #[test]

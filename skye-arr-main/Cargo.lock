@@ -1421,6 +1421,8 @@ dependencies = [
 name = "sandbox-exec"
 version = "0.1.0"
 dependencies = [
+ "landlock",
+ "landlock-abi",
  "libc",
  "nix",
  "seccompiler",

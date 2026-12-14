@@ -143,7 +143,13 @@ pub fn live_broadcast(
     guarded_broadcast(&transport, venue, payload, submit, reads)
 }
 
-/// Read check, then one-provider retry of the same payload.
+/// Read check, then one-provider retry of the same signed payload.
+///
+/// A timeout does not prove the transaction failed and does not open the
+/// breaker by itself. The retry submits the same `params` bytes. It does not
+/// re-sign and it does not bump a nonce. Ethereum confirmation is
+/// `eth_getTransactionReceipt` by the hash the node returned, not by treating
+/// the timeout as a rejection.
 pub fn guarded_broadcast<T: RpcCall>(
     transport: &T,
     venue: Venue,
@@ -328,7 +334,7 @@ fn retry_same<T: RpcCall>(
     params: &str,
     breaker: &mut CircuitBreaker,
 ) -> Result<String, BroadcastError> {
-    let mut last = BroadcastError::Local("send was not attempted");
+    let mut last_timeout = false;
     for _ in 0..RETRIES {
         if !breaker.allow() {
             return Err(BroadcastError::Local("circuit breaker is open"));
@@ -336,26 +342,51 @@ fn retry_same<T: RpcCall>(
         match transport.call(provider, method, params) {
             Ok(value) => {
                 breaker.succeed();
+                confirm_receipt(transport, provider, method, &value);
                 return Ok(value);
             }
-            Err(_) => {
+            Err(RpcClientError::Timeout(_)) => {
+                last_timeout = true;
+            }
+            Err(RpcClientError::Refused(_) | RpcClientError::Unavailable(_)) => {
+                last_timeout = false;
                 breaker.fail();
-                last = BroadcastError::Local("submit failed");
             }
         }
     }
-    Err(last)
+    if last_timeout {
+        return Err(BroadcastError::Local(
+            "submit timed out; receipt was not observed",
+        ));
+    }
+    Err(BroadcastError::Local("submit failed"))
+}
+
+fn confirm_receipt<T: RpcCall>(transport: &T, provider: &str, method: &str, tx: &str) {
+    let receipt_method = match method {
+        "eth_sendRawTransaction" => "eth_getTransactionReceipt",
+        "sendrawtransaction" => "getrawtransaction",
+        "sendTransaction" => "getSignatureStatuses",
+        _ => return,
+    };
+    let Ok(params) = serde_json::to_string(&serde_json::json!([tx])) else {
+        return;
+    };
+    let _ = transport.call(provider, receipt_method, &params);
 }
 
 fn submit_params(venue: Venue, payload: &str) -> Result<(&'static str, String), BroadcastError> {
-    match venue {
-        Venue::Ethereum => Ok(("eth_sendRawTransaction", format!("[\"{payload}\"]"))),
-        Venue::Bitcoin => {
-            let hex_body = payload.strip_prefix("0x").unwrap_or(payload);
-            Ok(("sendrawtransaction", format!("[\"{hex_body}\"]")))
-        }
-        Venue::Solana => Ok(("sendTransaction", format!("[\"{payload}\"]"))),
-    }
+    let (method, body) = match venue {
+        Venue::Ethereum => ("eth_sendRawTransaction", payload),
+        Venue::Bitcoin => (
+            "sendrawtransaction",
+            payload.strip_prefix("0x").unwrap_or(payload),
+        ),
+        Venue::Solana => ("sendTransaction", payload),
+    };
+    let params = serde_json::to_string(&serde_json::json!([body]))
+        .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+    Ok((method, params))
 }
 
 fn validate_payload(venue: Venue, payload: &str) -> Result<(), BroadcastError> {
@@ -417,6 +448,8 @@ mod tests {
     struct Script {
         answers: Mutex<BTreeMap<(String, String), String>>,
         sends: Mutex<u32>,
+        seen: Mutex<Vec<String>>,
+        timeouts: Mutex<u32>,
     }
 
     impl RpcCall for Script {
@@ -424,12 +457,22 @@ mod tests {
             &self,
             provider: &str,
             method: &str,
-            _params_json: &str,
+            params_json: &str,
         ) -> Result<String, RpcClientError> {
             if method == "eth_sendRawTransaction"
                 || method == "sendrawtransaction"
                 || method == "sendTransaction"
             {
+                self.seen
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner())
+                    .push(params_json.to_owned());
+                let mut left = self.timeouts.lock().unwrap_or_else(|err| err.into_inner());
+                if *left > 0 {
+                    *left -= 1;
+                    return Err(RpcClientError::Timeout("request deadline exceeded"));
+                }
+                drop(left);
                 let mut sends = self.sends.lock().unwrap_or_else(|err| err.into_inner());
                 *sends = sends.saturating_add(1);
                 return Ok("0xhash".into());
@@ -458,6 +501,8 @@ mod tests {
         let script = Script {
             answers: Mutex::new(answers),
             sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
         };
         let reads = vec![
             provider("a", "a"),
@@ -487,13 +532,15 @@ mod tests {
         let script = Script {
             answers: Mutex::new(answers),
             sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
         };
         let reads = vec![provider("a", "a"), provider("b", "b"), provider("c", "c")];
         let outcome = match guarded_broadcast(&script, Venue::Ethereum, "0xabcd", "submit", &reads) {
             Ok(outcome) => outcome,
             Err(err) => {
                 eprintln!("{err:?}");
-                std::process::exit(101);
+                panic!("test failed");
             }
         };
         assert_eq!(outcome.result, "0xhash");
@@ -506,7 +553,7 @@ mod tests {
             Ok(outcome) => outcome,
             Err(err) => {
                 eprintln!("{err:?}");
-                std::process::exit(101);
+                panic!("test failed");
             }
         };
         assert_eq!(
@@ -537,6 +584,8 @@ mod tests {
         let script = Script {
             answers: Mutex::new(answers),
             sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
         };
         let reads = vec![provider("stale", "stale")];
         assert!(guarded_broadcast(
@@ -547,5 +596,41 @@ mod tests {
             &reads,
         )
         .is_err());
+    }
+
+    #[test]
+    fn timeout_retries_the_same_signed_bytes_and_does_not_open_the_breaker() {
+        let script = Script {
+            answers: Mutex::new(BTreeMap::new()),
+            sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(1),
+        };
+        let outcome = match guarded_broadcast(&script, Venue::Ethereum, "0xabcd", "submit", &[]) {
+            Ok(outcome) => outcome,
+            Err(err) => panic!("{err:?}"),
+        };
+        assert_eq!(outcome.result, "0xhash");
+        let seen = script.seen.lock().unwrap_or_else(|err| err.into_inner());
+        assert!(seen.len() >= 2, "{seen:?}");
+        assert_eq!(seen[0], seen[1]);
+        assert!(seen[0].contains("0xabcd"));
+        drop(seen);
+        let exhausted = Script {
+            answers: Mutex::new(BTreeMap::new()),
+            sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(5),
+        };
+        let err = match guarded_broadcast(&exhausted, Venue::Ethereum, "0xabcd", "submit", &[]) {
+            Ok(_) => panic!("timeout was treated as success"),
+            Err(err) => err,
+        };
+        assert!(matches!(
+            err,
+            BroadcastError::Local("submit timed out; receipt was not observed")
+        ));
+        let seen = exhausted.seen.lock().unwrap_or_else(|err| err.into_inner());
+        assert!(seen.windows(2).all(|pair| pair[0] == pair[1]));
     }
 }

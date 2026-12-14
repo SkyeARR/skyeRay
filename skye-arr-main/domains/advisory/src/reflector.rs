@@ -493,7 +493,7 @@ mod tests {
             Some(proposal) => proposal,
             None => {
                 eprintln!("expected DEEP_SLEEP");
-                std::process::exit(101);
+                panic!("test failed");
             }
         };
         assert_eq!(proposal.policy, "DEEP_SLEEP");

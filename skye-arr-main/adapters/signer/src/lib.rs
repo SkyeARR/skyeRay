@@ -520,7 +520,7 @@ mod tests {
 
     fn fail(msg: &str) -> ! {
         eprintln!("{msg}");
-        std::process::exit(101);
+        panic!("test failed");
     }
 
     fn ok<T, E: std::fmt::Display>(result: Result<T, E>) -> T {

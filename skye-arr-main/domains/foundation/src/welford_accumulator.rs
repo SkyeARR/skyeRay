@@ -193,7 +193,7 @@ mod tests {
         let mut accumulator = WelfordAccumulator::new();
         if accumulator.extend([1.0, 2.0, 3.0, 4.0]).is_err() {
             eprintln!("extend");
-            std::process::exit(101);
+            panic!("test failed");
         }
         assert_eq!(accumulator.count(), 4);
         assert!((accumulator.mean() - 2.5).abs() < 1e-12);
@@ -205,13 +205,13 @@ mod tests {
         let mut accumulator = WelfordAccumulator::new();
         if accumulator.extend([10.0, 12.0, 14.0]).is_err() {
             eprintln!("extend");
-            std::process::exit(101);
+            panic!("test failed");
         }
         let restored = match WelfordAccumulator::from_snapshot(accumulator.snapshot()) {
             Ok(restored) => restored,
             Err(err) => {
                 eprintln!("{err}");
-                std::process::exit(101);
+                panic!("test failed");
             }
         };
         assert_eq!(restored, accumulator);

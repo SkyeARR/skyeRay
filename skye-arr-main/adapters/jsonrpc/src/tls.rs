@@ -10,6 +10,7 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -189,9 +190,49 @@ impl HttpsEndpoint {
     }
 
     /// Solana `sendTransaction`.
+    ///
+    /// Params shape: `["<base64-tx>", {"encoding": "base64"}]`.
+    /// Without the encoding object the node defaults to base58 and rejects a base64 payload.
     pub fn sol_send_transaction(&self, raw_b64: &str) -> Result<String, RpcClientError> {
-        let params = json_string_array(raw_b64)?;
-        self.call_method(RpcMethod::SolSendTransaction, &params)
+        self.call_method(RpcMethod::SolSendTransaction, &sol_send_params(raw_b64)?)
+    }
+
+    /// Solana `getGenesisHash`. Params: `[]`.
+    pub fn sol_get_genesis_hash(&self) -> Result<String, RpcClientError> {
+        self.call_method(RpcMethod::SolGetGenesisHash, "[]")
+    }
+
+    /// Solana `getHealth`. Params: `[]`.
+    pub fn sol_get_health(&self) -> Result<String, RpcClientError> {
+        self.call_method(RpcMethod::SolGetHealth, "[]")
+    }
+
+    /// Solana `getSlot`. Params: `[]`.
+    pub fn sol_get_slot(&self) -> Result<String, RpcClientError> {
+        self.call_method(RpcMethod::SolGetSlot, "[]")
+    }
+
+    /// Solana `getSignatureStatuses`.
+    ///
+    /// Params shape: `[["<signature>"], {"searchTransactionHistory": true}]`.
+    pub fn sol_get_signature_statuses(&self, signature: &str) -> Result<String, RpcClientError> {
+        let params = serde_json::to_string(&serde_json::json!([
+            [signature],
+            {"searchTransactionHistory": true}
+        ]))
+        .map_err(|_| RpcClientError::Refused("request was not encoded"))?;
+        self.call_method(RpcMethod::SolGetSignatureStatuses, &params)
+    }
+
+    /// Bitcoin `getbestblockhash`. Params: `[]`.
+    pub fn btc_get_best_block_hash(&self) -> Result<String, RpcClientError> {
+        self.call_method(RpcMethod::BtcGetBestBlockHash, "[]")
+    }
+
+    /// Bitcoin `getrawtransaction`. Params: `["<txid>"]`.
+    pub fn btc_get_raw_transaction(&self, txid: &str) -> Result<String, RpcClientError> {
+        let params = json_string_array(txid)?;
+        self.call_method(RpcMethod::BtcGetRawTransaction, &params)
     }
 
     fn call_method(&self, method: RpcMethod, params_json: &str) -> Result<String, RpcClientError> {
@@ -221,6 +262,12 @@ impl HttpsEndpoint {
 
 fn json_string_array(value: &str) -> Result<String, RpcClientError> {
     serde_json::to_string(&serde_json::json!([value]))
+        .map_err(|_| RpcClientError::Refused("request was not encoded"))
+}
+
+/// Params for Solana `sendTransaction`: base64 bytes plus the encoding option.
+pub(crate) fn sol_send_params(raw_b64: &str) -> Result<String, RpcClientError> {
+    serde_json::to_string(&serde_json::json!([raw_b64, {"encoding": "base64"}]))
         .map_err(|_| RpcClientError::Refused("request was not encoded"))
 }
 
@@ -303,11 +350,7 @@ fn https_post(
     }
     let addrs = resolve(host, port, deadline)?;
     let tcp = dial(&addrs, deadline)?;
-    let remain = remaining(deadline)?;
-    tcp.set_read_timeout(Some(remain))
-        .map_err(|_| RpcClientError::Timeout("request deadline exceeded"))?;
-    tcp.set_write_timeout(Some(remain))
-        .map_err(|_| RpcClientError::Timeout("request deadline exceeded"))?;
+    let tcp = DeadlineIo::new(tcp, deadline);
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let mut config = ClientConfig::builder()
@@ -354,14 +397,28 @@ fn resolve(host: &str, port: u16, deadline: Instant) -> Result<Vec<SocketAddr>, 
 
 fn dial(addrs: &[SocketAddr], deadline: Instant) -> Result<TcpStream, RpcClientError> {
     let mut last = RpcClientError::Timeout("request deadline exceeded");
-    for addr in addrs {
-        let wait = remaining(deadline)?;
+    let total = addrs.len();
+    for (index, addr) in addrs.iter().enumerate() {
+        let left = remaining(deadline)?;
+        let wait = per_addr_wait(left, total - index);
         match TcpStream::connect_timeout(addr, wait) {
             Ok(stream) => return Ok(stream),
             Err(err) => last = classify_io(&err),
         }
     }
     Err(last)
+}
+
+/// Share of the deadline for one resolved address.
+///
+/// `per_addr = remaining / addresses_left`, floored at 1s and capped at the
+/// time still left. The last address receives whatever remains.
+pub(crate) fn per_addr_wait(left: Duration, addresses_left: usize) -> Duration {
+    if addresses_left <= 1 {
+        return left;
+    }
+    let share = left / (addresses_left as u32);
+    share.max(Duration::from_secs(1)).min(left)
 }
 
 fn remaining(deadline: Instant) -> Result<Duration, RpcClientError> {
@@ -377,6 +434,81 @@ fn classify_io(err: &std::io::Error) -> RpcClientError {
             RpcClientError::Timeout("request deadline exceeded")
         }
         _ => RpcClientError::Unavailable("tls transport failed".into()),
+    }
+}
+
+#[cfg(test)]
+static PUNCHES: AtomicU32 = AtomicU32::new(0);
+
+fn note_punch() {
+    #[cfg(test)]
+    {
+        PUNCHES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn punch_budget(deadline: Instant) -> std::io::Result<Duration> {
+    note_punch();
+    match deadline.checked_duration_since(Instant::now()) {
+        Some(left) if !left.is_zero() => Ok(left),
+        _ => Err(std::io::Error::new(
+            ErrorKind::TimedOut,
+            "request deadline exceeded",
+        )),
+    }
+}
+
+trait ApplyTimeout {
+    fn apply_timeout(&self, left: Duration) -> std::io::Result<()>;
+}
+
+impl ApplyTimeout for TcpStream {
+    fn apply_timeout(&self, left: Duration) -> std::io::Result<()> {
+        self.set_read_timeout(Some(left))?;
+        self.set_write_timeout(Some(left))?;
+        Ok(())
+    }
+}
+
+/// Recomputes the socket timeout from `deadline` before every read and write.
+///
+/// rustls drives the handshake, the request, and the response through this
+/// type, so each syscall sees the time still left rather than the original budget.
+pub(crate) struct DeadlineIo<T> {
+    inner: T,
+    deadline: Instant,
+}
+
+impl<T> DeadlineIo<T> {
+    pub(crate) fn new(inner: T, deadline: Instant) -> Self {
+        Self { inner, deadline }
+    }
+
+    fn punch(&self) -> std::io::Result<()>
+    where
+        T: ApplyTimeout,
+    {
+        let left = punch_budget(self.deadline)?;
+        self.inner.apply_timeout(left)
+    }
+}
+
+impl<T: Read + ApplyTimeout> Read for DeadlineIo<T> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.punch()?;
+        self.inner.read(buf)
+    }
+}
+
+impl<T: Write + ApplyTimeout> Write for DeadlineIo<T> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.punch()?;
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.punch()?;
+        self.inner.flush()
     }
 }
 
@@ -416,7 +548,12 @@ fn header_policy(header: &str) -> Result<Option<usize>, RpcClientError> {
     let status = lines
         .next()
         .ok_or_else(|| RpcClientError::Unavailable("no status".into()))?;
-    if !status.starts_with("HTTP/1.1 200") && !status.starts_with("HTTP/1.0 200") {
+    // Parse as tokens. `starts_with("HTTP/1.1 200")` accepts `HTTP/1.1 2000 OK`.
+    let tokens: Vec<&str> = status.split_whitespace().collect();
+    if tokens.len() < 2
+        || (tokens[0] != "HTTP/1.1" && tokens[0] != "HTTP/1.0")
+        || tokens[1] != "200"
+    {
         return Err(RpcClientError::Unavailable("rpc did not return 200".into()));
     }
     let mut content_length = None;
@@ -493,20 +630,10 @@ fn read_exact_body<R: Read>(
     if body.len() != len {
         return Err(RpcClientError::Refused("body longer than content-length"));
     }
-    let mut extra = [0u8; 1];
-    match reader.read(&mut extra) {
-        Ok(0) => Ok(std::mem::take(body)),
-        Ok(_) => Err(RpcClientError::Refused("body longer than content-length")),
-        Err(err)
-            if matches!(
-                err.kind(),
-                ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::BrokenPipe
-            ) =>
-        {
-            Ok(std::mem::take(body))
-        }
-        Err(err) => Err(classify_io(&err)),
-    }
+    // Content-Length is the framing. Do not read one more byte: a peer that
+    // ignores `Connection: close` would block until the request deadline and
+    // a valid response would be reported as Timeout.
+    Ok(std::mem::take(body))
 }
 
 fn read_until_eof<R: Read>(reader: &mut R, body: &mut Vec<u8>) -> Result<Vec<u8>, RpcClientError> {
@@ -637,5 +764,88 @@ mod tests {
             Err(err) => panic!("{err:?}"),
         };
         assert!(body.starts_with(b"{"));
+    }
+
+    struct OneByte<'a>(&'a [u8], usize);
+
+    impl Read for OneByte<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.1 >= self.0.len() || buf.is_empty() {
+                return Ok(0);
+            }
+            buf[0] = self.0[self.1];
+            self.1 += 1;
+            Ok(1)
+        }
+    }
+
+    impl ApplyTimeout for OneByte<'_> {
+        fn apply_timeout(&self, _left: Duration) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn deadline_is_recomputed_before_each_read() {
+        let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
+        PUNCHES.store(0, Ordering::Relaxed);
+        let mut io = DeadlineIo::new(
+            OneByte(raw, 0),
+            Instant::now() + Duration::from_secs(5),
+        );
+        let body = match read_http_message(&mut io) {
+            Ok(body) => body,
+            Err(err) => panic!("{err:?}"),
+        };
+        assert_eq!(body, b"hello");
+        let punches = PUNCHES.load(Ordering::Relaxed);
+        assert!(punches > 1, "timeout was armed {punches} time(s)");
+    }
+
+    #[test]
+    fn exact_content_length_does_not_wait_for_another_byte() {
+        let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhelloEXTRA";
+        let mut reader = OneByte(raw, 0);
+        let body = match read_http_message(&mut reader) {
+            Ok(body) => body,
+            Err(err) => panic!("trailing byte was treated as a framing error: {err:?}"),
+        };
+        assert_eq!(body, b"hello");
+    }
+
+    #[test]
+    fn status_line_requires_the_token_200() {
+        let bad = b"HTTP/1.1 2000 OK\r\nContent-Length: 0\r\n\r\n";
+        assert!(matches!(
+            message(bad),
+            Err(RpcClientError::Unavailable(_))
+        ));
+        let good = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+        assert!(message(good).is_ok());
+    }
+
+    #[test]
+    fn dial_budget_is_split_and_the_last_address_keeps_the_rest() {
+        assert_eq!(
+            per_addr_wait(Duration::from_secs(5), 2),
+            Duration::from_millis(2500)
+        );
+        assert_eq!(
+            per_addr_wait(Duration::from_secs(5), 1),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            per_addr_wait(Duration::from_millis(1500), 3),
+            Duration::from_secs(1)
+        );
+    }
+
+    #[test]
+    fn solana_send_params_include_base64_encoding() {
+        let params = match sol_send_params("aGVsbG8") {
+            Ok(params) => params,
+            Err(err) => panic!("{err:?}"),
+        };
+        assert_eq!(params, r#"["aGVsbG8",{"encoding":"base64"}]"#);
     }
 }

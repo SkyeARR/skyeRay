@@ -15,7 +15,7 @@ mod tls;
 
 use std::io::Write;
 use std::net::TcpStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
@@ -287,14 +287,10 @@ fn http_post(
     body: &str,
     timeout: Duration,
 ) -> Result<Vec<u8>, RpcClientError> {
-    let mut stream = TcpStream::connect((host, port))
+    let tcp = TcpStream::connect((host, port))
         .map_err(|err| RpcClientError::Unavailable(err.to_string()))?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|err| RpcClientError::Unavailable(err.to_string()))?;
-    stream
-        .set_write_timeout(Some(timeout))
-        .map_err(|err| RpcClientError::Unavailable(err.to_string()))?;
+    let deadline = Instant::now() + timeout;
+    let mut stream = tls::DeadlineIo::new(tcp, deadline);
     let request = format!(
         "POST / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()

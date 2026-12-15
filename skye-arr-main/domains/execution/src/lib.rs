@@ -28,16 +28,20 @@ pub mod model_path;
 pub mod sepolia;
 
 pub use plan_runner::CapitalTicket;
+pub use plan_runner::ChainRef;
 pub use plan_runner::MockTransport;
+pub use plan_runner::OperatorSeal;
 pub use plan_runner::Plan;
 pub use plan_runner::RefusingAdapter;
 pub use plan_runner::Registry;
 pub use plan_runner::RunAudit;
 pub use plan_runner::RunError;
+pub use plan_runner::RunLimits;
 pub use plan_runner::Side;
 pub use plan_runner::Submission;
 pub use plan_runner::e2e_dry_run;
-pub use plan_runner::run_plan;
+pub use plan_runner::operator_seal_verifies;
+pub use plan_runner::run_plan_limited;
 
 pub use transm::FIXED_SCALE;
 pub use transm::MIN_LEVERAGE;

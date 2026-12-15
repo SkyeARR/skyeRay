@@ -1,111 +1,256 @@
 //! Unsigned transaction lifecycle. This module does not hold a key and does not send.
 //!
-//! Build bytes from a [`Plan`], accept a signature produced in another process,
-//! and remember idempotency keys. The same bytes may be retried. Different
-//! bytes under the same key are refused. Network submit stays closed until
-//! ADR-0010 is signed and the testnet cycle is recorded.
+//! The preimage is [`Plan::canonical_bytes`]. Chain signatures are verified with
+//! crates already in the lockfile: Ed25519 for Solana, secp256k1 ECDSA (SHA-256,
+//! which double-hashes when the message is already a SHA-256) for Bitcoin.
+//! Ethereum's Keccak-256 digest is computed, and the signature stays unlinked
+//! until a prehash verifier is in the lockfile. Schnorr is approved only as a
+//! proposed algorithm in ADR 0015 and is refused here because no locked crate
+//! implements BIP-340.
 
+use aws_lc_rs::signature::{UnparsedPublicKey, ECDSA_P256K1_SHA256_FIXED};
+use ed25519_dalek::{Signature as EdSignature, VerifyingKey};
 use sha2::{Digest, Sha256};
+use sha3::Keccak256;
 
-use crate::plan_runner::{Plan, RunError, Side};
+use crate::plan_runner::{ChainRef, Plan, RunError};
 
-/// Bytes that are not yet signed. No private key is stored beside them.
+/// How the signing digest is derived from the preimage.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SigningDigestKind {
+    /// SHA-256. Solana signs these 32 bytes.
+    Sha256,
+    /// Keccak-256. Ethereum transaction hash. Not SHA3-256.
+    Keccak256,
+    /// SHA-256 of SHA-256. Bitcoin ECDSA sighash.
+    DoubleSha256,
+}
+
+/// Which Bitcoin signature this call is. Schnorr is not linked.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BitcoinSigKind {
+    /// secp256k1 ECDSA, 64-byte fixed `r || s`.
+    Ecdsa,
+    /// BIP-340. Refused. No locked crate implements it.
+    Schnorr,
+}
+
+/// Bytes that are not yet a chain transaction.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnsignedTx {
-    /// Chain id copied from the plan. Ethereum must be Sepolia.
-    pub chain_id: u64,
-    /// Account nonce copied from the plan.
-    pub nonce: u64,
-    /// Canonical payload. The signer process covers `digest`, not this struct.
-    pub bytes: Vec<u8>,
-    /// SHA-256 of `bytes`.
-    pub digest: [u8; 32],
+    /// Chain copied from the plan.
+    pub chain: ChainRef,
+    /// [`Plan::canonical_bytes`].
+    pub preimage: Vec<u8>,
+    /// SHA-256 of `preimage`. Not the chain signing digest for every chain.
+    pub pre_digest: [u8; 32],
+    /// Encoder version copied from the plan.
+    pub plan_hash_version: u32,
 }
 
-/// Memory of idempotency key to exact bytes. Not a network pool.
+/// A signature that verified.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SignedTx {
+    /// Digest the algorithm covered.
+    pub signing_digest: [u8; 32],
+    /// Which derivation produced `signing_digest`.
+    pub kind: SigningDigestKind,
+}
+
+/// Stored idempotency row.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IdempotencyRecord {
+    /// Caller key.
+    pub key: String,
+    /// Hex SHA-256 of the stored preimage.
+    pub preimage_hash: String,
+    /// Exact bytes.
+    pub bytes: Vec<u8>,
+}
+
+/// Both hashes when a retry does not match.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RefusalArtifact {
+    /// Idempotency key.
+    pub key: String,
+    /// Hash already stored.
+    pub stored_hash: String,
+    /// Hash that was refused.
+    pub rejected_hash: String,
+}
+
+/// Memory of idempotency keys. Capped.
 #[derive(Clone, Debug, Default)]
 pub struct Idempotency {
-    entries: Vec<(String, Vec<u8>)>,
+    entries: Vec<IdempotencyRecord>,
 }
 
+/// Maximum stored keys. A further insert is refused.
+pub const IDEMPOTENCY_CAP: usize = 64;
+
 /// Why a lifecycle step stopped.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LifecycleError {
-    /// Plan failed [`Plan::validate`].
+    /// Plan validation failed.
     Invalid,
-    /// The same key was reused with different bytes.
-    DifferentBytes,
-    /// Signature length is not a detached signature over the digest.
+    /// The plan named mainnet.
+    Mainnet,
+    /// The plan was expired.
+    Expired,
+    /// Same key, different bytes.
+    DifferentBytes(RefusalArtifact),
+    /// The store is full.
+    Cap,
+    /// Signature length, key, or digest did not verify.
     Signature,
-    /// ADR-0010 is not signed, or the testnet cycle is not recorded.
+    /// The algorithm is not linked. The call does not pretend it verified.
+    AlgorithmUnlinked,
+    /// ADR-0010 is unsigned, the testnet cycle is not recorded, or no adapter was supplied.
     LiveClosed,
 }
 
-/// Build the unsigned payload. Ethereum chain id 1 is refused by [`Plan::validate`].
+/// Build the unsigned preimage from the one plan encoder.
 pub fn build_unsigned(plan: &Plan, now: u64) -> Result<UnsignedTx, LifecycleError> {
-    plan.validate(now).map_err(|_| LifecycleError::Invalid)?;
-    let side = match plan.side {
-        Side::Buy => "buy",
-        Side::Sell => "sell",
-    };
-    let text = format!(
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
-        plan.venue,
-        plan.chain,
-        plan.chain_id,
-        plan.nonce,
-        plan.asset_pair,
-        side,
-        plan.size,
-        plan.limit_price,
-        plan.expiry_unix,
-        plan.idempotency_key
-    );
-    let bytes = text.into_bytes();
-    let digest = sha256(&bytes);
+    plan.validate(now).map_err(map_plan)?;
+    let preimage = plan.canonical_bytes();
+    let pre_digest = sha256(&preimage);
     Ok(UnsignedTx {
-        chain_id: plan.chain_id,
-        nonce: plan.nonce,
-        bytes,
-        digest,
+        chain: plan.chain.clone(),
+        preimage,
+        pre_digest,
+        plan_hash_version: plan.plan_hash_version,
     })
 }
 
-/// Record a signature produced elsewhere. This function has no key parameter.
-pub fn accept_external_signature(digest: &[u8; 32], signature: &[u8]) -> Result<[u8; 32], LifecycleError> {
-    if digest == &[0; 32] || signature.len() < 64 {
-        return Err(LifecycleError::Signature);
+/// Chain signing digest. Distinct from [`bitcoin_txid`], which hashes signed bytes.
+pub fn signing_digest(chain: &ChainRef, preimage: &[u8]) -> ([u8; 32], SigningDigestKind) {
+    match chain {
+        ChainRef::Evm { .. } => (keccak256(preimage), SigningDigestKind::Keccak256),
+        ChainRef::Solana { .. } | ChainRef::Mock => (sha256(preimage), SigningDigestKind::Sha256),
+        ChainRef::Bitcoin { .. } => (sha256(&sha256(preimage)), SigningDigestKind::DoubleSha256),
     }
-    Ok(*digest)
 }
 
-/// Remember `bytes` for `key`. Same bytes succeed. Different bytes fail.
-pub fn remember(store: &mut Idempotency, key: &str, bytes: &[u8]) -> Result<(), LifecycleError> {
+/// Double-SHA-256 of a signed Bitcoin transaction. Not the signing digest.
+pub fn bitcoin_txid(signed_raw: &[u8]) -> [u8; 32] {
+    sha256(&sha256(signed_raw))
+}
+
+/// Verify a chain signature. Ethereum prehash ECDSA and BIP-340 stay unlinked.
+pub fn verify_chain_signature(
+    chain: &ChainRef,
+    preimage: &[u8],
+    signature: &[u8],
+    pubkey: &[u8],
+    bitcoin: BitcoinSigKind,
+) -> Result<SignedTx, LifecycleError> {
+    let (digest, kind) = signing_digest(chain, preimage);
+    match chain {
+        ChainRef::Solana { .. } => verify_ed25519(&digest, signature, pubkey)?,
+        ChainRef::Bitcoin { .. } => match bitcoin {
+            BitcoinSigKind::Schnorr => return Err(LifecycleError::AlgorithmUnlinked),
+            BitcoinSigKind::Ecdsa => verify_secp256k1_sha256(&sha256(preimage), signature, pubkey)?,
+        },
+        ChainRef::Evm { .. } => {
+            if signature.len() != 64 && signature.len() != 65 {
+                return Err(LifecycleError::Signature);
+            }
+            if pubkey.is_empty() {
+                return Err(LifecycleError::Signature);
+            }
+            return Err(LifecycleError::AlgorithmUnlinked);
+        }
+        ChainRef::Mock => return Err(LifecycleError::Signature),
+    }
+    Ok(SignedTx { signing_digest: digest, kind })
+}
+
+/// Remember `bytes` for `key`. Same bytes return the stored row. Different bytes name both hashes.
+pub fn remember(store: &mut Idempotency, key: &str, bytes: &[u8]) -> Result<IdempotencyRecord, LifecycleError> {
     if key.is_empty() || bytes.is_empty() {
         return Err(LifecycleError::Invalid);
     }
-    if let Some((_, previous)) = store.entries.iter().find(|(id, _)| id == key) {
-        if previous.as_slice() != bytes {
-            return Err(LifecycleError::DifferentBytes);
+    if let Some(previous) = store.entries.iter().find(|row| row.key == key) {
+        if previous.bytes.as_slice() != bytes {
+            return Err(LifecycleError::DifferentBytes(RefusalArtifact {
+                key: key.to_owned(),
+                stored_hash: previous.preimage_hash.clone(),
+                rejected_hash: hex_sha256(bytes),
+            }));
         }
-        return Ok(());
+        return Ok(previous.clone());
     }
-    store.entries.push((key.to_owned(), bytes.to_owned()));
-    Ok(())
+    if store.entries.len() >= IDEMPOTENCY_CAP {
+        return Err(LifecycleError::Cap);
+    }
+    let row = IdempotencyRecord {
+        key: key.to_owned(),
+        preimage_hash: hex_sha256(bytes),
+        bytes: bytes.to_owned(),
+    };
+    store.entries.push(row.clone());
+    Ok(row)
 }
 
-/// Network submit. Closed in this build: there is no socket here.
-/// [`domain_foundation::ADR_0010_SIGNED`] and [`domain_foundation::TESTNET_CYCLE_RECORDED`]
-/// are the gates [`crate::sepolia::submit`] checks.
-pub fn broadcast_refused(chain_id: u64) -> Result<(), LifecycleError> {
-    let _ = (chain_id, domain_foundation::ADR_0010_SIGNED, domain_foundation::TESTNET_CYCLE_RECORDED);
-    Err(LifecycleError::LiveClosed)
+/// Whether a future adapter would be allowed to submit. This function does not submit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BroadcastGate {
+    /// All three conditions hold. This module still has no socket.
+    Open,
+    /// At least one condition failed.
+    Closed,
 }
 
-/// Map a plan error into the lifecycle error used by [`build_unsigned`].
-pub fn plan_error_is_invalid(err: RunError) -> LifecycleError {
-    let _ = err;
-    LifecycleError::Invalid
+/// Open only when the owner flags are true and an adapter exists.
+pub fn broadcast_decision(signed: bool, recorded: bool, adapter_present: bool) -> BroadcastGate {
+    if signed && recorded && adapter_present {
+        BroadcastGate::Open
+    } else {
+        BroadcastGate::Closed
+    }
+}
+
+/// The flags this process was built with. Both stay false until the owner flips them.
+/// Both arms refuse: this module has no socket. The gate itself is [`broadcast_decision`].
+#[allow(clippy::match_same_arms)]
+pub fn broadcast_now(adapter_present: bool) -> Result<(), LifecycleError> {
+    match broadcast_decision(
+        domain_foundation::ADR_0010_SIGNED,
+        domain_foundation::TESTNET_CYCLE_RECORDED,
+        adapter_present,
+    ) {
+        BroadcastGate::Closed => Err(LifecycleError::LiveClosed),
+        BroadcastGate::Open => Err(LifecycleError::LiveClosed),
+    }
+}
+
+fn map_plan(err: RunError) -> LifecycleError {
+    match err {
+        RunError::Mainnet => LifecycleError::Mainnet,
+        RunError::Expired => LifecycleError::Expired,
+        _ => LifecycleError::Invalid,
+    }
+}
+
+fn verify_ed25519(digest: &[u8; 32], signature: &[u8], pubkey: &[u8]) -> Result<(), LifecycleError> {
+    if signature.len() != 64 || pubkey.len() != 32 {
+        return Err(LifecycleError::Signature);
+    }
+    let mut pk = [0u8; 32];
+    let mut sig = [0u8; 64];
+    pk.copy_from_slice(pubkey);
+    sig.copy_from_slice(signature);
+    let key = VerifyingKey::from_bytes(&pk).map_err(|_| LifecycleError::Signature)?;
+    let signature = EdSignature::from_bytes(&sig);
+    key.verify_strict(digest, &signature).map_err(|_| LifecycleError::Signature)
+}
+
+fn verify_secp256k1_sha256(message: &[u8], signature: &[u8], pubkey: &[u8]) -> Result<(), LifecycleError> {
+    if signature.len() != 64 || pubkey.is_empty() {
+        return Err(LifecycleError::Signature);
+    }
+    let key = UnparsedPublicKey::new(&ECDSA_P256K1_SHA256_FIXED, pubkey);
+    key.verify(message, signature).map_err(|_| LifecycleError::Signature)
 }
 
 fn sha256(bytes: &[u8]) -> [u8; 32] {
@@ -115,46 +260,134 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
     out
 }
 
+fn keccak256(bytes: &[u8]) -> [u8; 32] {
+    let digest = Keccak256::digest(bytes);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+fn hex_sha256(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = sha256(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+/// Sign a Bitcoin-style message for tests. The private key does not leave this function.
+#[cfg(test)]
+fn sign_secp256k1(message: &[u8]) -> Result<(Vec<u8>, Vec<u8>), LifecycleError> {
+    use aws_lc_rs::rand::SystemRandom;
+    use aws_lc_rs::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256K1_SHA256_FIXED_SIGNING};
+    let key = EcdsaKeyPair::generate(&ECDSA_P256K1_SHA256_FIXED_SIGNING).map_err(|_| LifecycleError::Signature)?;
+    let rng = SystemRandom::new();
+    let signature = key.sign(&rng, message).map_err(|_| LifecycleError::Signature)?;
+    Ok((signature.as_ref().to_vec(), key.public_key().as_ref().to_vec()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plan_runner::Side;
+    use crate::plan_runner::{ChainRef, Plan, Side, PLAN_HASH_VERSION};
+    use ed25519_dalek::Signer;
 
-    fn plan() -> Plan {
+    fn plan(chain: ChainRef) -> Plan {
         Plan {
             venue: "mock".into(),
-            chain: "ethereum".into(),
-            chain_id: 11155111,
-            nonce: 4,
+            chain,
             asset_pair: "ETH-USD".into(),
             side: Side::Buy,
             size: 1,
             limit_price: 1,
             expiry_unix: 1_900_000_000,
             idempotency_key: "life-1".into(),
+            plan_hash_version: PLAN_HASH_VERSION,
         }
     }
 
     #[test]
-    fn same_bytes_retry_and_different_bytes_are_refused() {
-        let tx = build_unsigned(&plan(), 1_700_000_000).expect("unsigned");
-        assert_eq!(tx.chain_id, 11155111);
-        assert_eq!(tx.nonce, 4);
-        let mut store = Idempotency::default();
-        assert!(remember(&mut store, "life-1", &tx.bytes).is_ok());
-        assert!(remember(&mut store, "life-1", &tx.bytes).is_ok());
-        let mut other = tx.bytes.clone();
-        other.push(1);
-        assert_eq!(remember(&mut store, "life-1", &other), Err(LifecycleError::DifferentBytes));
-        assert!(accept_external_signature(&tx.digest, &[7u8; 64]).is_ok());
-        assert!(accept_external_signature(&tx.digest, &[7u8; 8]).is_err());
-        assert_eq!(broadcast_refused(11155111), Err(LifecycleError::LiveClosed));
+    fn preimage_is_the_plan_encoder_and_mainnet_does_not_build() {
+        let plan = plan(ChainRef::Evm { chain_id: 11_155_111, nonce: 4 });
+        let tx = build_unsigned(&plan, 1_700_000_000).expect("unsigned");
+        assert_eq!(tx.preimage, plan.canonical_bytes());
+        assert_eq!(tx.plan_hash_version, PLAN_HASH_VERSION);
+        let (digest, kind) = signing_digest(&plan.chain, &tx.preimage);
+        assert_eq!(kind, SigningDigestKind::Keccak256);
+        assert_ne!(digest, tx.pre_digest);
+        let mut mainnet = plan.clone();
+        mainnet.chain = ChainRef::Evm { chain_id: 1, nonce: 0 };
+        assert_eq!(build_unsigned(&mainnet, 1_700_000_000), Err(LifecycleError::Mainnet));
+        let mut expired = plan.clone();
+        expired.expiry_unix = 10;
+        assert_eq!(build_unsigned(&expired, 1_700_000_000), Err(LifecycleError::Expired));
     }
 
     #[test]
-    fn mainnet_chain_id_does_not_build() {
-        let mut mainnet = plan();
-        mainnet.chain_id = 1;
-        assert_eq!(build_unsigned(&mainnet, 1_700_000_000), Err(LifecycleError::Invalid));
+    fn same_bytes_retry_and_different_bytes_name_both_hashes() {
+        let mut store = Idempotency::default();
+        let row = remember(&mut store, "life-1", b"same").expect("store");
+        let again = remember(&mut store, "life-1", b"same").expect("retry");
+        assert_eq!(row, again);
+        match remember(&mut store, "life-1", b"other") {
+            Err(LifecycleError::DifferentBytes(artifact)) => {
+                assert_eq!(artifact.stored_hash, row.preimage_hash);
+                assert_ne!(artifact.rejected_hash, artifact.stored_hash);
+            }
+            other => panic!("expected both hashes, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn solana_and_bitcoin_reject_tamper_wrong_key_and_wrong_digest() {
+        let seed = [7u8; 32];
+        let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
+        let digest = [9u8; 32];
+        let signature = signing.sign(&digest);
+        let chain = ChainRef::Solana {
+            genesis_hash_prefix: crate::plan_runner::SOLANA_DEVNET_GENESIS_PREFIX,
+            recent_blockhash: "x".repeat(32),
+        };
+        let pubkey = signing.verifying_key().to_bytes();
+        assert!(verify_ed25519(&digest, &signature.to_bytes(), &pubkey).is_ok());
+        let mut bad = signature.to_bytes();
+        bad[0] ^= 1;
+        assert!(verify_ed25519(&digest, &bad, &pubkey).is_err());
+        assert!(verify_ed25519(&digest, &signature.to_bytes(), &[8u8; 32]).is_err());
+        let mut other = digest;
+        other[0] ^= 1;
+        assert!(verify_ed25519(&other, &signature.to_bytes(), &pubkey).is_err());
+
+        let message = b"sighash-preimage";
+        let (sig, pk) = sign_secp256k1(&sha256(message)).expect("sign");
+        assert!(verify_secp256k1_sha256(&sha256(message), &sig, &pk).is_ok());
+        let mut flipped = sig.clone();
+        flipped[0] ^= 1;
+        assert!(verify_secp256k1_sha256(&sha256(message), &flipped, &pk).is_err());
+        assert!(verify_secp256k1_sha256(b"other-message", &sig, &pk).is_err());
+        let bitcoin = ChainRef::Bitcoin { network: crate::plan_runner::BitcoinNet::Signet };
+        assert_eq!(
+            verify_chain_signature(&bitcoin, message, &sig, &pk, BitcoinSigKind::Schnorr),
+            Err(LifecycleError::AlgorithmUnlinked)
+        );
+        assert!(verify_chain_signature(&bitcoin, message, &sig, &pk, BitcoinSigKind::Ecdsa).is_ok());
+        let evm = ChainRef::Evm { chain_id: 11_155_111, nonce: 1 };
+        assert_eq!(
+            verify_chain_signature(&evm, message, &sig, &pk, BitcoinSigKind::Ecdsa),
+            Err(LifecycleError::AlgorithmUnlinked)
+        );
+        let _ = chain;
+    }
+
+    #[test]
+    fn broadcast_stays_closed_when_either_flag_is_false() {
+        assert_eq!(broadcast_decision(false, true, true), BroadcastGate::Closed);
+        assert_eq!(broadcast_decision(true, false, true), BroadcastGate::Closed);
+        assert_eq!(broadcast_decision(true, true, false), BroadcastGate::Closed);
+        assert_eq!(broadcast_decision(true, true, true), BroadcastGate::Open);
+        assert_eq!(broadcast_now(true), Err(LifecycleError::LiveClosed));
     }
 }

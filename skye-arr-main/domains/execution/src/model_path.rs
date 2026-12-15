@@ -70,8 +70,17 @@ pub trait ModelBackend {
     fn kind(&self) -> BackendKind;
     /// Model id from configuration.
     fn model_id(&self) -> &str;
+    /// False for the Grok Bot connector. It is an insight channel, not a role executor.
+    fn can_execute_role(&self) -> bool {
+        !matches!(self.kind(), BackendKind::GrokBotConnector)
+    }
     /// Classify raw bytes. `structured_outputs` is a claim about the call, not about this function.
     fn classify(&self, prompt: &[u8], input: &[u8], raw: &[u8], structured_outputs: bool) -> ModelArtifact;
+}
+
+/// SHA-256 hex of prompt bytes. This is the only definition of `prompt_hash`.
+pub fn prompt_hash(prompt: &[u8]) -> String {
+    hex_sha256(prompt)
 }
 
 /// JSON object check used after every backend, including ones that set `structured_outputs`.
@@ -96,7 +105,7 @@ pub fn classify_raw(kind: BackendKind, model: &str, prompt: &[u8], input: &[u8],
     ModelArtifact::Accepted(ModelResponse {
         backend: kind,
         model: model.to_owned(),
-        prompt_hash: hex_sha256(prompt),
+        prompt_hash: prompt_hash(prompt),
         input_hash: hex_sha256(input),
         raw_hash,
         output_hash: hex_sha256(raw),
@@ -106,7 +115,19 @@ pub fn classify_raw(kind: BackendKind, model: &str, prompt: &[u8], input: &[u8],
 
 /// Grok Bot does not execute a role. It is an insight channel.
 pub fn grok_bot_is_role_executor() -> bool {
-    false
+    struct Connector;
+    impl ModelBackend for Connector {
+        fn kind(&self) -> BackendKind {
+            BackendKind::GrokBotConnector
+        }
+        fn model_id(&self) -> &str {
+            "grok-bot"
+        }
+        fn classify(&self, prompt: &[u8], input: &[u8], raw: &[u8], structured_outputs: bool) -> ModelArtifact {
+            classify_raw(self.kind(), self.model_id(), prompt, input, raw, structured_outputs)
+        }
+    }
+    Connector.can_execute_role()
 }
 
 /// MCP tool names this process may advertise. `sign_ticket` is absent.
@@ -195,6 +216,8 @@ mod tests {
         assert!(!mcp_offers_sign());
         assert!(!MCP_TOOLS.contains(&"sign_ticket"));
         assert!(!grok_bot_is_role_executor());
+        assert!(!backend.can_execute_role());
+        assert_eq!(prompt_hash(b"p"), hex_sha256(b"p"));
     }
 
     #[test]

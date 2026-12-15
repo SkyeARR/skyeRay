@@ -1,17 +1,27 @@
 # Testnet cycle (WO-7)
 
-Status: not executed. This document is the plan. It is not a record that the cycle ran.
+Status: not executed. This document is the plan. It is not a record that the cycle ran. `TESTNET_CYCLE_RECORDED` stays false.
 
-Chain: Ethereum Sepolia only. `chain_id` is 11155111. There is no mainnet chain id and no mainnet address in this file. The funded address is supplied by the owner at run time and is not stored here.
+Three chains, no mainnet. No mainnet address is stored here. The funded address on each chain is supplied by the owner at run time.
 
-Steps, in order, all on Sepolia:
+| Chain | Identity | Finality |
+|---|---|---|
+| Ethereum | Sepolia, chain id 11155111 | 12 confirmations |
+| Bitcoin | signet (testnet4 is allowed; mainnet is not) | 6 confirmations |
+| Solana | devnet | finalized |
 
-1. Owner funds a Sepolia address out of band. The funding record is an owner-signed `FundingRecord`.
+`TestnetCycleRecord` is those three `ChainRef` values. Chain id 1, Bitcoin mainnet, and the Solana mainnet-beta genesis prefix are refused by `ChainRef::parse`. The prefix itself is not copied into this file.
+
+Steps, in order, on each chain:
+
+1. Owner funds a testnet address out of band. The funding record is an owner-signed `FundingRecord`. Treasury attests. That attestation is not a vote. The cap is checked before build.
 2. Desk roles write artifacts. Models may attach `AgentInsight`. Insight does not arm.
-3. A `Plan` names Sepolia (`chain_id` 11155111), a nonce, a size, and an idempotency key.
-4. One operator signature arms the `CapitalTicket`.
-5. Build the unsigned transaction. A separate signer process signs the SHA-256 digest. The private key does not enter the model or the bot.
-6. Broadcast the same bytes. A retry of different bytes under the same idempotency key is refused.
-7. Wait for a receipt, then record settlement, Reflect, and an Adaptive proposal. Adaptive does not change a policy constant unless the owner signs the feedback decision.
+3. A `Plan` names the chain through `ChainRef`, a size, and an idempotency key. Ethereum also names a nonce. The plan hash is the shared canonical encoding.
+4. One hybrid operator seal (Ed25519 + ML-DSA-65) arms the `CapitalTicket`. Format-only hex does not.
+5. Build the unsigned preimage from `Plan::canonical_bytes`. A separate signer process produces the chain signature. The record seal and the chain key are different. The private key does not enter the model or the bot.
+6. Broadcast the same bytes. A retry of different bytes under the same idempotency key is refused and the artifact names both hashes.
+7. Wait for a receipt at the finality above, then record settlement, Reflect, and an Adaptive proposal. Adaptive does not change a policy constant unless the owner signs the feedback decision.
 
-`TESTNET_CYCLE_RECORDED` stays false until the owner records this cycle offline. Sepolia submit and `LiveCapital` stay closed until that flag and ADR-0010 are both signed. No mainnet.
+Negative paths that must be recorded with the cycle: a schema-refused model output, and a different-bytes retry.
+
+`LiveCapital` and Sepolia submit stay closed until this cycle is recorded offline and ADR-0010 is signed. No mainnet.

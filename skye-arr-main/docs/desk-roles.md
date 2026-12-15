@@ -141,11 +141,11 @@ Emits: `FundingRecord`, `JournalEntry`, `Reconciliation`, `TreasuryArtifact`.
 
 ## Pre-trade
 
-A held strategy is not a trade. Reflect and Adaptive votes are advisory. One operator/owner signature arms the `CapitalTicket`. `AgentInsight` is an attachment (`model`, `prompt_hash`, `input_hash`, `output`, `ts`) and cannot arm. An insight-only ticket stays disarmed. `LiveCapital` still returns a refusal after the ticket exists until ADR-0010 is signed. The desk does not open a socket.
+A held strategy is not a trade. Reflect and Adaptive votes are advisory. One operator/owner signature arms the `CapitalTicket`. That seal is hybrid Ed25519 + ML-DSA-65 and is verified with `verify_sha256_hybrid` over SHA-256 of the ticket preimage. A format-only hex string does not arm. `AgentInsight` is an attachment (`model`, `prompt_hash`, `input_hash`, `output`, `output_hash`, `raw_hash`, `structured_outputs`, `ts`) and cannot arm. An insight-only ticket stays disarmed. `LiveCapital` still returns a refusal after the ticket exists until ADR-0010 is signed. The desk does not open a socket.
 
 ## What is still not a role
 
-Holding a strategy (`StrategyHeld`) still does not broadcast. Two pre-trade votes arm a `CapitalTicket` and that ticket still does not broadcast. `skye` boots the
+Holding a strategy (`StrategyHeld`) still does not broadcast. One hybrid operator seal arms a `CapitalTicket` and that ticket still does not broadcast. `skye` boots the
 historical bootstrap, adapter registry, and integration manager, runs one
 Ed25519 + ML-DSA-65 self-test through `CorePqVerifier`, stores one quality
 report, proves live capital is refused, and exits. The self-test is not an

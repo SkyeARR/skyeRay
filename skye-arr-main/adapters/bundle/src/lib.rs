@@ -195,9 +195,36 @@ pub fn check_prompt(prompt: &str) -> Result<(), BundleError> {
     Ok(())
 }
 
-/// Fuzz entry for manifest bytes.
+/// Inscription rule: hash list plus a pinned `source_repo` URL. No executable bytes.
+pub fn accept_inscription(bytes: &[u8]) -> Result<Manifest, BundleError> {
+    let value: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|_| BundleError::Refused("manifest is not json"))?;
+    for forbidden in ["code", "bytecode", "elf", "wasm"] {
+        if value.get(forbidden).is_some() {
+            return Err(BundleError::Refused("inscription must not carry executable bytes"));
+        }
+    }
+    let repo = value
+        .get("source_repo")
+        .and_then(|item| item.as_str())
+        .ok_or(BundleError::Refused("inscription source_repo missing"))?;
+    if !repo.starts_with("https://") || repo.contains('@') || repo.contains(' ') || repo.len() > 256 {
+        return Err(BundleError::Refused("inscription source_repo rejected"));
+    }
+    parse_manifest(bytes)
+}
+
+/// Fuzz entry for manifest bytes. Must not panic.
 pub fn fuzz_manifest(data: &[u8]) {
     let _ = parse_manifest(data);
+    let _ = accept_inscription(data);
+}
+
+/// Fuzz entry for tokenizer bytes. Must not panic.
+pub fn fuzz_tokenizer(data: &[u8]) {
+    if let Ok(text) = std::str::from_utf8(data) {
+        let _ = check_prompt(text);
+    }
 }
 
 /// Remote inscription download and remote compilation stay blocked.
@@ -520,6 +547,17 @@ mod tests {
     fn fail(msg: &str) -> ! {
         eprintln!("{msg}");
         panic!("test failed");
+    }
+
+    #[test]
+    fn inscription_with_executable_bytes_is_refused() {
+        let bad = b"{\"id\":\"49044121279e75df71b733fb3755c2dcb6aa7fd7\",\"source_repo\":\"https://example.invalid/src\",\"code\":\"int main(){}\",\"files\":[{\"name\":\"model.bin\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
+        assert!(accept_inscription(bad).is_err());
+        let good = b"{\"id\":\"49044121279e75df71b733fb3755c2dcb6aa7fd7\",\"source_repo\":\"https://example.invalid/src\",\"files\":[{\"name\":\"model.bin\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
+        assert!(accept_inscription(good).is_ok());
+        fuzz_manifest(b"{");
+        fuzz_tokenizer(b"hello");
+        fuzz_tokenizer(&[0xff, 0xfe]);
     }
 
     #[test]

@@ -46,14 +46,22 @@ pub use tls::HttpsEndpoint;
 pub use tls::ALLOWED_METHODS;
 pub use tls::RpcMethod;
 pub use venue::BLOCKSTREAM_ORIGIN;
+pub use venue::DeadlineSplit;
+pub use venue::HeightBound;
 pub use venue::MEMPOOL_ORIGIN;
+pub use venue::TIP_HASH_PATH;
 pub use venue::TIP_PATH;
 pub use venue::TipAudit;
 pub use venue::TipRead;
 pub use venue::VenueError;
 pub use venue::agree_heights;
+pub use venue::agree_tips;
+pub use venue::assemble_tip;
+pub use venue::failure_artifact;
+pub use venue::parse_tip_hash;
 pub use venue::parse_tip_height;
 pub use venue::read_bitcoin_tip;
+pub use venue::split_deadline;
 pub use venue::submit_refused;
 
 pub(crate) const MAX_BODY: usize = 64 * 1024;
@@ -220,6 +228,8 @@ pub fn parse_rpc_envelope(bytes: &[u8]) -> Result<RpcOutcome, RpcClientError> {
 /// Fuzz entry. Parser failures are ignored. Panics are not.
 pub fn fuzz_rpc(data: &[u8]) {
     let _ = parse_rpc_envelope(data);
+    let _ = venue::parse_tip_height(data);
+    let _ = venue::parse_tip_hash(data);
     if let Ok(text) = std::str::from_utf8(data) {
         let _ = parse_origin(text);
         let _ = hex_payload(text);

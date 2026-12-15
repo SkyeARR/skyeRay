@@ -148,7 +148,7 @@ fn eth_fixture() -> FixturePriceFeed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use adapter_signer::{SoftwareSigner, TRADING_DOMAIN, verify};
+    use adapter_signer::{SoftwareSigner, TRADING_DOMAIN};
     use std::sync::atomic::AtomicBool;
 
     fn fail(msg: &str) -> ! {
@@ -191,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn live_mode_broadcasts_only_after_safety_allows() {
+    fn live_mode_stays_closed_until_adr_0010_is_signed() {
         let dir = match tempfile::tempdir() {
             Ok(dir) => dir,
             Err(err) => fail(&err.to_string()),
@@ -200,19 +200,12 @@ mod tests {
             Ok(signer) => signer,
             Err(err) => fail(&format!("{err:?}")),
         };
-        let public = match signer.public_key() {
-            Ok(public) => public,
-            Err(err) => fail(&format!("{err:?}")),
-        };
-        let seen = Mutex::new(Vec::new());
-        let mut broadcast = |bytes: &[u8]| {
-            match seen.lock() {
-                Ok(mut seen) => seen.extend_from_slice(bytes),
-                Err(_) => return Err("lock".into()),
-            }
+        let called = AtomicBool::new(false);
+        let mut broadcast = |_bytes: &[u8]| {
+            called.store(true, Ordering::SeqCst);
             Ok(())
         };
-        let outcome = match run_plan(
+        let outcome = run_plan(
             ExecutionMode::Live,
             signer_handle(&signer),
             &eth_fixture(),
@@ -220,20 +213,9 @@ mod tests {
             b"0xabcd",
             true,
             &mut broadcast,
-        ) {
-            Ok(outcome) => outcome,
-            Err(err) => fail(&err),
-        };
-        assert_eq!(outcome.sent_attempts, 1);
-        match seen.lock() {
-            Ok(seen) => assert_eq!(&*seen, b"0xabcd"),
-            Err(_) => fail("lock"),
-        }
-        let signature = match signer.sign(TRADING_DOMAIN, PLAN_ID.as_bytes()) {
-            Ok(signature) => signature,
-            Err(err) => fail(&format!("{err:?}")),
-        };
-        assert!(verify(&public, TRADING_DOMAIN, PLAN_ID.as_bytes(), &signature).is_ok());
+        );
+        assert!(outcome.is_err(), "live send must stay closed until ADR-0010 is signed");
+        assert!(!called.load(Ordering::SeqCst));
 
         let mut denied = |_bytes: &[u8]| {
             fail("safety denial must not broadcast");

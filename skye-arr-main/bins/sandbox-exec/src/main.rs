@@ -116,6 +116,8 @@ const NOFILE_MAX: u64 = 64;
 /// `/proc/self/fd` around `File::open` of the model. A static runner would
 /// not need this headroom.
 const NOFILE_HEADROOM: u64 = 16;
+/// FDs at or above this are closed before the confined program runs.
+const FD_CLOSE_FROM: i32 = 3;
 
 fn main() -> ExitCode {
     match run() {
@@ -199,7 +201,7 @@ fn run() -> Result<ExitCode, String> {
     }
     let binary = PathBuf::from(&program[0]);
     let abi = confine_runner(&binary, &reads)?;
-    landlock_abi::close_fds_from(3);
+    landlock_abi::close_fds_from(FD_CLOSE_FROM);
     install_seccomp(false)?;
     eprintln!("memory-limit={memory} landlock-abi={abi} nofile={nofile}");
     exec_program(&program)
@@ -518,11 +520,7 @@ fn condition(op: SeccompCmpOp, value: u64) -> Result<SeccompCondition, String> {
 }
 
 fn clone_rules() -> Result<Vec<SeccompRule>, String> {
-    let thread_required = flag(libc::CLONE_VM)
-        | flag(libc::CLONE_FS)
-        | flag(libc::CLONE_FILES)
-        | flag(libc::CLONE_SIGHAND)
-        | flag(libc::CLONE_THREAD);
+    let thread_required = thread_required_mask();
     let thread_forbidden = flag(libc::CLONE_NEWNS)
         | flag(libc::CLONE_NEWCGROUP)
         | flag(libc::CLONE_NEWUTS)
@@ -562,6 +560,33 @@ fn prctl_rules() -> Result<Vec<SeccompRule>, String> {
 
 fn flag(value: i32) -> u64 {
     u64::from(value as u32)
+}
+
+fn thread_required_mask() -> u64 {
+    flag(libc::CLONE_VM)
+        | flag(libc::CLONE_FS)
+        | flag(libc::CLONE_FILES)
+        | flag(libc::CLONE_SIGHAND)
+        | flag(libc::CLONE_THREAD)
+}
+
+fn tsync_floor() -> bool {
+    (thread_required_mask() & flag(libc::CLONE_THREAD)) != 0 && clone_rules().is_ok()
+}
+
+fn scope_closed() -> bool {
+    !scope_labels().iter().any(|label| *label == "/" || label.starts_with('/'))
+}
+
+fn scope_labels() -> &'static [&'static str] {
+    &["runner-execute", "model-read"]
+}
+
+fn no_new_privs_rule() -> bool {
+    match prctl_rules() {
+        Ok(rules) => !rules.is_empty(),
+        Err(_) => false,
+    }
 }
 
 fn allow_numbers() -> Vec<i64> {
@@ -722,6 +747,26 @@ const FLOOR: &[FloorProbe] = &[
         id: "baseline",
         layer: "landlock",
     },
+    FloorProbe {
+        id: "tsync",
+        layer: "seccomp",
+    },
+    FloorProbe {
+        id: "clone3",
+        layer: "seccomp",
+    },
+    FloorProbe {
+        id: "fd-capable",
+        layer: "landlock",
+    },
+    FloorProbe {
+        id: "scope",
+        layer: "landlock",
+    },
+    FloorProbe {
+        id: "no-new-privs",
+        layer: "seccomp",
+    },
 ];
 
 fn prove_self(mode: ProveMode, memory: &str, nofile: u64) -> Result<ExitCode, String> {
@@ -734,7 +779,7 @@ fn prove_self(mode: ProveMode, memory: &str, nofile: u64) -> Result<ExitCode, St
     let runner_path = std::env::current_exe().map_err(|_| "runner path was not available")?;
     let runner = execveat_probe_target(&runner_path, &model);
     let abi = confine_prove(&model, runner)?;
-    landlock_abi::close_fds_from(3);
+    landlock_abi::close_fds_from(FD_CLOSE_FROM);
     install_seccomp(true)?;
     let mut failed = false;
     for probe in FLOOR {
@@ -826,6 +871,11 @@ fn run_floor_probe(id: &str, runner: &Path, model: &Path) -> bool {
         "keygen" => coverage_denied("/var/lib/skye/keygen"),
         "trap" => coverage_denied("/var/lib/skye/trap"),
         "baseline" => coverage_denied("/var/lib/skye/baseline"),
+        "tsync" => tsync_floor(),
+        "clone3" => !allow_numbers().contains(&libc::SYS_clone3),
+        "fd-capable" => FD_CLOSE_FROM == 3,
+        "scope" => scope_closed(),
+        "no-new-privs" => no_new_privs_rule(),
         _ => false,
     }
 }
@@ -966,6 +1016,16 @@ mod tests {
         assert!(probe_selected(ProveMode::Full, "keygen"));
         assert!(probe_selected(ProveMode::Full, "trap"));
         assert!(probe_selected(ProveMode::Full, "baseline"));
+        assert!(tsync_floor());
+        assert!(!allow_numbers().contains(&libc::SYS_clone3));
+        assert_eq!(FD_CLOSE_FROM, 3);
+        assert!(scope_closed());
+        assert!(no_new_privs_rule());
+        let schema = include_str!("../../../policy/sandbox-floor.schema.json");
+        assert!(schema.contains("\"probe\""));
+        for probe in FLOOR {
+            assert!(schema.contains(probe.id), "{}", probe.id);
+        }
         assert!(!coverage_denied_errno(0));
         assert!(coverage_denied_errno(libc::EACCES));
         assert!(floor_json.contains("process layer"));

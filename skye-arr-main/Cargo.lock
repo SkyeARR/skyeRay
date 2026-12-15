@@ -58,6 +58,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "webpki-roots",
 ]
 
@@ -610,6 +611,7 @@ name = "domain-execution"
 version = "0.1.0"
 dependencies = [
  "domain-foundation",
+ "sha2",
 ]
 
 [[package]]

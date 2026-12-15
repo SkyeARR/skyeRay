@@ -65,9 +65,15 @@ enum ApiRoute {
     AgentMission,
     AgentExplore,
     EvolutionPropose,
+    TicketGet,
+    TicketInsight,
+    TicketSign,
 }
 
 fn parse_route(method: Method, path: &str) -> Option<ApiRoute> {
+    if let Some(route) = ticket_route(method, path) {
+        return Some(route);
+    }
     Some(match (method, path) {
         (Method::Get, "/status") => ApiRoute::Status,
         (Method::Get, "/health") => ApiRoute::Health,
@@ -101,6 +107,28 @@ fn parse_route(method: Method, path: &str) -> Option<ApiRoute> {
     })
 }
 
+fn ticket_route(method: Method, path: &str) -> Option<ApiRoute> {
+    let rest = path.strip_prefix("/ticket/")?;
+    if method == Method::Get && crate::ticket_desk::id_ok(rest) {
+        return Some(ApiRoute::TicketGet);
+    }
+    if method == Method::Post {
+        if let Some(id) = rest.strip_suffix("/insight") {
+            let id = id.strip_suffix('/').unwrap_or(id);
+            if crate::ticket_desk::id_ok(id) {
+                return Some(ApiRoute::TicketInsight);
+            }
+        }
+        if let Some(id) = rest.strip_suffix("/sign") {
+            let id = id.strip_suffix('/').unwrap_or(id);
+            if crate::ticket_desk::id_ok(id) {
+                return Some(ApiRoute::TicketSign);
+            }
+        }
+    }
+    None
+}
+
 /// Exhaustive on purpose. A new variant does not compile until it is marked
 /// operator or not. There is no wildcard arm.
 fn route_requires_operator(route: ApiRoute) -> bool {
@@ -116,7 +144,8 @@ fn route_requires_operator(route: ApiRoute) -> bool {
         | ApiRoute::BacktestRun
         | ApiRoute::AgentMission
         | ApiRoute::AgentExplore
-        | ApiRoute::EvolutionPropose => true,
+        | ApiRoute::EvolutionPropose
+        | ApiRoute::TicketSign => true,
         ApiRoute::Status
         | ApiRoute::Health
         | ApiRoute::Regime
@@ -132,7 +161,9 @@ fn route_requires_operator(route: ApiRoute) -> bool {
         | ApiRoute::Positions
         | ApiRoute::Adversary
         | ApiRoute::MetricsSnapshot
-        | ApiRoute::OraclePrice => false,
+        | ApiRoute::OraclePrice
+        | ApiRoute::TicketGet
+        | ApiRoute::TicketInsight => false,
     }
 }
 
@@ -223,6 +254,7 @@ struct State {
     shutting_down: bool,
     total_requests: u64,
     errors: u64,
+    tickets: crate::ticket_desk::Desk,
 }
 #[derive(Clone, Debug)]#[doc = "Api Status."] pub struct ApiStatus {
     #[doc = "Component."] pub component: &'static str,
@@ -262,7 +294,8 @@ impl skyear_api {
         }
         Ok(Self { journal, policy, state: Mutex::new(State {
             modules: HashMap::new(), buckets: HashMap::new(), running: false,
-            shutting_down: false, total_requests: 0, errors: 0 }),
+            shutting_down: false, total_requests: 0, errors: 0,
+            tickets: crate::ticket_desk::Desk::new() }),
             started: Instant::now() })
     }
 
@@ -370,7 +403,36 @@ impl skyear_api {
             ApiRoute::AgentMission => self.call("agent","executeMission",&request.body),
             ApiRoute::AgentExplore => self.call("exploration","executeReadOnly",&request.body),
             ApiRoute::EvolutionPropose => self.call("evolution","propose",&request.body),
+            ApiRoute::TicketGet => self.ticket_get(path),
+            ApiRoute::TicketInsight => self.ticket_insight(path, &request.body),
+            ApiRoute::TicketSign => self.ticket_sign(path, &request.body),
         }
+    }
+
+    fn ticket_get(&self, path: &str) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
+        let id = path.strip_prefix("/ticket/").ok_or_else(|| ApiError { status: 404, message: "not found".into() })?;
+        let state = self.state.lock().map_err(|_| internal("API lock poisoned"))?;
+        let ticket = state.tickets.get(id).ok_or_else(|| ApiError { status: 404, message: "ticket not found".into() })?;
+        Ok((200, ticket_body(ticket)))
+    }
+
+    fn ticket_insight(&self, path: &str, body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
+        let id = ticket_id_before(path, "/insight")?;
+        let insight = insight_from(body)?;
+        let mut state = self.state.lock().map_err(|_| internal("API lock poisoned"))?;
+        let ticket = state.tickets.add_insight(id, insight).map_err(|message| ApiError { status: 422, message: message.into() })?;
+        Ok((200, ticket_body(ticket)))
+    }
+
+    fn ticket_sign(&self, path: &str, body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
+        let id = ticket_id_before(path, "/sign")?;
+        let signature = match body.get("signature") {
+            Some(Value::Text(text)) => text.clone(),
+            _ => return Err(ApiError { status: 422, message: "missing fields: signature".into() }),
+        };
+        let mut state = self.state.lock().map_err(|_| internal("API lock poisoned"))?;
+        let ticket = state.tickets.sign(id, &signature).map_err(|message| ApiError { status: 422, message: message.into() })?;
+        Ok((200, ticket_body(ticket)))
     }
 
     fn call(&self,module:&str,operation:&str,body:&BTreeMap<String,Value>)
@@ -420,6 +482,41 @@ fn bearer_eq(header:Option<&str>,expected:&str)->bool{
     raw.as_bytes().ct_eq(expected.as_bytes()).into()
 }
 fn require(body:&BTreeMap<String,Value>,fields:&[&str])->Result<(),ApiError>{let missing=fields.iter().filter(|f|!body.contains_key(**f)||matches!(body.get(**f),Some(Value::Null))).cloned().collect::<Vec<_>>();if missing.is_empty(){Ok(())}else{Err(ApiError{status:422,message:format!("missing fields: {}",missing.join(", "))})}}
+
+fn ticket_id_before<'a>(path: &'a str, suffix: &str) -> Result<&'a str, ApiError> {
+    let rest = path.strip_prefix("/ticket/").ok_or_else(|| ApiError { status: 404, message: "not found".into() })?;
+    let id = rest.strip_suffix(suffix).ok_or_else(|| ApiError { status: 404, message: "not found".into() })?;
+    let id = id.strip_suffix('/').unwrap_or(id);
+    if crate::ticket_desk::id_ok(id) { Ok(id) } else { Err(ApiError { status: 404, message: "not found".into() }) }
+}
+
+fn insight_from(body: &BTreeMap<String, Value>) -> Result<crate::ticket_desk::AgentInsight, ApiError> {
+    fn text<'a>(body: &'a BTreeMap<String, Value>, key: &str) -> Result<&'a str, ApiError> {
+        match body.get(key) {
+            Some(Value::Text(value)) if !value.is_empty() => Ok(value),
+            _ => Err(ApiError { status: 422, message: format!("missing fields: {key}") }),
+        }
+    }
+    let ts = match body.get("ts") {
+        Some(Value::Integer(value)) if *value >= 0 => *value as u64,
+        _ => return Err(ApiError { status: 422, message: "missing fields: ts".into() }),
+    };
+    Ok(crate::ticket_desk::AgentInsight {
+        model: text(body, "model")?.to_owned(),
+        prompt_hash: text(body, "prompt_hash")?.to_owned(),
+        input_hash: text(body, "input_hash")?.to_owned(),
+        output: text(body, "output")?.to_owned(),
+        ts,
+    })
+}
+
+fn ticket_body(ticket: &crate::ticket_desk::Ticket) -> BTreeMap<String, Value> {
+    let mut body = BTreeMap::new();
+    body.insert("id".into(), Value::Text(ticket.id.clone()));
+    body.insert("armed".into(), Value::Bool(ticket.armed()));
+    body.insert("insights".into(), Value::Integer(ticket.insights.len() as i128));
+    body
+}
 fn body_untrusted(body:&BTreeMap<String,Value>)->Option<&'static str>{
     fn walk(value:&Value)->Option<&'static str>{
         match value {
@@ -556,8 +653,11 @@ mod tests {
             (ApiRoute::AgentMission, true),
             (ApiRoute::AgentExplore, true),
             (ApiRoute::EvolutionPropose, true),
+            (ApiRoute::TicketGet, false),
+            (ApiRoute::TicketInsight, false),
+            (ApiRoute::TicketSign, true),
         ];
-        assert_eq!(classified.len(), 28);
+        assert_eq!(classified.len(), 31);
         for (route, operator) in classified {
             assert_eq!(route_requires_operator(route), operator, "{route:?}");
         }
@@ -568,6 +668,32 @@ mod tests {
             let route = parse_route(Method::Post, path).expect(path);
             assert!(route_requires_operator(route), "{path}");
         }
+        assert!(!crate::ticket_desk::mcp_offers_sign());
+    }
+
+    #[test]
+    fn insight_does_not_arm_and_sign_requires_the_operator() {
+        let api = api(policy());
+        assert!(api.start_api().is_ok());
+        let mut insight = request(Method::Post, "/ticket/t1/insight");
+        insight.body.insert("model".into(), Value::Text("configured".into()));
+        insight.body.insert("prompt_hash".into(), Value::Text("ab".repeat(32)));
+        insight.body.insert("input_hash".into(), Value::Text("cd".repeat(32)));
+        insight.body.insert("output".into(), Value::Text("hold".into()));
+        insight.body.insert("ts".into(), Value::Integer(1));
+        let posted = api.handle(&insight);
+        assert_eq!(posted.status, 200, "{:?}", posted.body);
+        assert!(matches!(posted.body.get("armed"), Some(Value::Bool(false))));
+        let signed = request(Method::Post, "/ticket/t1/sign");
+        assert_eq!(api.handle(&signed).status, 403);
+        let mut granted = request(Method::Post, "/ticket/t1/sign");
+        granted.operator_grant = Some("test-grant-with-at-least-32-bytes-long".into());
+        granted.body.insert("signature".into(), Value::Text("ef".repeat(32)));
+        let armed = api.handle(&granted);
+        assert_eq!(armed.status, 200, "{:?}", armed.body);
+        assert!(matches!(armed.body.get("armed"), Some(Value::Bool(true))));
+        let read = api.handle(&request(Method::Get, "/ticket/t1"));
+        assert!(matches!(read.body.get("armed"), Some(Value::Bool(true))));
     }
 
     #[test]

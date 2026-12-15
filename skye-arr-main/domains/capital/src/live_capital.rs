@@ -108,6 +108,9 @@ where
         let sent = match self.mode {
             ExecutionMode::DryRun => false,
             ExecutionMode::Live => {
+                if !domain_foundation::ADR_0010_SIGNED {
+                    return Err(PipelineError::ChainUnavailable);
+                }
                 self.executor.execute_authorized(plan)?;
                 true
             }

@@ -2,8 +2,10 @@
 //!
 //! Two administratively disjoint providers, mempool.space and blockstream.info,
 //! are read with [`crate::HttpsEndpoint`] (the existing rustls HTTP/1.1 codec).
-//! Disagreement is an error. There is no majority. The write path is
-//! [`submit_refused`].
+//! Heights and block hashes must both match. There is no majority. A failure
+//! artifact names both providers. The write path is [`submit_refused`].
+
+use sha2::{Digest, Sha256};
 
 use crate::tls::HttpsEndpoint;
 use crate::RpcClientError;
@@ -14,6 +16,26 @@ pub const MEMPOOL_ORIGIN: &str = "https://mempool.space:443";
 pub const BLOCKSTREAM_ORIGIN: &str = "https://blockstream.info:443";
 /// Plain-decimal block height both providers publish.
 pub const TIP_PATH: &str = "/api/blocks/tip/height";
+/// Block hash at the tip. Compared only after the heights match.
+pub const TIP_HASH_PATH: &str = "/api/blocks/tip/hash";
+
+/// Inclusive height window. A tip outside it is not a disagreement between providers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeightBound {
+    /// Lowest acceptable height.
+    pub min: u64,
+    /// Highest acceptable height.
+    pub max: u64,
+}
+
+/// Connect time and read time. Neither share may be zero.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DeadlineSplit {
+    /// Milliseconds for DNS, dial, and the handshake.
+    pub connect_ms: u64,
+    /// Milliseconds for the HTTP read.
+    pub read_ms: u64,
+}
 
 /// One provider's tip.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -22,6 +44,10 @@ pub struct TipRead {
     pub provider: String,
     /// Block height.
     pub height: u64,
+    /// Lower-case hex block hash at that height.
+    pub block_hash: String,
+    /// SHA-256 of the height body and the hash body, in that order, concatenated with a comma.
+    pub body_sha256: String,
 }
 
 /// Accepted tip. Both provider names are kept.
@@ -29,8 +55,14 @@ pub struct TipRead {
 pub struct TipAudit {
     /// Height both providers returned.
     pub height: u64,
+    /// Hash both providers returned.
+    pub block_hash: String,
     /// Who answered, in call order.
     pub providers: Vec<String>,
+    /// Body hashes, in call order.
+    pub body_sha256: Vec<String>,
+    /// Deadline split used for the read.
+    pub deadline: DeadlineSplit,
 }
 
 /// Why a tip read was not accepted.
@@ -38,10 +70,31 @@ pub struct TipAudit {
 pub enum VenueError {
     /// Local rejection, including the write default.
     Refused(&'static str),
-    /// The two heights differed. Neither value is returned.
-    Disagreement,
+    /// Heights or hashes differed. The artifact names both providers.
+    Disagreement {
+        /// `tip-failure-{left}-{right}`.
+        artifact: String,
+    },
+    /// The agreed height was outside [`HeightBound`].
+    OutOfBound {
+        /// `tip-failure-{left}-{right}`.
+        artifact: String,
+    },
     /// Transport or parse failure. The string is not a payload.
     Unavailable(&'static str),
+}
+
+/// Split a total budget. Connect is one third, read is the rest. Neither is zero.
+pub fn split_deadline(total_ms: u64) -> Result<DeadlineSplit, VenueError> {
+    if total_ms < 2 {
+        return Err(VenueError::Refused("deadline is too small to split"));
+    }
+    let connect_ms = total_ms / 3;
+    let read_ms = total_ms - connect_ms;
+    if connect_ms == 0 || read_ms == 0 {
+        return Err(VenueError::Refused("deadline split left a zero share"));
+    }
+    Ok(DeadlineSplit { connect_ms, read_ms })
 }
 
 /// Parse a tip body. Digits only, no JSON, no unit suffix.
@@ -54,23 +107,69 @@ pub fn parse_tip_height(body: &[u8]) -> Result<u64, VenueError> {
     text.parse().map_err(|_| VenueError::Unavailable("tip body was not a block height"))
 }
 
-/// Accept only when the providers differ and the heights match.
-///
-/// Removing the height comparison would return a height when the providers
-/// disagree. The unit test forbids that.
+/// Parse a tip hash body. 64 hex characters.
+pub fn parse_tip_hash(body: &[u8]) -> Result<String, VenueError> {
+    let text = std::str::from_utf8(body).map_err(|_| VenueError::Unavailable("tip hash was not utf-8"))?;
+    let text = text.trim();
+    if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(VenueError::Unavailable("tip hash was not 64 hex characters"));
+    }
+    Ok(text.to_ascii_lowercase())
+}
+
+/// Build one [`TipRead`] from the two response bodies.
+pub fn assemble_tip(provider: &str, height_body: &[u8], hash_body: &[u8]) -> Result<TipRead, VenueError> {
+    if provider.is_empty() {
+        return Err(VenueError::Refused("tip provider name is empty"));
+    }
+    Ok(TipRead {
+        provider: provider.to_owned(),
+        height: parse_tip_height(height_body)?,
+        block_hash: parse_tip_hash(hash_body)?,
+        body_sha256: format!("{},{}", hex_sha256(height_body), hex_sha256(hash_body)),
+    })
+}
+
+/// Accept only when the providers differ, the heights match, and the hashes match.
 pub fn agree_heights(left: TipRead, right: TipRead) -> Result<TipAudit, VenueError> {
+    let deadline = split_deadline(1_500)?;
+    agree_tips(left, right, HeightBound { min: 1, max: u64::MAX }, deadline)
+}
+
+/// Common-height hash check, height bound, and a non-zero deadline split.
+pub fn agree_tips(
+    left: TipRead,
+    right: TipRead,
+    bound: HeightBound,
+    deadline: DeadlineSplit,
+) -> Result<TipAudit, VenueError> {
+    let artifact = failure_artifact(&left.provider, &right.provider);
     if left.provider.is_empty() || right.provider.is_empty() || left.provider == right.provider {
         return Err(VenueError::Refused(
             "bitcoin tip readers must be administratively disjoint",
         ));
     }
-    if left.height != right.height {
-        return Err(VenueError::Disagreement);
+    if deadline.connect_ms == 0 || deadline.read_ms == 0 {
+        return Err(VenueError::Refused("deadline split left a zero share"));
+    }
+    if left.height != right.height || left.block_hash != right.block_hash {
+        return Err(VenueError::Disagreement { artifact });
+    }
+    if left.height < bound.min || left.height > bound.max {
+        return Err(VenueError::OutOfBound { artifact });
     }
     Ok(TipAudit {
         height: left.height,
+        block_hash: left.block_hash,
         providers: vec![left.provider, right.provider],
+        body_sha256: vec![left.body_sha256, right.body_sha256],
+        deadline,
     })
+}
+
+/// `tip-failure-{left}-{right}`. Both names are required.
+pub fn failure_artifact(left: &str, right: &str) -> String {
+    format!("tip-failure-{left}-{right}")
 }
 
 /// Write path. Always refuses. Live send is not implemented here.
@@ -81,20 +180,18 @@ pub fn submit_refused() -> Result<(), VenueError> {
 }
 
 /// Read both origins and require agreement. This performs network I/O.
-pub fn read_bitcoin_tip() -> Result<TipAudit, VenueError> {
+pub fn read_bitcoin_tip(bound: HeightBound) -> Result<TipAudit, VenueError> {
+    let deadline = split_deadline(15_000)?;
     let left = read_one("mempool.space", MEMPOOL_ORIGIN)?;
     let right = read_one("blockstream.info", BLOCKSTREAM_ORIGIN)?;
-    agree_heights(left, right)
+    agree_tips(left, right, bound, deadline)
 }
 
 fn read_one(provider: &str, origin: &str) -> Result<TipRead, VenueError> {
     let endpoint = HttpsEndpoint::connect(origin).map_err(map_rpc)?;
-    let body = endpoint.get(TIP_PATH).map_err(map_rpc)?;
-    let height = parse_tip_height(&body)?;
-    Ok(TipRead {
-        provider: provider.to_owned(),
-        height,
-    })
+    let height_body = endpoint.get(TIP_PATH).map_err(map_rpc)?;
+    let hash_body = endpoint.get(TIP_HASH_PATH).map_err(map_rpc)?;
+    assemble_tip(provider, &height_body, &hash_body)
 }
 
 fn map_rpc(err: RpcClientError) -> VenueError {
@@ -105,46 +202,102 @@ fn map_rpc(err: RpcClientError) -> VenueError {
     }
 }
 
+fn hex_sha256(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+const HEX: &[u8; 16] = b"0123456789abcdef";
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn tip(provider: &str, height: u64, hash: &str) -> TipRead {
+        TipRead {
+            provider: provider.into(),
+            height,
+            block_hash: hash.into(),
+            body_sha256: "aa".into(),
+        }
+    }
+
     #[test]
-    fn disagreement_is_an_error_and_not_a_majority() {
-        let left = TipRead {
-            provider: "mempool.space".into(),
-            height: 100,
-        };
-        let right = TipRead {
-            provider: "blockstream.info".into(),
-            height: 101,
-        };
-        assert_eq!(agree_heights(left, right), Err(VenueError::Disagreement));
+    fn disagreement_names_both_providers_and_is_not_a_majority() {
+        let err = agree_heights(
+            tip("mempool.space", 100, &"ab".repeat(32)),
+            tip("blockstream.info", 101, &"ab".repeat(32)),
+        );
+        match err {
+            Err(VenueError::Disagreement { artifact }) => {
+                assert!(artifact.contains("mempool.space"), "{artifact}");
+                assert!(artifact.contains("blockstream.info"), "{artifact}");
+            }
+            other => panic!("expected disagreement, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn matching_heights_with_different_hashes_disagree() {
+        let err = agree_tips(
+            tip("mempool.space", 100, &"ab".repeat(32)),
+            tip("blockstream.info", 100, &"cd".repeat(32)),
+            HeightBound { min: 1, max: 200 },
+            DeadlineSplit { connect_ms: 5, read_ms: 10 },
+        );
+        assert!(matches!(err, Err(VenueError::Disagreement { .. })));
+    }
+
+    #[test]
+    fn height_bound_and_deadline_split_are_enforced() {
+        let err = agree_tips(
+            tip("mempool.space", 100, &"ab".repeat(32)),
+            tip("blockstream.info", 100, &"ab".repeat(32)),
+            HeightBound { min: 1, max: 50 },
+            DeadlineSplit { connect_ms: 5, read_ms: 10 },
+        );
+        match err {
+            Err(VenueError::OutOfBound { artifact }) => {
+                assert_eq!(artifact, "tip-failure-mempool.space-blockstream.info");
+            }
+            other => panic!("expected bound failure, got {other:?}"),
+        }
+        let split = split_deadline(1500).expect("split");
+        assert!(split.connect_ms > 0 && split.read_ms > 0);
+        assert_ne!(split.connect_ms, 1500);
+        assert!(split_deadline(1).is_err());
+        assert!(agree_tips(
+            tip("mempool.space", 100, &"ab".repeat(32)),
+            tip("blockstream.info", 100, &"ab".repeat(32)),
+            HeightBound { min: 1, max: 200 },
+            DeadlineSplit { connect_ms: 0, read_ms: 10 },
+        ).is_err());
     }
 
     #[test]
     fn agreement_records_both_providers() {
         let audit = match agree_heights(
-            TipRead {
-                provider: "mempool.space".into(),
-                height: 100,
-            },
-            TipRead {
-                provider: "blockstream.info".into(),
-                height: 100,
-            },
+            tip("mempool.space", 100, &"ab".repeat(32)),
+            tip("blockstream.info", 100, &"ab".repeat(32)),
         ) {
             Ok(audit) => audit,
             Err(err) => panic!("{err:?}"),
         };
         assert_eq!(audit.height, 100);
         assert_eq!(audit.providers, ["mempool.space", "blockstream.info"]);
+        assert_eq!(audit.body_sha256.len(), 2);
     }
 
     #[test]
     fn tip_body_is_digits_and_the_write_path_refuses() {
         assert_eq!(parse_tip_height(b"810000\n"), Ok(810000));
         assert!(parse_tip_height(b"810000a").is_err());
+        assert_eq!(parse_tip_hash(&b"ab".repeat(32)), Ok("ab".repeat(32)));
         assert!(submit_refused().is_err());
     }
 }

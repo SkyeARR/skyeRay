@@ -8,7 +8,8 @@ The live path is `adapters/jsonrpc` `HttpsEndpoint`. It speaks HTTPS with rustls
 
 What shipped in this milestone: one deadline for DNS, dial, handshake, write, and read; `Content-Length` read exactly, or until EOF when it is absent; chunked `Transfer-Encoding` rejected before any JSON parse; `Content-Length` together with `Transfer-Encoding` rejected; IPv6 `Host` formed from the parsed address; ALPN offered and checked as `http/1.1` only; an `RpcMethod` allowlist and typed wrappers; timeouts classified separately from transport failure.
 
-- Dependency count added: 0. `rustls` 0.23 and `webpki-roots` are already in the crate.
+- Dependency count added: 0. `rustls` 0.23 and `webpki-roots` are already in the crate. `rustls` is declared with `default-features = true` in `adapters/jsonrpc/Cargo.toml` because the crate uses the default rustls crypto provider. That is not an extra HTTP stack. The connector is `HttpsEndpoint::connect`: one `TcpStream`, one rustls client, no hyper connector, no pool.
+- ALPN is offered as `http/1.1` only and checked after the handshake. `h2` is not an accepted protocol on this codec. A future hyper connector would pull `h2` unless `default-features = false` is set on `hyper` and `reqwest` and a test proves the feature set does not include HTTP/2. That cut has not been made because Option B is not accepted.
 - `cargo vet`: no new exemptions.
 - `unsafe_code = "forbid"`: compatible. This crate has no `unsafe`. rustls itself contains `unsafe`; that does not enter this crate.
 - Maintenance: we own framing bugs. HTTP/1.0 and HTTP/1.1 with `Connection: close` is the whole codec. Trailers, compression, and HTTP/2 are out of scope on purpose.

@@ -21,6 +21,11 @@ pub mod transaction_sequencer;
 pub mod transaction_reconstructor;
 pub mod utxo_reservation_manager;
 pub mod plan_runner;
+pub mod lifecycle;
+pub mod anchor;
+pub mod feedback;
+pub mod model_path;
+pub mod sepolia;
 
 pub use plan_runner::CapitalTicket;
 pub use plan_runner::MockTransport;

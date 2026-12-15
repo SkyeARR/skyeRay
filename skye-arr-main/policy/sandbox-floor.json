@@ -14,6 +14,11 @@
     {"id": "no-arg-skye", "layer": "landlock", "denial": "EACCES", "probe": "no-arg-skye"},
     {"id": "keygen", "layer": "landlock", "denial": "EACCES", "probe": "keygen"},
     {"id": "trap", "layer": "landlock", "denial": "EACCES", "probe": "trap"},
-    {"id": "baseline", "layer": "landlock", "denial": "EACCES", "probe": "baseline"}
+    {"id": "baseline", "layer": "landlock", "denial": "EACCES", "probe": "baseline"},
+    {"id": "tsync", "layer": "seccomp", "denial": "shared", "probe": "tsync"},
+    {"id": "clone3", "layer": "seccomp", "denial": "ENOSYS", "probe": "clone3"},
+    {"id": "fd-capable", "layer": "landlock", "denial": "closed", "probe": "fd-capable"},
+    {"id": "scope", "layer": "landlock", "denial": "prove-paths-only", "probe": "scope"},
+    {"id": "no-new-privs", "layer": "seccomp", "denial": "PR_SET_NO_NEW_PRIVS", "probe": "no-new-privs"}
   ]
 }

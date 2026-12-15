@@ -6,6 +6,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod skyear_api;
+pub mod ticket_desk;
 
 pub use skyear_api::NAME;
 pub use skyear_api::VERSION;

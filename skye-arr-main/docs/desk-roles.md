@@ -129,13 +129,19 @@ Authorities: the watchdog, `system_halt`, the red-team adapter, and core MCP.
 
 Emits: `Incident`, `Sweep`, `Kill`, `CapitalTicket`.
 
+## Treasury
+
+Charter: custody accounting, funding records, the per-epoch cap, reconciliation, and freeze. Not a sixth trading role and not a change to the five charters above.
+
+The deterministic core is `domains/capital` `treasury`. The model may write a narrative. It does not post a `JournalEntry`, does not sign funding, and does not vote. A treasury attestation is not a vote and is not the owner signature on a `FundingRecord`.
+
+`unexplained_delta != 0` freezes new tickets. Treasury does not co-sign a `CapitalTicket` and does not vote on its own funding record. The owner signs funding. The per-epoch cap is enforced in `run_plan_limited` before dispatch.
+
+Emits: `FundingRecord`, `JournalEntry`, `Reconciliation`, `TreasuryArtifact`.
+
 ## Pre-trade
 
-A held strategy is not a trade. Reflect, Adaptive, or Custom may vote that hold.
-The author may not. One vote is stored and does not arm anything. Two distinct
-control votes store a `CapitalTicket` whose body is `armed-not-sent`. The
-ticket is the record that dual control happened. `LiveCapital` still returns
-`broadcast_refused` after the ticket exists. The desk does not open a socket.
+A held strategy is not a trade. Reflect and Adaptive votes are advisory. One operator/owner signature arms the `CapitalTicket`. `AgentInsight` is an attachment (`model`, `prompt_hash`, `input_hash`, `output`, `ts`) and cannot arm. An insight-only ticket stays disarmed. `LiveCapital` still returns a refusal after the ticket exists until ADR-0010 is signed. The desk does not open a socket.
 
 ## What is still not a role
 
@@ -147,4 +153,4 @@ operator baseline. No vault, no user PII, and no instruction override is
 written into memory.
 
 
-Posture: The five roles store artifacts. They do not chat and they do not send. hybrid_signed is set only after the composition root verifies Ed25519 + ML-DSA-65 over the SHA-256 digest. The desk does not hold that key.
+Posture: The five roles store artifacts. They do not chat and they do not send. One operator/owner signature arms a ticket. Agent insight is an attachment and cannot arm, call sign, or write the signed pipeline. hybrid_signed is set only after the composition root verifies Ed25519 + ML-DSA-65 over the SHA-256 digest. The desk does not hold that key.

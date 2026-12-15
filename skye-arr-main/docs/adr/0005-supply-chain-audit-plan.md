@@ -24,6 +24,7 @@ Criteria, from cargo-vet:
 Risk classes the report tags (heuristic, not a review):
 
 * Cryptography, needs `safe-to-deploy` before any "audited" claim: `argon2`, `aws-lc-rs`, `aws-lc-sys`, `blake2`, `chacha20`, `chacha20poly1305`, `ed25519-dalek`, `fiat-crypto`, `ring`, `rustls`, `rustls-webpki`, `sha2`, `sha3`, `subtle`, `zeroize`.
+* Custom cryptography is not reviewed by a RUSTSEC id. The criteria are: the primitive is in the approved set (SHA-256, SHA-384, SHA-512, SHA3-256, BLAKE2, XChaCha20-Poly1305, ChaCha20-Poly1305, AES-GCM via the existing provider, Argon2id, Ed25519, ML-DSA-65), an ADR names it before use, and an unstandardized cipher is refused. A RUSTSEC id is a vulnerability record, not a certification. `RUSTSEC-2025-0134` is the reqwest / `rustls-pemfile` PEM issue named in ADR 0001; this tree does not depend on either crate. Absence of a RUSTSEC id is not an audit.
 * Networking: `tokio`, `mio`, `rustls`, `webpki-roots`.
 * Unsafe or build scripts: `libc`, `nix`, `seccompiler`, `landlock`, `aws-lc-sys`, `cc`, `cmake`.
 

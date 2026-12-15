@@ -28,6 +28,12 @@ pub use ring_buffer::BooleanRingBuffer;
 pub use ring_buffer::IntRingBuffer;
 pub use ring_buffer::MetricBuffers;
 pub use ring_buffer::create_metric_buffers;
+
+/// ADR-0010 is proposed, not signed. Live broadcast must refuse while this is false.
+pub const ADR_0010_SIGNED: bool = false;
+
+/// WO-7 has not been recorded offline. Sepolia submit must refuse while this is false.
+pub const TESTNET_CYCLE_RECORDED: bool = false;
 pub use ring_buffer::RingBufferStatus;
 pub use welford_accumulator::WelfordSnapshot;
 pub use welford_accumulator::WelfordErrorKind;

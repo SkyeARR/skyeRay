@@ -59,17 +59,27 @@ fn confine_linux(paths: &TradingPaths<'_>) -> Result<(), ConfinementRefusal> {
     let probed = landlock_abi::probe().ok();
     match confine_inner(paths) {
         Ok(()) => {
-            write_landlock_record(paths.journal_dir, probed, true, false, ENFORCED_RIGHTS);
+            if let Err(err) = write_landlock_record(paths.journal_dir, probed, true, false, ENFORCED_RIGHTS)
+            {
+                return Err(misconfigured(&format!(
+                    "landlock-boot.json was not written: {err}"
+                )));
+            }
             Ok(())
         }
         Err(err) => {
-            write_landlock_record(
+            if let Err(write_err) = write_landlock_record(
                 paths.journal_dir,
                 probed,
                 false,
                 false,
                 &err.diagnostic,
-            );
+            ) {
+                eprintln!(
+                    "skye: failed to write landlock-boot.json in {}: {write_err}",
+                    paths.journal_dir.display()
+                );
+            }
             Err(err)
         }
     }
@@ -81,13 +91,17 @@ fn confine_linux(paths: &TradingPaths<'_>) -> Result<(), ConfinementRefusal> {
 /// stay fail-closed when the ruleset is not fully enforced.
 pub fn record_best_effort(journal: &Path) -> Result<String, ConfinementRefusal> {
     let abi = landlock_abi::probe().ok();
-    write_landlock_record(
+    if let Err(err) = write_landlock_record(
         journal,
         abi,
         false,
         true,
         "development record only; trading commands do not honor best-effort",
-    );
+    ) {
+        return Err(misconfigured(&format!(
+            "landlock-boot.json was not written: {err}"
+        )));
+    }
     Ok(format!("best-effort recorded abi {abi:?}; not trading"))
 }
 
@@ -99,7 +113,7 @@ fn write_landlock_record(
     enforced: bool,
     best_effort: bool,
     detail: &str,
-) {
+) -> Result<(), String> {
     let body = serde_json::json!({
         "abi": abi,
         "required_abi": 6,
@@ -107,14 +121,12 @@ fn write_landlock_record(
         "fully_enforced": enforced,
         "rights": detail,
     });
-    if std::fs::create_dir_all(journal).is_err() {
-        return;
-    }
-    let Ok(mut text) = serde_json::to_string(&body) else {
-        return;
-    };
+    std::fs::create_dir_all(journal).map_err(|err| err.to_string())?;
+    let mut text = serde_json::to_string(&body).map_err(|err| err.to_string())?;
     text.push('\n');
-    let _ = std::fs::write(journal.join("landlock-boot.json"), text);
+    std::fs::write(journal.join("landlock-boot.json"), text).map_err(|err| {
+        format!("{}: {err}", journal.join("landlock-boot.json").display())
+    })
 }
 
 #[cfg(target_os = "linux")]

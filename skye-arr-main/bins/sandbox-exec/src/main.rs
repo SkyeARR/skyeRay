@@ -37,11 +37,17 @@
 //! it, and leaving it unset across a privilege transition is the bug Landlock
 //! is trying to close. No other `prctl` option is allowed.
 //!
-//! `execve` stays allowed so this filter survives exec. Landlock then permits
-//! execute only on the runner binary, its ELF interpreter, and the loader
-//! directories that interpreter opens (`/lib64`, `/lib/x86_64-linux-gnu`,
-//! `/usr/lib/x86_64-linux-gnu`, `/usr/lib64` when they exist). Model and
-//! tokenizer paths are read-only. No path is writable. Inherited descriptors
+//! `execve` stays allowed so this filter survives exec. `execveat` is not on
+//! the allowlist. An open `execveat` is how a pre-opened fd escapes Landlock
+//! pathname checks via `AT_EMPTY_PATH`. The runner is launched once via
+//! `execve` and does not exec again. Adding `execveat` later requires an ADR
+//! that shows `AT_EMPTY_PATH` on inherited fds cannot be reached. The floor
+//! is `policy/sandbox-floor.json`: Landlock owns paths, seccomp owns syscalls.
+//! Execute is granted only on the runner binary and its ELF interpreter.
+//! Library directories (`/lib64`, `/lib/x86_64-linux-gnu`, `/usr/lib64`,
+//! `/usr/lib/x86_64-linux-gnu`) and the interpreter's parent get
+//! `ReadFile | ReadDir` and not `Execute`. Model and tokenizer paths are
+//! `ReadFile` on the file itself. No path is writable. Inherited descriptors
 //! other than stdin, stdout, and stderr are closed, and descriptors this
 //! process opens use `O_CLOEXEC`.
 //!
@@ -66,10 +72,14 @@
 //!   model and tokenizer are opened, plus 16 for the dynamic linker, clamped
 //!   to 8..=64. `--nofile` overrides the measurement.
 //!
-//! `--prove` checks `socket` (`EPERM`), `execve("/bin/sh")` (denied),
-//! `open("/bin/sh")` (denied), and `execveat` (`EPERM`, because it is not on
-//! the allowlist). It also reads stdin/stdout and a model file created for the
-//! test. A successful probe the policy should have denied exits non-zero.
+//! `--prove` runs every probe in `FLOOR` (the same rows as
+//! `policy/sandbox-floor.json`): `socket` (`EPERM`), `execve("/bin/sh")`
+//! (denied), `open("/bin/sh")` (denied), forked `execveat` of this binary
+//! (`EPERM`), stdin/stdout, and a model file. `--prove-execve` skips the
+//! socket probe. `--prove-execveat` runs only the `execveat` probe.
+//! A successful probe the policy should have denied exits non-zero.
+//! The model file is removed by a reaper started before Landlock, because
+//! the ruleset cannot be widened to `RemoveFile` afterward.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
@@ -87,10 +97,10 @@ use landlock::{
     AccessFs, CompatLevel, Compatible, PathBeneath, Ruleset, RulesetAttr, RulesetCreated,
     RulesetCreatedAttr, RulesetStatus,
 };
-use nix::fcntl::{AtFlags, FcntlArg, OFlag};
+use nix::fcntl::{FcntlArg, OFlag};
 use nix::sys::resource::{Resource, setrlimit};
 use nix::sys::socket::{AddressFamily, SockFlag, SockType, socket};
-use nix::unistd::{execv, execveat};
+use nix::unistd::execv;
 use seccompiler::{
     SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
     apply_filter,
@@ -124,12 +134,14 @@ fn run() -> Result<ExitCode, String> {
     let mut nofile_override = None;
     let mut prove = false;
     let mut prove_exec = false;
+    let mut prove_execveat = false;
     let mut program: Vec<String> = Vec::new();
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--prove" => prove = true,
             "--prove-execve" => prove_exec = true,
+            "--prove-execveat" => prove_execveat = true,
             "--as" => as_limit = number(&mut args, "--as")?,
             "--cpu" => cpu = number(&mut args, "--cpu")?,
             "--nproc" => nproc = number(&mut args, "--nproc")?,
@@ -155,18 +167,18 @@ fn run() -> Result<ExitCode, String> {
             return Err("nofile limit is outside 8..=64".into());
         }
     }
-    if !prove && !prove_exec && program.is_empty() {
+    if !prove && !prove_exec && !prove_execveat && program.is_empty() {
         return Err("missing program after --".into());
     }
     let reads = read_args(&program);
-    if !prove && !prove_exec {
+    if !prove && !prove_exec && !prove_execveat {
         let path = &program[0];
         if !path.starts_with('/') || path.contains("://") || is_shell(path) {
             return Err("runner must be an absolute local binary, not a shell or a URL".into());
         }
     }
     let memory = apply_memory(as_limit)?;
-    let measured = if prove || prove_exec {
+    let measured = if prove || prove_exec || prove_execveat {
         Vec::new()
     } else {
         let mut paths = vec![PathBuf::from(&program[0])];
@@ -175,8 +187,15 @@ fn run() -> Result<ExitCode, String> {
     };
     let nofile = nofile_override.unwrap_or_else(|| suggest_nofile(&measured));
     apply_rlimits(cpu, nproc, nofile)?;
-    if prove || prove_exec {
-        return prove_self(prove, memory, nofile);
+    if prove || prove_exec || prove_execveat {
+        let mode = if prove_execveat {
+            ProveMode::ExecveatOnly
+        } else if prove {
+            ProveMode::Full
+        } else {
+            ProveMode::Exec
+        };
+        return prove_self(mode, memory, nofile);
     }
     let binary = PathBuf::from(&program[0]);
     let abi = confine_runner(&binary, &reads)?;
@@ -234,23 +253,36 @@ fn try_cgroup_memory(bytes: u64) -> bool {
     if std::fs::create_dir(&child).is_err() {
         return false;
     }
-    if std::fs::write(child.join("cgroup.procs"), std::process::id().to_string()).is_err() {
+    // Failure after create removes the directory. Success moves this process
+    // into the cgroup and then `execve`s. Drop and atexit do not run across
+    // exec, so the directory stays until the child exits. The launching parent
+    // removes `skye-sandbox-<pid>` after the child terminates.
+    let cleanup = || {
         let _ = std::fs::remove_dir(&child);
+    };
+    if std::fs::write(child.join("cgroup.procs"), std::process::id().to_string()).is_err() {
+        cleanup();
         return false;
     }
     if std::fs::write(child.join("memory.max"), bytes.to_string()).is_err() {
+        cleanup();
         return false;
     }
     let swap = child.join("memory.swap.max");
     if swap.exists() && std::fs::write(&swap, "0").is_err() {
+        cleanup();
         return false;
     }
     let Ok(got) = std::fs::read_to_string(child.join("memory.max")) else {
+        cleanup();
         return false;
     };
     match got.trim().parse::<u64>() {
-        Ok(parsed) => parsed <= bytes.saturating_add(65536),
-        Err(_) => false,
+        Ok(parsed) if parsed <= bytes.saturating_add(65536) => true,
+        _ => {
+            cleanup();
+            false
+        }
     }
 }
 
@@ -298,39 +330,10 @@ fn confine_runner(binary: &Path, reads: &[PathBuf]) -> Result<u32, String> {
         return Err("runner resolves to a shell".into());
     }
     let mut ruleset = ruleset()?.create().map_err(|err| format!("landlock create: {err}"))?;
-    ruleset = grant(&canonical, AccessFs::ReadFile | AccessFs::Execute, ruleset)?;
-    if let Some(interp) = elf_interpreter(&canonical)? {
-        let interp_path = PathBuf::from(&interp);
-        ruleset = grant(&interp_path, AccessFs::ReadFile | AccessFs::Execute, ruleset)?;
-        if let Some(dir) = interp_path.parent() {
-            ruleset = grant(dir, AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::Execute, ruleset)?;
-        }
-    }
-    for dir in [
-        "/lib64",
-        "/lib/x86_64-linux-gnu",
-        "/usr/lib64",
-        "/usr/lib/x86_64-linux-gnu",
-    ] {
-        let path = Path::new(dir);
-        if path.is_dir() {
-            ruleset = grant(
-                path,
-                AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::Execute,
-                ruleset,
-            )?;
-        }
-    }
-    let cache = Path::new("/etc/ld.so.cache");
-    if cache.is_file() {
-        ruleset = grant(cache, AccessFs::ReadFile, ruleset)?;
-    }
+    ruleset = grant_executable(&canonical, ruleset)?;
     for path in reads {
         let file = std::fs::canonicalize(path).map_err(|_| format!("read path {} is not a file", path.display()))?;
         ruleset = grant(&file, AccessFs::ReadFile, ruleset)?;
-        if let Some(dir) = file.parent() {
-            ruleset = grant(dir, AccessFs::ReadFile | AccessFs::ReadDir, ruleset)?;
-        }
     }
     let status = ruleset
         .restrict_self()
@@ -373,6 +376,34 @@ fn grant(
     ruleset
         .add_rule(PathBeneath::new(file, access.into()))
         .map_err(|err| format!("landlock rule {}: {err}", path.display()))
+}
+
+/// Execute on the binary and its interpreter only. Library directories are readable, not executable.
+fn grant_executable(binary: &Path, mut ruleset: RulesetCreated) -> Result<RulesetCreated, String> {
+    ruleset = grant(binary, AccessFs::ReadFile | AccessFs::Execute, ruleset)?;
+    if let Some(interp) = elf_interpreter(binary)? {
+        let interp_path = PathBuf::from(&interp);
+        ruleset = grant(&interp_path, AccessFs::ReadFile | AccessFs::Execute, ruleset)?;
+        if let Some(dir) = interp_path.parent() {
+            ruleset = grant(dir, AccessFs::ReadFile | AccessFs::ReadDir, ruleset)?;
+        }
+    }
+    for dir in [
+        "/lib64",
+        "/lib/x86_64-linux-gnu",
+        "/usr/lib64",
+        "/usr/lib/x86_64-linux-gnu",
+    ] {
+        let path = Path::new(dir);
+        if path.is_dir() {
+            ruleset = grant(path, AccessFs::ReadFile | AccessFs::ReadDir, ruleset)?;
+        }
+    }
+    let cache = Path::new("/etc/ld.so.cache");
+    if cache.is_file() {
+        ruleset = grant(cache, AccessFs::ReadFile, ruleset)?;
+    }
+    Ok(ruleset)
 }
 
 fn elf_interpreter(path: &Path) -> Result<Option<String>, String> {
@@ -631,57 +662,75 @@ fn exec_program(program: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn prove_self(full: bool, memory: &str, nofile: u64) -> Result<ExitCode, String> {
+/// Which `--prove*` flag is running. Probes come from [`FLOOR`].
+#[derive(Clone, Copy)]
+enum ProveMode {
+    /// `--prove`: every floor probe.
+    Full,
+    /// `--prove-execve`: every floor probe except the socket probe.
+    Exec,
+    /// `--prove-execveat`: only the forked `execveat` probe.
+    ExecveatOnly,
+}
+
+/// One row of `policy/sandbox-floor.json`.
+struct FloorProbe {
+    id: &'static str,
+    layer: &'static str,
+}
+
+/// The trading-path floor. Landlock owns paths. Seccomp owns syscalls.
+/// `--prove` walks this table. Do not add a probe that is not a row here.
+const FLOOR: &[FloorProbe] = &[
+    FloorProbe {
+        id: "socket-inet-stream",
+        layer: "seccomp",
+    },
+    FloorProbe {
+        id: "execve-bin-sh",
+        layer: "landlock",
+    },
+    FloorProbe {
+        id: "open-bin-sh",
+        layer: "landlock",
+    },
+    FloorProbe {
+        id: "execveat-runner",
+        layer: "seccomp",
+    },
+    FloorProbe {
+        id: "stdio",
+        layer: "landlock",
+    },
+    FloorProbe {
+        id: "model-read",
+        layer: "landlock",
+    },
+];
+
+fn prove_self(mode: ProveMode, memory: &str, nofile: u64) -> Result<ExitCode, String> {
     let dir = std::env::temp_dir().join(format!("skye-prove-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|_| "prove directory was not created")?;
     let model = dir.join("model.bin");
     std::fs::write(&model, b"model-bytes").map_err(|_| "prove model was not written")?;
-    let abi = confine_prove(&model)?;
+    // Landlock cannot be widened later, so unlink runs in a process started now.
+    spawn_reaper(&dir);
+    let runner_path = std::env::current_exe().map_err(|_| "runner path was not available")?;
+    let runner = execveat_probe_target(&runner_path, &model);
+    let abi = confine_prove(&model, runner)?;
     landlock_abi::close_fds_from(3);
     install_seccomp(true)?;
     let mut failed = false;
-    if full {
-        let socket_errno = match socket(AddressFamily::Inet, SockType::Stream, SockFlag::empty(), None) {
-            Ok(_) => {
-                failed = true;
-                0
-            }
-            Err(err) => err as i32,
-        };
-        println!("socket errno={}", errno_label(socket_errno));
-        if socket_errno != libc::EPERM {
+    for probe in FLOOR {
+        if !probe_selected(mode, probe.id) {
+            continue;
+        }
+        println!("floor {} layer={}", probe.id, probe.layer);
+        if !run_floor_probe(probe.id, runner, &model) {
             failed = true;
-        } else {
-            println!("seccomp-ok");
         }
     }
-    let exec_errno = denied_exec("/bin/sh")?;
-    println!("execve errno={}", errno_label(exec_errno));
-    if exec_errno != libc::EACCES && exec_errno != libc::EPERM {
-        failed = true;
-    }
-    let open_errno = denied_open("/bin/sh");
-    println!("open errno={}", errno_label(open_errno));
-    if open_errno != libc::EACCES && open_errno != libc::EPERM {
-        failed = true;
-    }
-    let execveat_errno = denied_execveat(&model)?;
-    println!("execveat errno={}", errno_label(execveat_errno));
-    if execveat_errno != libc::EPERM {
-        failed = true;
-    }
-    if !stdio_works() {
-        failed = true;
-        println!("stdio errno=failed");
-    }
-    if !model_works(&model) {
-        failed = true;
-        println!("model errno=failed");
-    } else {
-        println!("model-ok");
-    }
     println!("memory-limit={memory} landlock-abi={abi} nofile={nofile}");
-    let _ = std::fs::remove_file(&model);
     if failed {
         Ok(ExitCode::from(1))
     } else {
@@ -689,16 +738,108 @@ fn prove_self(full: bool, memory: &str, nofile: u64) -> Result<ExitCode, String>
     }
 }
 
-fn confine_prove(model: &Path) -> Result<u32, String> {
+fn probe_selected(mode: ProveMode, id: &str) -> bool {
+    match mode {
+        ProveMode::Full => true,
+        ProveMode::Exec => id != "socket-inet-stream",
+        ProveMode::ExecveatOnly => id == "execveat-runner",
+    }
+}
+
+/// The `execveat` probe targets the runner, never the model file.
+fn execveat_probe_target<'a>(runner: &'a Path, _model: &'a Path) -> &'a Path {
+    runner
+}
+
+fn run_floor_probe(id: &str, runner: &Path, model: &Path) -> bool {
+    match id {
+        "socket-inet-stream" => {
+            let errno = match socket(AddressFamily::Inet, SockType::Stream, SockFlag::empty(), None) {
+                Ok(_) => 0,
+                Err(err) => err as i32,
+            };
+            println!("socket errno={}", errno_label(errno));
+            if errno == libc::EPERM {
+                println!("seccomp-ok");
+                true
+            } else {
+                false
+            }
+        }
+        "execve-bin-sh" => match denied_exec("/bin/sh") {
+            Ok(errno) => {
+                println!("execve errno={}", errno_label(errno));
+                errno == libc::EACCES || errno == libc::EPERM
+            }
+            Err(_) => false,
+        },
+        "open-bin-sh" => {
+            let errno = denied_open("/bin/sh");
+            println!("open errno={}", errno_label(errno));
+            errno == libc::EACCES || errno == libc::EPERM
+        }
+        "execveat-runner" => match landlock_abi::fork_execveat_probe(runner) {
+            Ok(probe) => {
+                println!("execveat errno={}", execveat_errno_label(probe));
+                probe == landlock_abi::ExecveatProbe::SeccompDenied
+            }
+            Err(err) => {
+                println!("execveat errno={err}");
+                false
+            }
+        },
+        "stdio" => {
+            let ok = stdio_works();
+            if ok {
+                true
+            } else {
+                println!("stdio errno=failed");
+                false
+            }
+        }
+        "model-read" => {
+            if model_works(model) {
+                println!("model-ok");
+                true
+            } else {
+                println!("model errno=failed");
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+fn execveat_errno_label(probe: landlock_abi::ExecveatProbe) -> String {
+    match probe {
+        landlock_abi::ExecveatProbe::SeccompDenied => errno_label(libc::EPERM),
+        landlock_abi::ExecveatProbe::AccessDenied => errno_label(libc::EACCES),
+        landlock_abi::ExecveatProbe::Other(code) => errno_label(code),
+        landlock_abi::ExecveatProbe::NotDenied => errno_label(0),
+    }
+}
+
+fn spawn_reaper(dir: &Path) {
+    let pid = std::process::id();
+    let quoted = dir.to_string_lossy().replace('\'', "'\\''");
+    let script = format!("while kill -0 {pid} 2>/dev/null; do sleep 0.25; done; rm -rf -- '{quoted}'");
+    let _ = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
+fn confine_prove(model: &Path, runner: &Path) -> Result<u32, String> {
     let abi = landlock_abi::probe().map_err(|err| format!("landlock probe failed: {err:?}"))?;
     if abi < 6 {
         return Err(format!("landlock abi {abi} is below 6"));
     }
     let mut ruleset = ruleset()?.create().map_err(|err| format!("landlock create: {err}"))?;
+    ruleset = grant_executable(runner, ruleset)?;
     ruleset = grant(model, AccessFs::ReadFile, ruleset)?;
-    if let Some(dir) = model.parent() {
-        ruleset = grant(dir, AccessFs::ReadFile | AccessFs::ReadDir, ruleset)?;
-    }
     let status = ruleset
         .restrict_self()
         .map_err(|err| format!("landlock restrict_self: {err}"))?;
@@ -719,16 +860,6 @@ fn denied_open(path: &str) -> i32 {
     match File::open(path) {
         Ok(_) => 0,
         Err(err) => err.raw_os_error().unwrap_or(0),
-    }
-}
-
-fn denied_execveat(model: &Path) -> Result<i32, String> {
-    let file = File::open(model).map_err(|err| format!("model read failed: {err}"))?;
-    let path = CString::new("/bin/sh").map_err(|_| "nul".to_owned())?;
-    let arg = path.clone();
-    let empty: [CString; 0] = [];
-    match execveat(file, &path, &[arg], &empty, AtFlags::empty()) {
-        Err(err) => Ok(err as i32),
     }
 }
 
@@ -774,6 +905,41 @@ fn errno_label(code: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floor_table_matches_the_policy_file_and_execveat_targets_the_runner() {
+        let floor_json = include_str!("../../../policy/sandbox-floor.json");
+        assert!(floor_json.contains("minimum set of guarantees"));
+        for probe in FLOOR {
+            assert!(
+                floor_json.contains(&format!("\"probe\": \"{}\"", probe.id)),
+                "{}",
+                probe.id
+            );
+            assert!(floor_json.contains(probe.layer), "{}", probe.layer);
+        }
+        assert!(!allow_numbers().contains(&libc::SYS_execveat));
+        assert!(allow_numbers().contains(&libc::SYS_execve));
+        let runner = Path::new("/usr/bin/sandbox-exec");
+        let model = Path::new("/tmp/model.bin");
+        assert_eq!(execveat_probe_target(runner, model), runner);
+        assert!(probe_selected(ProveMode::ExecveatOnly, "execveat-runner"));
+        assert!(!probe_selected(ProveMode::ExecveatOnly, "socket-inet-stream"));
+        assert!(!probe_selected(ProveMode::Exec, "socket-inet-stream"));
+        assert!(probe_selected(ProveMode::Full, "socket-inet-stream"));
+        assert_eq!(
+            landlock_abi::classify_execveat_exit(Some(11)),
+            landlock_abi::ExecveatProbe::SeccompDenied
+        );
+        assert_ne!(
+            landlock_abi::classify_execveat_exit(Some(10)),
+            landlock_abi::ExecveatProbe::SeccompDenied
+        );
+        assert_ne!(
+            landlock_abi::classify_execveat_exit(None),
+            landlock_abi::ExecveatProbe::SeccompDenied
+        );
+    }
 
     #[test]
     fn nofile_suggestion_adds_headroom_and_stays_inside_the_cap() {

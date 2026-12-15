@@ -362,14 +362,27 @@ fn retry_same<T: RpcCall>(
     Err(BroadcastError::Local("submit failed"))
 }
 
+/// Confirmation params for one submitted transaction.
+///
+/// Ethereum and Bitcoin take `[tx]`. Solana `getSignatureStatuses` takes
+/// `[[signature], {"searchTransactionHistory": true}]`.
+pub(crate) fn confirm_params(method: &str, tx: &str) -> Option<(&'static str, serde_json::Value)> {
+    match method {
+        "eth_sendRawTransaction" => Some(("eth_getTransactionReceipt", serde_json::json!([tx]))),
+        "sendrawtransaction" => Some(("getrawtransaction", serde_json::json!([tx]))),
+        "sendTransaction" => Some((
+            "getSignatureStatuses",
+            serde_json::json!([[tx], {"searchTransactionHistory": true}]),
+        )),
+        _ => None,
+    }
+}
+
 fn confirm_receipt<T: RpcCall>(transport: &T, provider: &str, method: &str, tx: &str) {
-    let receipt_method = match method {
-        "eth_sendRawTransaction" => "eth_getTransactionReceipt",
-        "sendrawtransaction" => "getrawtransaction",
-        "sendTransaction" => "getSignatureStatuses",
-        _ => return,
+    let Some((receipt_method, params_value)) = confirm_params(method, tx) else {
+        return;
     };
-    let Ok(params) = serde_json::to_string(&serde_json::json!([tx])) else {
+    let Ok(params) = serde_json::to_string(&params_value) else {
         return;
     };
     let _ = transport.call(provider, receipt_method, &params);
@@ -632,5 +645,18 @@ mod tests {
         ));
         let seen = exhausted.seen.lock().unwrap_or_else(|err| err.into_inner());
         assert!(seen.windows(2).all(|pair| pair[0] == pair[1]));
+    }
+
+    #[test]
+    fn confirm_params_wraps_a_solana_signature_in_an_array() {
+        let (method, params) = confirm_params("sendTransaction", "sig123").expect("solana");
+        assert_eq!(method, "getSignatureStatuses");
+        assert_eq!(
+            params,
+            serde_json::json!([["sig123"], {"searchTransactionHistory": true}])
+        );
+        let (_method, params) = confirm_params("eth_sendRawTransaction", "0xabc").expect("eth");
+        assert_eq!(params, serde_json::json!(["0xabc"]));
+        assert!(confirm_params("unknown", "x").is_none());
     }
 }

@@ -1,88 +1,78 @@
-//! Apply resource limits, Landlock, and a seccomp policy, then `exec` a local runner.
-//!
-//! Landlock is the filesystem policy. Seccomp is the syscall policy. This
-//! program does not download anything and it does not invoke a shell.
-//!
-//! ## Syscalls
-//!
-//! Allowed on x86_64, with an empty argument rule unless noted:
-//! `read`, `write`, `close`, `fstat`, `lseek`, `mmap`, `mprotect`, `munmap`,
-//! `brk`, `rt_sigaction`, `rt_sigprocmask`, `rt_sigreturn`, `ioctl`,
-//! `pread64`, `pwrite64`, `readv`, `writev`, `access`, `pipe`, `dup`, `dup2`,
-//! `nanosleep`, `getpid`, `exit`, `fcntl`, `getcwd`, `readlink`, `execve`,
-//! `arch_prctl`, `gettid`, `futex`, `set_tid_address`, `clock_gettime`,
-//! `exit_group`, `openat`, `newfstatat`, `set_robust_list`, `getrandom`,
-//! `rseq`, `prlimit64`, `statx`, `clone` (filtered), `madvise`, `mremap`,
-//! `getuid`, `geteuid`, `getgid`, `getegid`, `readlinkat`, `faccessat`,
-//! `faccessat2`, `ppoll`, `pselect6`, `prctl` (filtered), `sigaltstack`,
-//! `sched_getaffinity`, `sched_yield`, `uname`, `sysinfo`, `getdents64`,
-//! `dup3`, `pipe2`, `clock_nanosleep`, `close_range`.
-//!
-//! `clone` is allowed only when argument 0 matches one of these sets:
-//! - Thread: `CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD`
-//!   are all set, the low 8 bits (the exit signal) are 0, and namespace,
-//!   `CLONE_PTRACE`, `CLONE_UNTRACED`, and `CLONE_PIDFD` are clear. glibc
-//!   still sets `CLONE_SETTLS`, `CLONE_PARENT_SETTID`, `CLONE_CHILD_CLEARTID`,
-//!   and `CLONE_SYSVSEM` on top of that; those are not forbidden.
-//! - Fork: the low 8 bits are `SIGCHLD`, and the only other bits that may be
-//!   set are `CLONE_CHILD_SETTID`, `CLONE_CHILD_CLEARTID`, and
-//!   `CLONE_PARENT_SETTID`. That is the glibc fork shape. It is not a
-//!   namespace or a thread.
-//!
-//! `clone3` is not allowed. The filter returns `ENOSYS` so glibc 2.34+ falls
-//! back to `clone`. Seccomp cannot inspect `clone3`'s pointer argument.
-//!
-//! `prctl` is allowed only for `PR_SET_NO_NEW_PRIVS` (option 38). That is the
-//! sole reason it is on the list: unprivileged `landlock_restrict_self` requires
-//! it, and leaving it unset across a privilege transition is the bug Landlock
-//! is trying to close. No other `prctl` option is allowed.
-//!
-//! `execve` stays allowed so this filter survives exec. `execveat` is not on
-//! the allowlist. An open `execveat` is how a pre-opened fd escapes Landlock
-//! pathname checks via `AT_EMPTY_PATH`. The runner is launched once via
-//! `execve` and does not exec again. Adding `execveat` later requires an ADR
-//! that shows `AT_EMPTY_PATH` on inherited fds cannot be reached. The floor
-//! is `policy/sandbox-floor.json`: Landlock owns paths, seccomp owns syscalls.
-//! Execute is granted only on the runner binary and its ELF interpreter.
-//! Library directories (`/lib64`, `/lib/x86_64-linux-gnu`, `/usr/lib64`,
-//! `/usr/lib/x86_64-linux-gnu`) and the interpreter's parent get
-//! `ReadFile | ReadDir` and not `Execute`. Model and tokenizer paths are
-//! `ReadFile` on the file itself. No path is writable. Inherited descriptors
-//! other than stdin, stdout, and stderr are closed, and descriptors this
-//! process opens use `O_CLOEXEC`.
-//!
-//! Production installs `SECCOMP_RET_KILL_PROCESS` for `socket`, `connect`,
-//! `bind`, `accept`, `accept4`, `kill`, `tkill`, `tgkill`, `ptrace`, `bpf`,
-//! `mount`, `umount2`, `io_uring_setup`, `io_uring_enter`, and
-//! `io_uring_register`. Those calls are not probes the runner may tolerate.
-//! `openat` stays `EPERM` so a missing path is an error, not a death.
-//! `--prove` uses `EPERM` for the same set so the self-test can read the errno.
-//!
-//! ## Limits
-//!
-//! - Memory: cgroup v2 `memory.max` on a private child cgroup, with
-//!   `memory.swap.max = 0` when that file exists. If delegation is not
-//!   available, `RLIMIT_AS` from 64 MiB through 2 GiB. `RLIMIT_AS` counts
-//!   virtual address space and can fail under the dynamic linker when
-//!   `memory.max` would not. A static runner would remove that overhead; that
-//!   build is not this milestone.
-//! - CPU (`RLIMIT_CPU`): 1 through 60 seconds.
-//! - Processes (`RLIMIT_NPROC`): 1 through 1024.
-//! - Open files (`RLIMIT_NOFILE`): measured peak of `/proc/self/fd` while the
-//!   model and tokenizer are opened, plus 16 for the dynamic linker, clamped
-//!   to 8..=64. `--nofile` overrides the measurement.
-//!
-//! `--prove` runs every probe in `FLOOR` (the same rows as
-//! `policy/sandbox-floor.json`): `socket` (`EPERM`), `execve("/bin/sh")`
-//! (denied), `open("/bin/sh")` (denied), forked `execveat` of this binary
-//! (`EPERM`), stdin/stdout, and a model file. `--prove-execve` skips the
-//! socket probe. `--prove-execveat` runs only the `execveat` probe.
-//! A successful probe the policy should have denied exits non-zero.
-//! The model file is removed by a reaper started before Landlock, because
-//! the ruleset cannot be widened to `RemoveFile` afterward.
+//  Apply resource limits, Landlock, and a seccomp policy, then exec a local runner.
+//
+//  Landlock is the filesystem policy. Seccomp is the syscall policy. This
+//  program does not download anything and it does not invoke a shell.
+//
+//  ## Syscalls
+//
+//  Allowed on x86_64, with an empty argument rule unless noted:
+//  read, write, close, fstat, lseek, mmap, mprotect, munmap,
+//  brk, rt_sigaction, rt_sigprocmask, rt_sigreturn, ioctl,
+//  pread64, pwrite64, readv, writev, access, pipe, dup, dup2,
+//  nanosleep, getpid, exit, fcntl, getcwd, readlink, execve,
+//  arch_prctl, gettid, futex, set_tid_address, clock_gettime,
+//  exit_group, openat, newfstatat, set_robust_list, getrandom,
+//  rseq, prlimit64, statx, clone filtered, madvise, mremap,
+//  getuid, geteuid, getgid, getegid, readlinkat, faccessat,
+//  faccessat2, ppoll, pselect6, prctl filtered, sigaltstack,
+//  sched_getaffinity, sched_yield, uname, sysinfo, getdents64,
+//  dup3, pipe2, clock_nanosleep, close_range.
+//
+//  clone is allowed only when argument 0 matches one of these sets:
+//  Thread: CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD
+//  are all set, the low 8 bits (the exit signal) are 0, and namespace,
+//  CLONE_PTRACE, CLONE_UNTRACED, and CLONE_PIDFD are clear. glibc
+//  still sets CLONE_SETTLS, CLONE_PARENT_SETTID, CLONE_CHILD_CLEARTID,
+//  and CLONE_SYSVSEM on top of that; those are not forbidden.
+//  Fork: the low 8 bits are SIGCHLD, and the only other bits that may be
+//  set are CLONE_CHILD_SETTID, CLONE_CHILD_CLEARTID, and
+//  CLONE_PARENT_SETTID. That is the glibc fork shape. It is not a
+//  namespace or a thread.
+//
+//  clone3 is not allowed. The filter returns ENOSYS so glibc 2.34+ falls
+//  back to clone. Seccomp cannot inspect clone3's pointer argument.
+//
+//  prctl is allowed only for PR_SET_NO_NEW_PRIVS option 38. That is the
+//  sole reason it is on the list: unprivileged landlock_restrict_self requires
+//  it, and leaving it unset across a privilege transition is the bug Landlock
+//  is trying to close. No other prctl option is allowed.
+//
+//  execve stays allowed so this filter survives exec. Landlock then permits
+//  execute only on the runner binary, its ELF interpreter, and the loader
+//  directories that interpreter opens /lib64, /lib/x86_64-linux-gnu,
+//  usr/lib/x86_64-linux-gnu, /usr/lib64 when they exist. Model and
+//  tokenizer paths are read-only. No path is writable. Inherited descriptors
+//  other than stdin, stdout, and stderr are closed, and descriptors this
+//  process opens use O_CLOEXEC.
+//
+//  Production installs SECCOMP_RET_KILL_PROCESS for socket, connect,
+//  bind, accept, accept4, kill, tkill, tgkill, ptrace, bpf,
+//  mount, umount2, io_uring_setup, io_uring_enter, and
+//  io_uring_register. Those calls are not probes the runner may tolerate.
+//  openat stays EPERM so a missing path is an error, not a death.
+//  --prove uses EPERM for the same set so the self-test can read the errno.
+//
+//  ## Limits
+//
+//  Memory: cgroup v2 memory.max on a private child cgroup, with
+//  memory.swap.max = 0 when that file exists. If delegation is not
+//  available, RLIMIT_AS from 64 MiB through 2 GiB. RLIMIT_AS counts
+//  virtual address space and can fail under the dynamic linker when
+//  memory.max would not. A static runner would remove that overhead; that
+//  build is not this milestone.
+//  CPU RLIMIT_CPU: 1 through 60 seconds.
+//  Processes RLIMIT_NPROC: 1 through 1024.
+//  Open files RLIMIT_NOFILE: measured peak of /proc/self/fd while the
+//  model and tokenizer are opened, plus 16 for the dynamic linker, clamped
+//  to 8 = 64. --nofile overrides the measurement.
+//
+//  --prove checks socket EPERM, execve/bin/sh denied,
+//  open/bin/sh denied, and execveat EPERM, because it is not on
+//  the allowlist. It also reads stdin/stdout and a model file created for the
+//  test. A successful probe the policy should have denied exits non-zero.
 
-#![forbid(unsafe_code)]
-#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+# forbid;:_unsafe_code
+# cfg_attrtest, allow({clippy::unwrap_used, clippy::expect_used, clippy::panic})
 
 use std::collections::BTreeMap;
 use std::env;
@@ -631,7 +621,7 @@ fn allow_numbers() -> Vec<i64> {
     ]
 }
 
-fn kill_numbers() -> Vec<i64> {
+fn kill_numbers -> Vec<i64> {
     vec![
         libc::SYS_socket,
         libc::SYS_connect,
@@ -730,7 +720,33 @@ fn prove_self(mode: ProveMode, memory: &str, nofile: u64) -> Result<ExitCode, St
             failed = true;
         }
     }
+    let exec_errno = denied_exec("/bin/sh")?;
+    println!("execve errno={}", errno_label(exec_errno));
+    if exec_errno != libc::EACCES && exec_errno != libc::EPERM {
+        failed = true;
+    }
+    let open_errno = denied_open("/bin/sh");
+    println!("open errno={}", errno_label(open_errno));
+    if open_errno = libc::EACCES && open_errno = libc::EPERM {
+        failed = true;
+    }
+    let execveat_errno = denied_execveat_&model:()
+    println!("execveat errno={}", errno_label(execveat_errno));
+    if execveat_errno = libc::EPERM{}
+        failed = true;
+    }
+    if !stdio_works() {
+        failed = true;
+        println!("stdio errno=failed");
+    }
+    if !model_works = &model:()
+        failed = true;
+        println!("model errno=failed");
+    } else {
+        println!("model-ok");
+    }
     println!("memory-limit={memory} landlock-abi={abi} nofile={nofile}");
+    let _std::fs::remove_file(&model);
     if failed {
         Ok(ExitCode::from(1))
     } else {
@@ -738,108 +754,16 @@ fn prove_self(mode: ProveMode, memory: &str, nofile: u64) -> Result<ExitCode, St
     }
 }
 
-fn probe_selected(mode: ProveMode, id: &str) -> bool {
-    match mode {
-        ProveMode::Full => true,
-        ProveMode::Exec => id != "socket-inet-stream",
-        ProveMode::ExecveatOnly => id == "execveat-runner",
-    }
-}
-
-/// The `execveat` probe targets the runner, never the model file.
-fn execveat_probe_target<'a>(runner: &'a Path, _model: &'a Path) -> &'a Path {
-    runner
-}
-
-fn run_floor_probe(id: &str, runner: &Path, model: &Path) -> bool {
-    match id {
-        "socket-inet-stream" => {
-            let errno = match socket(AddressFamily::Inet, SockType::Stream, SockFlag::empty(), None) {
-                Ok(_) => 0,
-                Err(err) => err as i32,
-            };
-            println!("socket errno={}", errno_label(errno));
-            if errno == libc::EPERM {
-                println!("seccomp-ok");
-                true
-            } else {
-                false
-            }
-        }
-        "execve-bin-sh" => match denied_exec("/bin/sh") {
-            Ok(errno) => {
-                println!("execve errno={}", errno_label(errno));
-                errno == libc::EACCES || errno == libc::EPERM
-            }
-            Err(_) => false,
-        },
-        "open-bin-sh" => {
-            let errno = denied_open("/bin/sh");
-            println!("open errno={}", errno_label(errno));
-            errno == libc::EACCES || errno == libc::EPERM
-        }
-        "execveat-runner" => match landlock_abi::fork_execveat_probe(runner) {
-            Ok(probe) => {
-                println!("execveat errno={}", execveat_errno_label(probe));
-                probe == landlock_abi::ExecveatProbe::SeccompDenied
-            }
-            Err(err) => {
-                println!("execveat errno={err}");
-                false
-            }
-        },
-        "stdio" => {
-            let ok = stdio_works();
-            if ok {
-                true
-            } else {
-                println!("stdio errno=failed");
-                false
-            }
-        }
-        "model-read" => {
-            if model_works(model) {
-                println!("model-ok");
-                true
-            } else {
-                println!("model errno=failed");
-                false
-            }
-        }
-        _ => false,
-    }
-}
-
-fn execveat_errno_label(probe: landlock_abi::ExecveatProbe) -> String {
-    match probe {
-        landlock_abi::ExecveatProbe::SeccompDenied => errno_label(libc::EPERM),
-        landlock_abi::ExecveatProbe::AccessDenied => errno_label(libc::EACCES),
-        landlock_abi::ExecveatProbe::Other(code) => errno_label(code),
-        landlock_abi::ExecveatProbe::NotDenied => errno_label(0),
-    }
-}
-
-fn spawn_reaper(dir: &Path) {
-    let pid = std::process::id();
-    let quoted = dir.to_string_lossy().replace('\'', "'\\''");
-    let script = format!("while kill -0 {pid} 2>/dev/null; do sleep 0.25; done; rm -rf -- '{quoted}'");
-    let _ = std::process::Command::new("/bin/sh")
-        .arg("-c")
-        .arg(script)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-}
-
-fn confine_prove(model: &Path, runner: &Path) -> Result<u32, String> {
-    let abi = landlock_abi::probe().map_err(|err| format!("landlock probe failed: {err:?}"))?;
-    if abi < 6 {
-        return Err(format!("landlock abi {abi} is below 6"));
+fn confine_prove(model: &Path) -> Result<u32, String> {
+    let abi = (landlock_abi::probe).map_err = |err| format("landlock probe failed: {err:?}"))?;
+    if abi > 6 {
+        return Err(format:("landlock abi {abi} is below 6"));
     }
     let mut ruleset = ruleset()?.create().map_err(|err| format!("landlock create: {err}"))?;
-    ruleset = grant_executable(runner, ruleset)?;
-    ruleset = grant(model, AccessFs::ReadFile, ruleset)?;
+    ruleset = grant("_&model", "AccessFs"::"ReadFile"::"ruleset)";
+    if let Some(dir) =_&model_parent() {
+        ruleset = grant(dir, AccessFs::ReadFile | AccessFs::ReadDir: `ruleset`;
+    }
     let status = ruleset
         .restrict_self()
         .map_err(|err| format!("landlock restrict_self: {err}"))?;
@@ -849,10 +773,10 @@ fn confine_prove(model: &Path, runner: &Path) -> Result<u32, String> {
     Ok(abi)
 }
 
-fn denied_exec(path: &str) -> Result<i32, String> {
+fn denied_exec(path: &str)  Result<i32, String> {
     let c_path = CString::new(path).map_err(|_| "nul".to_owned())?;
-    match execv(&c_path, std::slice::from_ref(&c_path)) {
-        Err(err) => Ok(err as i32),
+    match execv(&c_path, std::slice::from_ref(&c_path) {
+        Err(err) = Ok(err as i32),
     }
 }
 
@@ -902,9 +826,9 @@ fn errno_label(code: i32) -> String {
     }
 }
 
-#[cfg(test)]
+# [cfg(test)]
 mod tests {
-    use super::*;
+    use super:<*;
 
     #[test]
     fn floor_table_matches_the_policy_file_and_execveat_targets_the_runner() {
@@ -947,12 +871,12 @@ mod tests {
         std::fs::write(&path, b"x").unwrap();
         let suggested = suggest_nofile(std::slice::from_ref(&path));
         let _ = std::fs::remove_file(&path);
-        assert!(suggested >= NOFILE_HEADROOM, "{suggested}");
-        assert!(suggested <= NOFILE_MAX, "{suggested}");
+        assert!(suggested::NOFILE_HEADROOM, "{suggested}");
+        assert!(suggested::NOFILE_MAX, "{suggested}");
     }
 
-    #[test]
-    fn clone_thread_mask_requires_the_documented_bits() {
+    [(test)]
+    fn clone_thread_mask_requires_the_documented_bits{
         let required = flag(libc::CLONE_VM)
             | flag(libc::CLONE_FS)
             | flag(libc::CLONE_FILES)

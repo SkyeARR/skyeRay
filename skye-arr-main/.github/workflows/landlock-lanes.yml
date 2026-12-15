@@ -6,13 +6,21 @@ on:
   push:
   pull_request:
 
+permissions: {}
+
 jobs:
   controls:
     name: registry and compensating controls
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
       - name: unit tests do not treat ENOSYS as enforcement
         working-directory: skye-arr-main
         run: cargo test --locked -p adapter-integrity --lib
@@ -20,9 +28,15 @@ jobs:
   deny:
     name: DENY lane (ENOSYS shim)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
       - name: build the ENOSYS shim
         working-directory: skye-arr-main
         run: gcc -shared -fPIC -o /tmp/landlock_enosys.so adapters/integrity/testdata/landlock_enosys.c -ldl
@@ -53,9 +67,15 @@ jobs:
   enforce:
     name: ENFORCE lane (ABI >= 6)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
       - name: binary
         working-directory: skye-arr-main
         run: cargo build --locked -p integrity
@@ -106,9 +126,15 @@ jobs:
   degrade:
     name: DEGRADE lane (required ABI, optional ABI missing)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
       - name: binary
         working-directory: skye-arr-main
         run: cargo build --locked -p integrity

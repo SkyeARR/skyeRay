@@ -1,0 +1,35 @@
+name: build
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    name: locked build and SLSA provenance
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
+      - name: cargo build --locked
+        working-directory: skye-arr-main
+        run: cargo build --locked --release -p skye
+      - name: SBOM from Cargo.lock
+        working-directory: skye-arr-main
+        run: sh scripts/sbom.sh
+      - name: Attest binary and SBOM
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.2.0
+        with:
+          subject-path: |
+            skye-arr-main/target/release/skye
+            skye-arr-main/supply-chain/skye-arr.cdx.json

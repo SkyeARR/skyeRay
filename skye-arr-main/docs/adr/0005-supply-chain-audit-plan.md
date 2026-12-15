@@ -1,0 +1,47 @@
+# ADR 0005 — Supply-chain audit plan
+
+* Status: proposed
+* Date: 2026-12-15
+* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+
+## Context
+
+Supply-chain gate is waivers, not audits. `cargo vet` is the gate, but baseline exemptions are waivers. The SBOM is best-effort and not a CI failure.
+
+`supply-chain/audits.toml` has a header and no audits. `supply-chain/config.toml` holds the exemptions. An exemption is not a certification.
+
+## Decision
+
+This ADR is a plan, not an audit. Nothing here certifies a crate.
+
+`scripts/supply-chain-report.sh --check` fails when a registry crate in `Cargo.lock` has neither an exemption nor an audit entry. On 2026-12-15 that report was 181 registry packages, 181 waivers, 0 audits. The CI vet job runs the script.
+
+Criteria, from cargo-vet:
+
+* `safe-to-deploy` means the crate will be compiled and run, including build scripts. Every runtime crate in this lockfile needs it. That is the column the waivers already claim, without an audit.
+* `safe-to-run` is for build-only or test-only tools that are not linked into `skye`. This tree currently waives registry crates as `safe-to-deploy` even when they are build scripts (`cc`, `cmake`, `aws-lc-sys`). Reclassifying those to `safe-to-run` is an owner edit, not an agent certification.
+
+Risk classes the report tags (heuristic, not a review):
+
+* Cryptography, needs `safe-to-deploy` before any "audited" claim: `argon2`, `aws-lc-rs`, `aws-lc-sys`, `blake2`, `chacha20`, `chacha20poly1305`, `ed25519-dalek`, `fiat-crypto`, `ring`, `rustls`, `rustls-webpki`, `sha2`, `sha3`, `subtle`, `zeroize`.
+* Networking: `tokio`, `mio`, `rustls`, `webpki-roots`.
+* Unsafe or build scripts: `libc`, `nix`, `seccompiler`, `landlock`, `aws-lc-sys`, `cc`, `cmake`.
+
+`supply-chain/audit-plan.md` is the text the owner would sign. The agent did not run `cargo vet certify`.
+
+The SBOM is generated from `Cargo.lock` by `scripts/sbom.sh` and is a subject of `actions/attest-build-provenance` in `.github/workflows/build.yml`. It is bound to the build. It is still not an audit.
+
+Rejected: deleting the waivers so `cargo vet` fails closed tonight. That stops the build without producing a review.
+
+Rejected: writing `[[audits.*]]` entries from this session. That would forge a certification.
+
+Advanced raise: a new crate cannot land on a waiver-shaped silence. The lockfile gate fails. The SBOM is no longer best-effort.
+
+## Consequences
+
+Adding a crate requires an exemption (still a waiver) or a real audit entry, and the report will say which. The owner remains the signer.
+
+## Open questions
+
+* Which cryptography crates does the owner want certified first?
+* Should build-script crates move from `safe-to-deploy` waivers to `safe-to-run`?

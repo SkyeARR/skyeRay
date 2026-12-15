@@ -26,6 +26,7 @@ adapter-integrity = { workspace = true }
 adapter-model = { workspace = true }
 adapter-observe = { workspace = true }
 domain-foundation = { path = "../../domains/foundation" }
+domain-execution = { path = "../../domains/execution" }
 domain-advisory = { path = "../../domains/advisory" }
 
 [dev-dependencies]

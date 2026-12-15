@@ -15,13 +15,37 @@ What shipped in this milestone: one deadline for DNS, dial, handshake, write, an
 
 ## Option B — replace the codec with hyper or reqwest
 
-`hyper` 1 with `rustls` 0.23, or `reqwest` 0.12 with `rustls-tls-webpki-roots` and default TLS features off.
+`hyper` 1.x with `rustls` 0.23, or `reqwest` 0.12 with `rustls-tls-webpki-roots` and the default TLS features turned off. Neither `hyper` nor `reqwest` is in `Cargo.lock` today.
 
-- Dependency count added: `hyper` and `reqwest` are not in `Cargo.lock` today. `tokio` already is, via `domains/observe`. A hyper client still pulls `hyper`, `hyper-util`, `http`, `http-body`, `http-body-util`, `bytes`, and `tokio-rustls`, plus their transitive crates (on the order of 15–30 new lockfile entries, not counting a reqwest feature tree that is larger). The exact number is a lockfile diff this milestone did not take.
-- `cargo vet`: every new crate needs an audit or another `safe-to-deploy` exemption. Baseline exemptions are waivers, not audits. Adding them mid-milestone was rejected.
-- `unsafe_code = "forbid"`: this crate can stay free of `unsafe` if it only calls the safe API. hyper and tokio contain `unsafe`. That is the same shape as depending on rustls.
-- Maintenance: framing bugs move upstream. The allowlist, the timeout-is-not-failure rule, and the "no payload in the error" rule would still be ours. We would still have to pin rustls 0.23.
+Dependency graph for a hyper 1 client on rustls 0.23, not yet locked:
+
+* `hyper` 1.x — HTTP types and the client.
+* `hyper-util` — connector and `TokioExecutor`.
+* `rustls` 0.23 — already in the tree.
+* `tokio-rustls` — the rustls handshake on tokio.
+* `h2` — HTTP/2, pulled even if the desk only offers `http/1.1` ALPN, unless features are cut and the cut is tested.
+* `http` — shared types.
+* `bytes` — buffers.
+* `http-body` and `http-body-util` — body traits and `Full` / `Incoming`.
+* `webpki-roots` — already in the tree.
+
+Transitive crates (`tokio` is already here via `domains/observe`) are on the order of 15–30 new lockfile entries before a reqwest feature tree, which is larger. `reqwest` 0.11 is unmaintained and pulls `hyper` 0.14, which is end of life. Do not add 0.11. `reqwest` 0.12 is the maintained line and still has to be vetted.
+
+`cargo vet`: every new crate needs an audit or another `safe-to-deploy` exemption. The 2026-12-15 report is 181 registry packages, 181 waivers, 0 audits (`scripts/supply-chain-report.sh`). An exemption is not a certification. Adding a hyper tree mid-decision was rejected.
+
+RUSTSEC: `RUSTSEC-2025-0134` affected `reqwest` and `rustls-pemfile` (PEM parsing). This tree does not depend on `reqwest` or `rustls-pemfile`. The hand-rolled client uses `rustls` 0.23 and `webpki-roots` and does not parse PEM at runtime. Moving to reqwest would import that history and the need to track it. `hyper` 0.14's maintenance state is a reason to refuse the old stack, not a reason to take hyper 1 without a vet pass.
+
+* `unsafe_code = "forbid"`: this crate can stay free of `unsafe` if it only calls the safe API. hyper and tokio contain `unsafe`. That is the same shape as depending on rustls.
+* Maintenance: framing bugs move upstream. The allowlist, the timeout-is-not-failure rule, and the "no payload in the error" rule would still be ours. We would still pin rustls 0.23.
 
 ## Decision
 
-Not taken here. Option A is what the tests cover. Option B is a follow-on if the owner wants to stop maintaining the codec.
+Not taken. Status stays **proposed**. The owner chooses.
+
+Recommendation, not a resolution: stay on Option A for this milestone. Option B is the more common production client, and it is the advanced default for "stop maintaining a codec". It loses to two invariants: no new HTTP stack in this milestone, and no new trust root without an audit. The vet cost is real (zero audits in `audits.toml`). Option A is what the tests cover, including deadlines, exact `Content-Length`, and the status token.
+
+`HttpsEndpoint::get` is a GET on that same codec for the Bitcoin tip read in ADR 0007. It is not Option B.
+
+## Consequences
+
+The codec remains ours. Framing bugs remain ours. A later acceptance of Option B is a lockfile diff, a vet diff, and a rewrite of `https_exchange`, not a silent dependency.

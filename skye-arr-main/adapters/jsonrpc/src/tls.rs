@@ -10,6 +10,7 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+#[cfg(test)]
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -169,6 +170,15 @@ impl HttpsEndpoint {
     /// `eth_chainId`.
     pub fn eth_chain_id(&self) -> Result<String, RpcClientError> {
         self.call_method(RpcMethod::EthChainId, "[]")
+    }
+
+    /// GET one path on this origin. Same rustls HTTP/1.1 codec as [`Self::call`].
+    ///
+    /// `path` must be absolute, without a query, a fragment, or `..`. This is
+    /// not a second HTTP stack.
+    pub fn get(&self, path: &str) -> Result<Vec<u8>, RpcClientError> {
+        validate_get_path(path)?;
+        https_get(&self.host, &self.host_header, self.port, path, self.timeout)
     }
 
     /// `eth_sendRawTransaction`. The raw hex is one JSON string, not a re-signed transaction.
@@ -343,6 +353,49 @@ fn https_post(
     body: &str,
     timeout: Duration,
 ) -> Result<Vec<u8>, RpcClientError> {
+    let request = format!(
+        "POST / HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    https_exchange(host, host_header, port, &request, timeout)
+}
+
+fn https_get(
+    host: &str,
+    host_header: &str,
+    port: u16,
+    path: &str,
+    timeout: Duration,
+) -> Result<Vec<u8>, RpcClientError> {
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\nAccept: text/plain\r\n\r\n"
+    );
+    https_exchange(host, host_header, port, &request, timeout)
+}
+
+fn validate_get_path(path: &str) -> Result<(), RpcClientError> {
+    if !path.starts_with('/')
+        || path.len() > 256
+        || path.contains("..")
+        || path.contains('?')
+        || path.contains('#')
+        || path.contains(' ')
+        || path.contains('\\')
+        || !path.is_ascii()
+        || path.bytes().any(is_ctl)
+    {
+        return Err(RpcClientError::Refused("get path rejected"));
+    }
+    Ok(())
+}
+
+fn https_exchange(
+    host: &str,
+    host_header: &str,
+    port: u16,
+    request: &str,
+    timeout: Duration,
+) -> Result<Vec<u8>, RpcClientError> {
     let deadline = Instant::now() + timeout;
     let (name, header) = presentation(host)?;
     if header != host_header {
@@ -360,11 +413,9 @@ fn https_post(
     let connection = ClientConnection::new(Arc::new(config), name)
         .map_err(|_| RpcClientError::Unavailable("tls setup failed".into()))?;
     let mut stream = StreamOwned::new(connection, tcp);
-    let request = format!(
-        "POST / HTTP/1.1\r\nHost: {header}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    stream.write_all(request.as_bytes()).map_err(|err| classify_io(&err))?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|err| classify_io(&err))?;
     match stream.conn.alpn_protocol() {
         None | Some(b"http/1.1") => {}
         Some(_) => return Err(RpcClientError::Refused("alpn was not http/1.1")),

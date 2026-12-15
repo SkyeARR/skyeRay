@@ -20,6 +20,19 @@ pub mod nonce_manager;
 pub mod transaction_sequencer;
 pub mod transaction_reconstructor;
 pub mod utxo_reservation_manager;
+pub mod plan_runner;
+
+pub use plan_runner::CapitalTicket;
+pub use plan_runner::MockTransport;
+pub use plan_runner::Plan;
+pub use plan_runner::RefusingAdapter;
+pub use plan_runner::Registry;
+pub use plan_runner::RunAudit;
+pub use plan_runner::RunError;
+pub use plan_runner::Side;
+pub use plan_runner::Submission;
+pub use plan_runner::e2e_dry_run;
+pub use plan_runner::run_plan;
 
 pub use transm::FIXED_SCALE;
 pub use transm::MIN_LEVERAGE;

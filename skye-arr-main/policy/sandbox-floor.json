@@ -1,6 +1,8 @@
 {
   "word": "floor",
   "definition": "The minimum set of guarantees that must hold on the trading path, and which layer owns each one. Landlock owns filesystem and path policy. Seccomp owns syscall policy. bins/sandbox-exec FLOOR is this table. --prove walks it.",
+  "boundary": "process",
+  "boundary_claim": "SkyeRay sits at the process layer (Landlock plus seccomp). It does not claim container, gVisor, microVM, VM, or hardware isolation.",
   "execveat": "execveat is not on the seccomp allowlist. execve stays allowed so the filter survives exec. A future addition requires an ADR that shows AT_EMPTY_PATH on inherited fds cannot be reached.",
   "guarantees": [
     {"id": "no-socket", "layer": "seccomp", "denial": "EPERM", "probe": "socket-inet-stream"},
@@ -8,6 +10,10 @@
     {"id": "no-shell-open", "layer": "landlock", "denial": "EACCES or EPERM", "probe": "open-bin-sh"},
     {"id": "no-execveat", "layer": "seccomp", "denial": "EPERM", "probe": "execveat-runner"},
     {"id": "stdio-open", "layer": "landlock", "denial": "allowed", "probe": "stdio"},
-    {"id": "model-read", "layer": "landlock", "denial": "allowed", "probe": "model-read"}
+    {"id": "model-read", "layer": "landlock", "denial": "allowed", "probe": "model-read"},
+    {"id": "no-arg-skye", "layer": "landlock", "denial": "EACCES", "probe": "no-arg-skye"},
+    {"id": "keygen", "layer": "landlock", "denial": "EACCES", "probe": "keygen"},
+    {"id": "trap", "layer": "landlock", "denial": "EACCES", "probe": "trap"},
+    {"id": "baseline", "layer": "landlock", "denial": "EACCES", "probe": "baseline"}
   ]
 }

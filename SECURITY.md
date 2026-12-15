@@ -29,8 +29,8 @@ Not defended here:
 - A local owner. They can read process memory and `/proc/<pid>/environ`, clear an append-only flag if the kernel lets them, and write `<root>/.quarantine` or `.watchdog_baseline.json`. Those root paths are not in the signed map.
 - A paraphrase of an injection needle that avoids the phrases in `untrusted_reason`. Homoglyphs and one layer of base64 of those phrases are folded. The function is not a boundary by itself.
 - A transport, signer, or model host that a fork adds later. Ports are contracts. This tree does not review an implementation it does not contain.
-- Supply-chain bugs in crates. `Cargo.lock` is pinned by the lockfile. `cargo audit` is not run by the workflows on this repository. Run it before you depend on the lockfile.
-- Landlock on `skye`. Confinement is `check` and `watch` in `codebase-watchdog` only.
+- Supply-chain bugs in crates. `Cargo.lock` is pinned. `cargo vet` waivers are not audits (`docs/adr/0005-supply-chain-audit-plan.md`). `cargo audit`, `cargo deny`, and `scripts/supply-chain-report.sh --check` run in `.github/workflows/security-gates.yml`. A green vet job means every registry crate has a waiver or an audit entry. It does not mean a human reviewed the crate.
+- Landlock on the no-argument desk. `check` and `watch` are confined. `--prove` on `sandbox-exec` expects `EACCES` for the no-argument, `keygen`, `trap`, and `baseline` paths (`policy/sandbox-floor.json`). That is a process-layer probe (Landlock + seccomp). It is not a container, gVisor, or microVM, and it does not by itself confine those four commands.
 - A hardware security module. The hybrid verifier checks Ed25519 and ML-DSA-65. It does not store, rotate, or isolate a live trading key.
 
 ## What a report will not change by itself

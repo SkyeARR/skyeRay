@@ -18,6 +18,13 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 zeroize = { workspace = true }
 
+[features]
+# Opt-in skeleton. Does not link aws-sdk-kms or a GCP client.
+# aws-sdk-kms is a new trust root (smithy runtime and its HTTP stack) and
+# needs safe-to-deploy audits, not another waiver. The software signer stays
+# the default. Tests use MockKmsSigner and need no live credentials.
+kms = []
+
 [dev-dependencies]
 tempfile = { workspace = true }
 

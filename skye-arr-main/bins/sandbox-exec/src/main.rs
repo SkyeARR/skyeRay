@@ -706,6 +706,22 @@ const FLOOR: &[FloorProbe] = &[
         id: "model-read",
         layer: "landlock",
     },
+    FloorProbe {
+        id: "no-arg-skye",
+        layer: "landlock",
+    },
+    FloorProbe {
+        id: "keygen",
+        layer: "landlock",
+    },
+    FloorProbe {
+        id: "trap",
+        layer: "landlock",
+    },
+    FloorProbe {
+        id: "baseline",
+        layer: "landlock",
+    },
 ];
 
 fn prove_self(mode: ProveMode, memory: &str, nofile: u64) -> Result<ExitCode, String> {
@@ -806,8 +822,27 @@ fn run_floor_probe(id: &str, runner: &Path, model: &Path) -> bool {
                 false
             }
         }
+        "no-arg-skye" => coverage_denied("/etc/skye-unsandboxed/no-arg"),
+        "keygen" => coverage_denied("/var/lib/skye/keygen"),
+        "trap" => coverage_denied("/var/lib/skye/trap"),
+        "baseline" => coverage_denied("/var/lib/skye/baseline"),
         _ => false,
     }
+}
+
+/// Paths outside the prove ruleset must be `EACCES`.
+///
+/// Errno 0 means the open succeeded, which is what a removed ruleset allows
+/// when the path exists. That is a failed probe.
+fn coverage_denied(path: &str) -> bool {
+    let errno = denied_open(path);
+    println!("coverage {path} errno={}", errno_label(errno));
+    coverage_denied_errno(errno)
+}
+
+/// `EACCES` is the only pass. Errno 0 is an open that succeeded.
+fn coverage_denied_errno(errno: i32) -> bool {
+    errno == libc::EACCES
 }
 
 fn execveat_errno_label(probe: landlock_abi::ExecveatProbe) -> String {
@@ -927,6 +962,13 @@ mod tests {
         assert!(!probe_selected(ProveMode::ExecveatOnly, "socket-inet-stream"));
         assert!(!probe_selected(ProveMode::Exec, "socket-inet-stream"));
         assert!(probe_selected(ProveMode::Full, "socket-inet-stream"));
+        assert!(probe_selected(ProveMode::Full, "no-arg-skye"));
+        assert!(probe_selected(ProveMode::Full, "keygen"));
+        assert!(probe_selected(ProveMode::Full, "trap"));
+        assert!(probe_selected(ProveMode::Full, "baseline"));
+        assert!(!coverage_denied_errno(0));
+        assert!(coverage_denied_errno(libc::EACCES));
+        assert!(floor_json.contains("process layer"));
         assert_eq!(
             landlock_abi::classify_execveat_exit(Some(11)),
             landlock_abi::ExecveatProbe::SeccompDenied

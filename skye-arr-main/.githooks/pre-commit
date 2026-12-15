@@ -1,0 +1,12 @@
+#!/bin/sh
+# Refuse the commit unless this clone is configured to sign.
+# SSH signing is the default: GitHub marks it Verified.
+# gitsign is keyless and GitHub does not mark it Verified, so it is not the default.
+# Install: git config core.hooksPath skye-arr-main/.githooks
+gpgsign=$(git config --bool commit.gpgsign || true)
+if [ "$gpgsign" != "true" ]; then
+  echo "refusing unsigned commit: git config commit.gpgsign true" >&2
+  echo "use SSH signing (gpg.format ssh) so GitHub can show Verified" >&2
+  exit 1
+fi
+exit 0

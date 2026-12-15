@@ -11,21 +11,53 @@ jobs:
   clippy:
     name: cargo clippy -D warnings
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
           components: clippy
       - name: cargo clippy -D warnings
         working-directory: skye-arr-main
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy -p adapter-signer --features kms --all-targets --locked -- -D warnings
+
+  test:
+    name: cargo nextest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
+      - name: cargo nextest
+        working-directory: skye-arr-main
+        run: |
+          cargo install cargo-nextest --locked
+          cargo nextest run --locked --workspace --profile ci
+          cargo test --locked -p adapter-signer --features kms --lib
 
   audit:
     name: cargo audit
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
       - name: cargo audit
         working-directory: skye-arr-main
         run: |
@@ -35,44 +67,87 @@ jobs:
   deny:
     name: cargo deny
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
       - name: cargo deny
         working-directory: skye-arr-main
         run: |
           cargo install cargo-deny --locked
-          cargo deny check
+          cargo deny check advisories bans licenses sources
 
   vet:
-    name: cargo vet
+    name: cargo vet and new-crate gate
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.99.0
-      - name: cargo vet
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
+      - name: cargo vet and supply-chain report
         working-directory: skye-arr-main
         run: |
           cargo install cargo-vet --locked
           cargo vet
+          sh scripts/supply-chain-report.sh --check
+
+  fuzz-targets:
+    name: fuzz target presence
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: untrusted parsers have fuzz targets
+        working-directory: skye-arr-main
+        run: |
+          test -f fuzz/fuzz_targets/parse_rpc.rs
+          test -f fuzz/fuzz_targets/parse_price.rs
+          test -f fuzz/fuzz_targets/parse_manifest.rs
+          test -f fuzz/fuzz_targets/parse_prompt.rs
 
   repro:
     name: reproducible build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
+        with:
+          toolchain: 1.99.0
       - name: byte compare
         working-directory: skye-arr-main
         run: sh scripts/repro-check.sh
 
   sbom:
-    name: sbom (non-blocking)
+    name: lockfile SBOM
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.99.0
-      - name: best-effort sbom
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: SBOM from Cargo.lock
         working-directory: skye-arr-main
         run: sh scripts/sbom.sh
-
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: skye-arr-sbom
+          path: skye-arr-main/supply-chain/skye-arr.cdx.json
+          if-no-files-found: error

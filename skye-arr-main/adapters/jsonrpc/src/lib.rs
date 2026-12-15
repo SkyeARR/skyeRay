@@ -12,6 +12,7 @@
 mod consensus;
 mod desk;
 mod tls;
+mod venue;
 
 use std::io::Write;
 use std::net::TcpStream;
@@ -44,6 +45,16 @@ pub use desk::solana_status_is_final;
 pub use tls::HttpsEndpoint;
 pub use tls::ALLOWED_METHODS;
 pub use tls::RpcMethod;
+pub use venue::BLOCKSTREAM_ORIGIN;
+pub use venue::MEMPOOL_ORIGIN;
+pub use venue::TIP_PATH;
+pub use venue::TipAudit;
+pub use venue::TipRead;
+pub use venue::VenueError;
+pub use venue::agree_heights;
+pub use venue::parse_tip_height;
+pub use venue::read_bitcoin_tip;
+pub use venue::submit_refused;
 
 pub(crate) const MAX_BODY: usize = 64 * 1024;
 

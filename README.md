@@ -45,7 +45,7 @@ Two of the three binaries now run a closed check. `skye` with no arguments boots
 
 ## Status at a glance
 
-Research prototype. Crates are publish = false. Three of the five rows are intentionally incomplete; the verdict column says which.
+Research prototype. Crates are publish = false. Three of the five rows are intentionally incomplete; the verdict column says which. Rev 12 adds proposed ADRs 0002–0008, a mock runner, a read-only Bitcoin tip check, and CI pinning. It does not make this a live desk. Provenance on a tagged build is SLSA Build L2 (Sigstore keyless). It is not L3. The sandbox claim is the process layer only. `docs/adr/0001-http-stack.md` stays `Status: proposed`.
 
 
 <table>

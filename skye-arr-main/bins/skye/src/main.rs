@@ -29,6 +29,7 @@ fn main() {
         Some("--live") => runner_exit(domain_capital::ExecutionMode::Live),
         Some("--confine-self-test") => confine_exit(&mut args),
         Some("--best-effort") => best_effort_exit(&mut args),
+        Some("--e2e-dry-run") => e2e_exit(),
         Some(other) => {
             eprintln!("[skye] unknown command {other}");
             2
@@ -766,6 +767,21 @@ fn connect_ports(mode: domain_capital::ExecutionMode) -> Vec<u16> {
 
 fn env_path(name: &str) -> Option<std::path::PathBuf> {
     std::env::var(name).ok().map(std::path::PathBuf::from)
+}
+
+fn e2e_exit() -> i32 {
+    match domain_execution::e2e_dry_run() {
+        Ok(steps) => {
+            for step in steps {
+                println!("e2e-artifact {step}");
+            }
+            0
+        }
+        Err(err) => {
+            eprintln!("[skye] e2e dry-run failed: {err}");
+            2
+        }
+    }
 }
 
 fn best_effort_exit(args: &mut impl Iterator<Item = String>) -> i32 {

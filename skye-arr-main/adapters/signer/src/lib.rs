@@ -12,6 +12,17 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod kms;
+#[cfg(feature = "kms")]
+mod key_ref;
+
+#[cfg(feature = "kms")]
+pub use key_ref::KeyRef;
+#[cfg(feature = "kms")]
+pub use key_ref::KeyScheme;
+#[cfg(feature = "kms")]
+pub use key_ref::MockKmsSigner;
+#[cfg(feature = "kms")]
+pub use key_ref::parse_key_ref;
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;

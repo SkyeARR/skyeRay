@@ -47,7 +47,6 @@
 //! Posture: snapshot signs the map with Ed25519 + ML-DSA-65. Content hashes inside the map are not that signature. check re-reads FS_APPEND_FL before loading a tip and before comparing the tree. `<root>/.quarantine` and the root baseline, alert, and lock files are not in the signed map; a local owner who can write those paths is outside the signature. A symlink is not followed into a hash of another tree.
 
 use anyhow::{Context, Result, anyhow, bail};
-use chrono::Utc;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Sha3_256, Sha3_512};
@@ -572,7 +571,7 @@ impl Watchdog {
             None => (1, genesis_prev()),
         };
         let files_hash = files_digest(&map)?;
-        let created = Utc::now().to_rfc3339();
+        let created = crate::lifecycle::utc_rfc3339();
         let msg = crypto::build_sign_message(
             &created,
             seq,
@@ -700,7 +699,7 @@ impl Watchdog {
         let line = format!(
             "[{}] {:<4}
 {} :: {}",
-            Utc::now().format("%Y-%m-%d %H:%M:%S"),
+            crate::lifecycle::utc_stamp(),
             a.sev.as_str(),
             one_line(&a.rel),
             one_line(&a.why)

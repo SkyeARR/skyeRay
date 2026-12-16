@@ -4,7 +4,7 @@ Status: unsigned. This is not a `cargo vet` certification. The build agent did n
 
 The owner signs an audit by importing or writing `[[audits.<crate>]]` in `supply-chain/audits.toml` with a real delta, a criteria of `safe-to-deploy` for runtime crates, and notes. Until that file has entries, every registry crate is a waiver.
 
-On 2026-12-15, `scripts/supply-chain-report.sh --check` reported 181 registry packages, 181 waivers, 0 audits. Suggested first reviews, all currently `safe-to-deploy` waivers:
+On 2026-12-16 the lock moved fips204 0.5.0 to 0.5.1, serde_json 1.0.154 to 1.0.157, serde/serde_core/serde_derive 1.0.229 to 1.0.230, and pin-project-lite 0.2.18 to 0.2.19. Those rows in `config.toml` are the same waivers pointed at the patched versions. They are not `[[audits]]`. `cargo vet certify` was not run.
 
 | Crate | Class | Needs |
 | :--- | :--- | :--- |

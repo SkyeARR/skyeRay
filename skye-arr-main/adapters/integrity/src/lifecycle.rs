@@ -10,20 +10,20 @@
 //! The stop path exits 130. `std::process::exit` does not run `Drop`. The
 //! lock is an flock on an open file, so the kernel releases it on exit.
 //!
-//! Timestamps are UTC. `chrono::Local` would read timezone files outside
-//! the watched tree after Landlock is applied.
+//! Timestamps are UTC, computed from `SystemTime`. `chrono::Local` is not
+//! used: it would read timezone files outside the watched tree after Landlock
+//! is applied.
 //!
 //! Posture: signalfd for SIGINT and SIGTERM. Installing the receiver does not create a second thread by itself. This is the watchdog process, not the desk.
 
 use anyhow::{anyhow, bail, Context, Result};
-use chrono::Utc;
 use fs4::fs_std::FileExt;
 use signal_lane::SignalReceiver;
 use std::fs::{File, OpenOptions};
 use std::io::{Seek, Write};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The alert log, opened write-only append before Landlock confinement.
 /// After confine there is no path to it; this descriptor is the channel.
@@ -176,10 +176,48 @@ pub fn install_panic_hook() {
     }));
 }
 
+/// UTC clock as `YYYY-MM-DD HH:MM:SS`. Does not read a timezone file.
+pub(crate) fn utc_stamp() -> String {
+    let (year, month, day, hour, minute, second, _) = utc_parts();
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
+}
+
+/// UTC clock as RFC 3339 with a `Z` suffix. Fractional seconds are omitted when zero.
+pub(crate) fn utc_rfc3339() -> String {
+    let (year, month, day, hour, minute, second, nanos) = utc_parts();
+    if nanos == 0 {
+        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+    } else {
+        let frac = format!("{nanos:09}");
+        let trimmed = frac.trim_end_matches('0');
+        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{trimmed}Z")
+    }
+}
+
+fn utc_parts() -> (i32, u32, u32, u32, u32, u32, u32) {
+    let dur = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let secs = dur.as_secs();
+    let days = (secs / 86_400) as i64;
+    let tod = (secs % 86_400) as u32;
+    let hour = tod / 3_600;
+    let minute = (tod % 3_600) / 60;
+    let second = tod % 60;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    let year = (yoe as i64 + era * 400 + i64::from(month <= 2)) as i32;
+    (year, month, day, hour, minute, second, dur.subsec_nanos())
+}
+
 fn append_alert(msg: &str) {
     let line = format!(
         "[{}] CRIT lifecycle {msg}\n",
-        Utc::now().format("%Y-%m-%d %H:%M:%S")
+        utc_stamp()
     );
     eprintln!("{line}");
     let Some(fd) = ALERT_FD.get() else {

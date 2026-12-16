@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-port-price = { path = "../../ports/price" }
+port-price = { path = "../../ports/price", version = "0.1.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

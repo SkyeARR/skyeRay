@@ -50,34 +50,34 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-domain-foundation = { path = "domains/foundation" }
-domain-risk = { path = "domains/risk" }
-domain-market = { path = "domains/market" }
-domain-mission = { path = "domains/mission" }
-domain-safety = { path = "domains/safety" }
-port-driving = { path = "ports/driving" }
-port-chain = { path = "ports/chain" }
-port-journal = { path = "ports/journal" }
-port-safety = { path = "ports/safety" }
-port-model = { path = "ports/model" }
-port-sensory = { path = "ports/sensory" }
-port-signer = { path = "ports/signer" }
-port-price = { path = "ports/price" }
-port-bundle = { path = "ports/bundle" }
-chain-adapters = { path = "adapters/chain" }
-adapter-ethereum = { path = "adapters/ethereum" }
-adapter-solana = { path = "adapters/solana" }
-adapter-utxo = { path = "adapters/utxo" }
-adapter-rpc = { path = "adapters/rpc" }
-adapter-jsonrpc = { path = "adapters/jsonrpc" }
-adapter-integrity = { path = "adapters/integrity" }
-adapter-model = { path = "adapters/model" }
-adapter-observe = { path = "adapters/observe" }
-adapter-signer = { path = "adapters/signer" }
-adapter-price = { path = "adapters/price" }
-adapter-bundle = { path = "adapters/bundle" }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+domain-foundation = { path = "domains/foundation", version = "0.1.0" }
+domain-risk = { path = "domains/risk", version = "0.1.0" }
+domain-market = { path = "domains/market", version = "0.1.0" }
+domain-mission = { path = "domains/mission", version = "0.1.0" }
+domain-safety = { path = "domains/safety", version = "0.1.0" }
+port-driving = { path = "ports/driving", version = "0.1.0" }
+port-chain = { path = "ports/chain", version = "0.1.0" }
+port-journal = { path = "ports/journal", version = "0.1.0" }
+port-safety = { path = "ports/safety", version = "0.1.0" }
+port-model = { path = "ports/model", version = "0.1.0" }
+port-sensory = { path = "ports/sensory", version = "0.1.0" }
+port-signer = { path = "ports/signer", version = "0.1.0" }
+port-price = { path = "ports/price", version = "0.1.0" }
+port-bundle = { path = "ports/bundle", version = "0.1.0" }
+chain-adapters = { path = "adapters/chain", version = "0.1.0" }
+adapter-ethereum = { path = "adapters/ethereum", version = "0.1.0" }
+adapter-solana = { path = "adapters/solana", version = "0.1.0" }
+adapter-utxo = { path = "adapters/utxo", version = "0.1.0" }
+adapter-rpc = { path = "adapters/rpc", version = "0.1.0" }
+adapter-jsonrpc = { path = "adapters/jsonrpc", version = "0.1.0" }
+adapter-integrity = { path = "adapters/integrity", version = "0.1.0" }
+adapter-model = { path = "adapters/model", version = "0.1.0" }
+adapter-observe = { path = "adapters/observe", version = "0.1.0" }
+adapter-signer = { path = "adapters/signer", version = "0.1.0" }
+adapter-price = { path = "adapters/price", version = "0.1.0" }
+adapter-bundle = { path = "adapters/bundle", version = "0.1.0" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 tracing = "0.1"

@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 domain-foundation = { workspace = true }
-domain-execution = { path = "../execution" }
+domain-execution = { path = "../execution", version = "0.1.0" }
 adapter-integrity = { workspace = true }
 port-model = { workspace = true }
 sha2 = { workspace = true }

@@ -26,4 +26,4 @@ What closure is. All 61 cards done. For each card: the commit, the gate test nam
 
 ## Not entered
 
-Closure is not entered. `X5` and `A4` are partial in `docs/work/status.toml`. Under this block a partial does not count, so the 61-card effort is not complete and work continues.
+Closure is not entered. `X5` is still partial: ADR-0015 is not owner-signed, and secp256k1 / Schnorr verification stays unlinked. `A4` is no longer partial. O1 through O4 are not signed. Under this block a partial does not count, so the 61-card effort is not complete and work continues.

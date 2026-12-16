@@ -18,6 +18,6 @@ Advanced raise: an unsigned proposal used to be indistinguishable from an edit. 
 
 Policy-constant changes are owner commits, not model output.
 
-## Open questions
+## Record
 
-* Which constants are in scope for the first epoch, and what is their unit?
+The first epoch has one policy constant: `MAX_DELTA`, an integer count, not a price and not a currency unit. A proposal's evidence list must include the SHA-256 of a held-out evaluation. The model does not apply the delta. An empty owner signature stays `Held`. This record closes the question of which constant and which unit. Status stays proposed.

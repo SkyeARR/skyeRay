@@ -7,7 +7,7 @@ Three chains, no mainnet. No mainnet address is stored here. The funded address 
 | Chain | Identity | Finality |
 |---|---|---|
 | Ethereum | Sepolia, chain id 11155111 | 12 confirmations |
-| Bitcoin | signet (testnet4 is allowed; mainnet is not) | 6 confirmations |
+| Bitcoin | signet. testnet4 is not selected. mainnet is refused | 6 confirmations |
 | Solana | devnet | finalized |
 
 `TestnetCycleRecord` is those three `ChainRef` values. Chain id 1, Bitcoin mainnet, and the Solana mainnet-beta genesis prefix are refused by `ChainRef::parse`. The prefix itself is not copied into this file.
@@ -22,6 +22,6 @@ Steps, in order, on each chain:
 6. Broadcast the same bytes. A retry of different bytes under the same idempotency key is refused and the artifact names both hashes.
 7. Wait for a receipt at the finality above, then record settlement, Reflect, and an Adaptive proposal. Adaptive does not change a policy constant unless the owner signs the feedback decision.
 
-Negative paths that must be recorded with the cycle: a schema-refused model output, and a different-bytes retry.
+Negative paths are planned, not executed, two per chain: schema-refused model output, and a different-bytes retry. The same two apply to Sepolia, signet, and devnet. No mainnet identifier is in either path.
 
 `LiveCapital` and Sepolia submit stay closed until this cycle is recorded offline and ADR-0010 is signed. No mainnet.

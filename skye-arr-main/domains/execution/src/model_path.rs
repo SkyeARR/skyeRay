@@ -27,6 +27,8 @@ pub struct RoutePolicy {
     pub backend: BackendKind,
     /// Model id. Configuration, not a hard-coded call.
     pub model: String,
+    /// Explicit fallback. `None` means there is no fallback and no implicit retry.
+    pub fallback: Option<BackendKind>,
 }
 
 /// Hashes recorded on every response.
@@ -130,6 +132,15 @@ pub fn grok_bot_is_role_executor() -> bool {
     Connector.can_execute_role()
 }
 
+/// Refuse the Grok Bot connector as a role executor. Insight is not a role.
+pub fn route_role(policy: &RoutePolicy) -> Result<(), &'static str> {
+    let bot = BackendKind::GrokBotConnector;
+    if policy.backend == bot || policy.fallback == Some(bot) {
+        return Err("grok bot cannot execute a role");
+    }
+    Ok(())
+}
+
 /// MCP tool names this process may advertise. `sign_ticket` is absent.
 pub const MCP_TOOLS: &[&str] = &[
     "get_ticket",
@@ -163,6 +174,53 @@ pub fn conformance(cases: &[GoldenCase], raw_for_case: impl Fn(&GoldenCase) -> &
         }
     }
     ok
+}
+
+/// One evaluation row. Grok Bot rows are an insight channel, not a role executor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EvalRow {
+    /// Desk role the case belongs to.
+    pub role: &'static str,
+    /// Backend the canned bytes were shown to.
+    pub backend: BackendKind,
+    /// True when `raw` was a schema object.
+    pub schema_ok: bool,
+    /// True when [`route_role`] accepts this backend for the role.
+    pub role_executor: bool,
+}
+
+/// Golden input for each desk role. No network. Treasury is not a role executor.
+pub fn role_golden_set() -> [GoldenCase; 5] {
+    [
+        GoldenCase { role: "assess", input: b"assess" },
+        GoldenCase { role: "pattern", input: b"pattern" },
+        GoldenCase { role: "reflect", input: b"reflect" },
+        GoldenCase { role: "adaptive", input: b"adaptive" },
+        GoldenCase { role: "custom", input: b"custom" },
+    ]
+}
+
+/// Schema-conformance artifact for Grok Bot, the xAI API, and the local backend.
+pub fn evaluate_golden(raw: &[u8]) -> Vec<EvalRow> {
+    let mut rows = Vec::with_capacity(15);
+    for case in role_golden_set() {
+        for backend in [BackendKind::GrokBotConnector, BackendKind::XaiApi, BackendKind::Local] {
+            let artifact = classify_raw(backend, "configured", b"prompt", case.input, raw, false);
+            let role_executor = route_role(&RoutePolicy {
+                role: case.role.to_owned(),
+                backend,
+                model: "configured".to_owned(),
+                fallback: None,
+            }).is_ok();
+            rows.push(EvalRow {
+                role: case.role,
+                backend,
+                schema_ok: matches!(artifact, ModelArtifact::Accepted(_)),
+                role_executor,
+            });
+        }
+    }
+    rows
 }
 
 fn hex_sha256(bytes: &[u8]) -> String {
@@ -218,6 +276,27 @@ mod tests {
         assert!(!grok_bot_is_role_executor());
         assert!(!backend.can_execute_role());
         assert_eq!(prompt_hash(b"p"), hex_sha256(b"p"));
+        let refused = RoutePolicy {
+            role: "assess".into(),
+            backend: BackendKind::GrokBotConnector,
+            model: "grok".into(),
+            fallback: None,
+        };
+        assert_eq!(route_role(&refused), Err("grok bot cannot execute a role"));
+        let fallback = RoutePolicy {
+            role: "assess".into(),
+            backend: BackendKind::Local,
+            model: "local".into(),
+            fallback: Some(BackendKind::GrokBotConnector),
+        };
+        assert!(route_role(&fallback).is_err());
+        let allowed = RoutePolicy {
+            role: "pattern".into(),
+            backend: BackendKind::XaiApi,
+            model: "configured".into(),
+            fallback: None,
+        };
+        assert!(route_role(&allowed).is_ok());
     }
 
     #[test]
@@ -227,5 +306,19 @@ mod tests {
         let bad = conformance(&cases, |_| b"nope", true);
         assert_eq!(ok, 1);
         assert_eq!(bad, 0);
+    }
+
+    #[test]
+    fn golden_set_covers_each_role_and_the_bot_is_an_insight_channel() {
+        let cases = role_golden_set();
+        assert_eq!(cases.len(), 5);
+        let rows = evaluate_golden(b"{\"hold\":true}");
+        assert_eq!(rows.len(), 15);
+        let accepted = rows.iter().filter(|row| row.schema_ok).count();
+        assert_eq!(accepted, 15);
+        assert!(rows.iter().filter(|row| row.backend == BackendKind::GrokBotConnector).all(|row| !row.role_executor));
+        assert!(rows.iter().filter(|row| row.backend != BackendKind::GrokBotConnector).all(|row| row.role_executor));
+        let refused = evaluate_golden(b"nope");
+        assert!(refused.iter().all(|row| !row.schema_ok));
     }
 }

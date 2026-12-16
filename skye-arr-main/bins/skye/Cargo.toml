@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 port-driving = { workspace = true }
 domain-safety = { workspace = true }
-domain-capital = { path = "../../domains/capital" }
+domain-capital = { path = "../../domains/capital", version = "0.1.0" }
 port-chain = { workspace = true }
 port-signer = { workspace = true }
 port-price = { workspace = true }
@@ -25,9 +25,9 @@ adapter-jsonrpc = { workspace = true }
 adapter-integrity = { workspace = true }
 adapter-model = { workspace = true }
 adapter-observe = { workspace = true }
-domain-foundation = { path = "../../domains/foundation" }
-domain-execution = { path = "../../domains/execution" }
-domain-advisory = { path = "../../domains/advisory" }
+domain-foundation = { path = "../../domains/foundation", version = "0.1.0" }
+domain-execution = { path = "../../domains/execution", version = "0.1.0" }
+domain-advisory = { path = "../../domains/advisory", version = "0.1.0" }
 
 [dev-dependencies]
 tempfile = { workspace = true }

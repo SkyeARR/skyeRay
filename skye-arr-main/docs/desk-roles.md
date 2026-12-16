@@ -133,9 +133,7 @@ Emits: `Incident`, `Sweep`, `Kill`, `CapitalTicket`.
 
 Charter: custody accounting, funding records, the per-epoch cap, reconciliation, and freeze. Not a sixth trading role and not a change to the five charters above.
 
-The deterministic core is `domains/capital` `treasury`. The model may write a narrative. It does not post a `JournalEntry`, does not sign funding, and does not vote. A treasury attestation is not a vote and is not the owner signature on a `FundingRecord`.
-
-`unexplained_delta != 0` freezes new tickets. Treasury does not co-sign a `CapitalTicket` and does not vote on its own funding record. The owner signs funding. The per-epoch cap is enforced in `run_plan_limited` before dispatch.
+The deterministic core is `domains/capital` `treasury`. The model may write a narrative. It does not post a `JournalEntry`, does not sign funding, and does not vote. A treasury attestation is not a vote, is not a co-signature on a `CapitalTicket`, and is not the owner signature on a `FundingRecord`. `unexplained_delta != 0` freezes new tickets. The owner signs funding. The per-epoch cap is enforced in `run_plan_limited` before dispatch.
 
 Emits: `FundingRecord`, `JournalEntry`, `Reconciliation`, `TreasuryArtifact`.
 

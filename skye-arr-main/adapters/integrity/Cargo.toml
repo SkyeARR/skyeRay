@@ -18,10 +18,9 @@ rand = "0.8"
 regex = "1"
 rayon = "1"
 walkdir = "2"
-chrono = "0.4"
 tempfile = { workspace = true }
 ed25519-dalek = { version = "2", features = ["rand_core", "zeroize"] }
-fips204 = "0.5"
+fips204 = "0.5.1"
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 rpassword = "7"
@@ -31,8 +30,8 @@ landlock = "0.4"
 fs4 = { version = "0.9", features = ["sync"] }
 rustix = { version = "1", features = ["fs", "process", "net"] }
 seccompiler = "0.4"
-landlock-abi = { path = "landlock-abi" }
-signal-lane = { path = "signal-lane" }
+landlock-abi = { path = "landlock-abi", version = "0.1.0" }
+signal-lane = { path = "signal-lane", version = "0.1.0" }
 
 [lints]
 workspace = true

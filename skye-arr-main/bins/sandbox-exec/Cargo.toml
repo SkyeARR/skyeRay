@@ -15,7 +15,7 @@ libc = "0.2"
 nix = { version = "0.32", features = ["resource", "process", "socket", "fs"] }
 seccompiler = "0.4"
 landlock = "0.4"
-landlock-abi = { path = "../../adapters/integrity/landlock-abi" }
+landlock-abi = { path = "../../adapters/integrity/landlock-abi", version = "0.1.0" }
 
 [lints]
 workspace = true

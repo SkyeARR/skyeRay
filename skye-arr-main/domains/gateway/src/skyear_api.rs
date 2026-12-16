@@ -188,6 +188,11 @@ const MIN_OPERATOR_GRANT_BYTES: usize = 32;
     #[doc = "Cors origin."] pub cors_origin: String,
     #[doc = "Api key."] pub api_key: Option<String>,
     #[doc = "Operator grant."] pub operator_grant: Option<String>,
+    /// Unix seconds when the configured operator grant stops being valid.
+    /// Zero is already expired. The client does not choose this value.
+    pub operator_grant_expires_at: u64,
+    /// Whitespace-separated scopes bound to the grant. `sign` is required to sign.
+    pub operator_grant_scope: String,
     /// Hex Ed25519 operator verifying key. Both halves or neither.
     pub operator_ed25519_hex: Option<String>,
     /// Hex ML-DSA-65 operator verifying key. Both halves or neither.
@@ -203,6 +208,7 @@ const MIN_OPERATOR_GRANT_BYTES: usize = 32;
 impl Default for ApiPolicy {
     fn default() -> Self {
         Self { cors_origin: String::new(), api_key: None, operator_grant: None,
+            operator_grant_expires_at: 0, operator_grant_scope: String::new(),
             operator_ed25519_hex: None, operator_ml_dsa_65_hex: None,
             request_body_limit: 64_000,
             request_body_timeout: Duration::from_secs(5),
@@ -391,6 +397,9 @@ impl skyear_api {
         if route_requires_operator(route) && !self.operator_authorized(request) {
             return Err(ApiError{status:403,message:"operator grant required".into()});
         }
+        if route == ApiRoute::TicketSign && !self.grant_covers_sign() {
+            return Err(ApiError{status:403,message:"operator grant rejected".into()});
+        }
         if request.method == Method::Post {
             if let Some(reason) = body_untrusted(&request.body) {
                 return Err(ApiError{status:400,message:format!("untrusted body: {reason}")});
@@ -502,6 +511,14 @@ impl skyear_api {
         let grant=match &self.policy.operator_grant{Some(g)=>g,None=>return false};
         let presented=match &request.operator_grant{Some(g)=>g,None=>return false};
         presented.as_bytes().ct_eq(grant.as_bytes()).into()
+    }
+    /// Sign requires a live grant whose scope list contains `sign`.
+    /// A missing, expired, or wrong-scope grant is not a signature failure.
+    fn grant_covers_sign(&self) -> bool {
+        if self.policy.operator_grant_expires_at == 0 || unix_secs() >= self.policy.operator_grant_expires_at {
+            return false;
+        }
+        self.policy.operator_grant_scope.split_whitespace().any(|scope| scope == "sign")
     }
     /// Bucket key is the SHA-256 of the authenticated key and the path, so a
     /// caller cannot spend another key's allowance and buckets never hold the
@@ -618,6 +635,7 @@ fn body_untrusted(body:&BTreeMap<String,Value>)->Option<&'static str>{
     body.values().find_map(walk)
 }
 fn internal(message:&str)->ApiError{ApiError{status:500,message:message.into()}}fn ms(d:Duration)->u64{d.as_millis().try_into().unwrap_or(u64::MAX)}fn us(d:Duration)->u64{d.as_micros().try_into().unwrap_or(u64::MAX)}fn wall()->u64{SystemTime::now().duration_since(UNIX_EPOCH).map(ms).unwrap_or(0)}
+fn unix_secs()->u64{SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)}
 
 #[cfg(test)]
 mod tests {
@@ -630,7 +648,10 @@ mod tests {
 
     fn policy() -> ApiPolicy {
         ApiPolicy { api_key: Some("test-key".into()),
-            operator_grant: Some("test-grant-with-at-least-32-bytes-long".into()), ..ApiPolicy::default() }
+            operator_grant: Some("test-grant-with-at-least-32-bytes-long".into()),
+            operator_grant_expires_at: 4_000_000_000,
+            operator_grant_scope: "sign".into(),
+            ..ApiPolicy::default() }
     }
 
     fn started(policy: ApiPolicy) -> skyear_api {
@@ -953,5 +974,40 @@ mod tests {
         fill_insight(&mut bad.body);
         bad.body.insert("output_hash".into(), Value::Text("00".repeat(32)));
         assert_eq!(api.handle(&bad).status, 422);
+    }
+
+    #[test]
+    fn expired_grant_and_wrong_scope_are_403_even_with_a_real_seal() {
+        let (public_key, private_key) = adapter_integrity::crypto::gen_keypair().expect("keygen");
+        let plan_hash = "cd".repeat(32);
+        let expires = 1_900_000_100u64;
+        let preimage = domain_execution::plan_runner::ticket_jcs("t9", &plan_hash, "owner", expires).expect("jcs");
+        let digest = crate::ticket_desk::sha256_hex(&preimage);
+        let signature = adapter_integrity::crypto::sign_sha256_hybrid(&private_key, &digest).expect("seal");
+        let mut sign = request(Method::Post, "/ticket/t9/sign");
+        sign.operator_grant = Some("test-grant-with-at-least-32-bytes-long".into());
+        sign.body.insert("plan_hash".into(), Value::Text(plan_hash));
+        sign.body.insert("operator_id".into(), Value::Text("owner".into()));
+        sign.body.insert("key_id".into(), Value::Text(public_key.key_id.clone()));
+        sign.body.insert("expires_at".into(), Value::Integer(i128::from(expires)));
+        sign.body.insert("ed25519_sig".into(), Value::Text(signature.ed25519));
+        sign.body.insert("ml_dsa_65_sig".into(), Value::Text(signature.ml_dsa_65));
+
+        let mut expired = policy();
+        expired.operator_ed25519_hex = Some(public_key.ed25519.clone());
+        expired.operator_ml_dsa_65_hex = Some(public_key.ml_dsa_65.clone());
+        expired.operator_grant_expires_at = 1;
+        expired.operator_grant_scope = "sign".into();
+        let api = started(expired);
+        assert!(api.start_api().is_ok());
+        assert_eq!(api.handle(&sign).status, 403);
+
+        let mut wrong_scope = policy();
+        wrong_scope.operator_ed25519_hex = Some(public_key.ed25519);
+        wrong_scope.operator_ml_dsa_65_hex = Some(public_key.ml_dsa_65);
+        wrong_scope.operator_grant_scope = "read".into();
+        let api = started(wrong_scope);
+        assert!(api.start_api().is_ok());
+        assert_eq!(api.handle(&sign).status, 403);
     }
 }

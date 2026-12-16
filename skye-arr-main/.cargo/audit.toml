@@ -1,0 +1,5 @@
+# Disposition for the one advisory cargo update cannot clear.
+# The reachability note is in deny.toml. This file keeps cargo audit from
+# treating that unreachable AVX-512 bug as an open vulnerability.
+[advisories]
+ignore = ["RUSTSEC-2026-0620"]

@@ -20,4 +20,4 @@ A new egress to a model vendor needs the owner's signature on this ADR before it
 
 ## Amendment (final directive, still proposed)
 
-`prompt_hash` is SHA-256 of the prompt bytes, defined once as `model_path::prompt_hash`. Temperature is 0 for every signed output. Narrative text is a separate field and is not the signed output. A refusal artifact carries `raw_hash`, the schema id, and the error path. The pinned model id is configuration, not an alias. `seed`, `usage`, and `structured_outputs` are recorded. This amendment does not change Status.
+`prompt_hash` is SHA-256 of the prompt bytes, defined once as `model_path::prompt_hash`. Temperature is 0 for every signed output. The configured model id is the model version. Narrative text is a separate field and is not the signed output. A refusal artifact carries `raw_hash`, the schema id, and the error path. The pinned model id is configuration, not an alias. `seed`, `usage`, and `structured_outputs` are recorded. The model has no tools and no keys. Inference runs outside the sandbox. Output that fails the schema is `Refused`. This amendment does not change Status.

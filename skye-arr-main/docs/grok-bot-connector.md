@@ -11,7 +11,6 @@ The Bot is external and operator-mediated until ADR-0013 is signed. It is not in
 - The connector is read-only apart from that attachment. Field redaction happens before a tool result reaches the model. Each tool result is recorded as `tool_result_hashes` (SHA-256 of the returned bytes). The hash is not an authorization.
 - The connector does not enumerate tickets. Insight posts use the API rate limit.
 - No payment capability. No repository write. No exchange, KMS, or GitHub sign-in.
-- No payment capability. No repository write. No exchange, KMS, or GitHub sign-in.
 - Vault and connectors keep secrets and OAuth tokens away from the model. The Bot holds no key and cannot call `sign`.
 - Enterprise inference hooks and audit logs are used when the vendor account provides them. Their absence does not grant the Bot a key.
 - An `AgentInsight` is an attachment. It cannot arm a `CapitalTicket`.

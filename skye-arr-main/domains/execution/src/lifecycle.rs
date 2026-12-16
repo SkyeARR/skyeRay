@@ -408,4 +408,24 @@ mod tests {
         assert_eq!(broadcast_decision(true, true, true), BroadcastGate::Open);
         assert_eq!(broadcast_now(true), Err(LifecycleError::LiveClosed));
     }
+
+    #[test]
+    fn solana_chain_id_zero_and_mainnet_are_refused_and_bitcoin_txid_is_not_the_digest() {
+        use crate::plan_runner::RunError;
+        assert!(ChainRef::parse("solana", "0").is_err());
+        assert_eq!(ChainRef::parse("ethereum", "1"), Err(RunError::Mainnet));
+        assert_eq!(ChainRef::parse("bitcoin", "mainnet"), Err(RunError::Mainnet));
+        let bitcoin = ChainRef::parse("bitcoin", "signet").expect("signet");
+        let (digest, kind) = signing_digest(&bitcoin, b"sighash-preimage");
+        assert_eq!(kind, SigningDigestKind::DoubleSha256);
+        assert_ne!(bitcoin_txid(b"signed-raw-tx"), digest);
+        let evm = ChainRef::parse("ethereum", "11155111").expect("sepolia");
+        let (evm_digest, evm_kind) = signing_digest(&evm, b"sighash-preimage");
+        assert_eq!(evm_kind, SigningDigestKind::Keccak256);
+        assert_ne!(evm_digest, sha256(b"sighash-preimage"));
+        let solana = ChainRef::parse("solana", "devnet").expect("devnet");
+        let (sol_digest, sol_kind) = signing_digest(&solana, b"sighash-preimage");
+        assert_eq!(sol_kind, SigningDigestKind::Sha256);
+        assert_eq!(sol_digest.len(), 32);
+    }
 }

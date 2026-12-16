@@ -145,7 +145,7 @@ A held strategy is not a trade. Reflect and Adaptive votes are advisory. One ope
 
 ## What is still not a role
 
-Holding a strategy (`StrategyHeld`) still does not broadcast. One hybrid operator seal arms a `CapitalTicket` and that ticket still does not broadcast. `skye` boots the
+Holding a strategy (`StrategyHeld`) still does not broadcast. The ticket still does not broadcast. `skye` boots the
 historical bootstrap, adapter registry, and integration manager, runs one
 Ed25519 + ML-DSA-65 self-test through `CorePqVerifier`, stores one quality
 report, proves live capital is refused, and exits. The self-test is not an
@@ -153,4 +153,4 @@ operator baseline. No vault, no user PII, and no instruction override is
 written into memory.
 
 
-Posture: The five roles store artifacts. They do not chat and they do not send. One operator/owner signature arms a ticket. Agent insight is an attachment and cannot arm, call sign, or write the signed pipeline. hybrid_signed is set only after the composition root verifies Ed25519 + ML-DSA-65 over the SHA-256 digest. The desk does not hold that key.
+Posture: The five roles store artifacts. They do not chat and they do not send. hybrid_signed is set only after the composition root verifies Ed25519 + ML-DSA-65 over the SHA-256 digest. The desk does not hold that key.

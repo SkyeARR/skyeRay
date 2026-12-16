@@ -896,4 +896,62 @@ mod tests {
         assert!(route_requires_operator(ApiRoute::SsfStep));
         assert!(parse_route(Method::Get, "/gate/resume").is_none());
     }
+
+    #[test]
+    fn http_resign_is_idempotent_tamper_and_unknown_path_fail_and_mcp_sets_match() {
+        assert_eq!(crate::ticket_desk::MCP_TOOLS, domain_execution::model_path::MCP_TOOLS);
+        assert!(!crate::ticket_desk::MCP_TOOLS.contains(&"sign_ticket"));
+        assert!(route_requires_operator(ApiRoute::TicketSign));
+        assert!(!route_requires_operator(ApiRoute::TicketGet));
+        assert!(!route_requires_operator(ApiRoute::TicketInsight));
+        let short = ApiPolicy {
+            api_key: Some("k".into()),
+            operator_grant: Some("short".into()),
+            ..ApiPolicy::default()
+        };
+        assert!(skyear_api::new(Arc::new(NoopJournal), short).is_err());
+
+        let (public_key, private_key) = adapter_integrity::crypto::gen_keypair().expect("keygen");
+        let plan_hash = "ab".repeat(32);
+        let expires = 1_900_000_100u64;
+        let preimage = domain_execution::plan_runner::ticket_jcs("t1", &plan_hash, "owner", expires).expect("jcs");
+        let digest = crate::ticket_desk::sha256_hex(&preimage);
+        let signature = adapter_integrity::crypto::sign_sha256_hybrid(&private_key, &digest).expect("seal");
+        let mut policy = policy();
+        policy.operator_ed25519_hex = Some(public_key.ed25519.clone());
+        policy.operator_ml_dsa_65_hex = Some(public_key.ml_dsa_65.clone());
+        let api = started(policy);
+        assert!(api.start_api().is_ok());
+
+        let mut sign = request(Method::Post, "/ticket/t1/sign");
+        sign.operator_grant = Some("test-grant-with-at-least-32-bytes-long".into());
+        sign.body.insert("plan_hash".into(), Value::Text(plan_hash));
+        sign.body.insert("operator_id".into(), Value::Text("owner".into()));
+        sign.body.insert("key_id".into(), Value::Text(public_key.key_id));
+        sign.body.insert("expires_at".into(), Value::Integer(i128::from(expires)));
+        sign.body.insert("ed25519_sig".into(), Value::Text(signature.ed25519.clone()));
+        sign.body.insert("ml_dsa_65_sig".into(), Value::Text(signature.ml_dsa_65.clone()));
+        let first = api.handle(&sign);
+        assert_eq!(first.status, 200, "{:?}", first.body);
+        assert!(matches!(first.body.get("armed"), Some(Value::Bool(true))));
+        let again = api.handle(&sign);
+        assert_eq!(again.status, 200, "{:?}", again.body);
+
+        let mut chars = signature.ed25519.into_bytes();
+        chars[0] = if chars[0] == b'0' { b'1' } else { b'0' };
+        let mut tampered = sign.clone();
+        tampered.path = "/ticket/t2/sign".into();
+        tampered.body.insert("ed25519_sig".into(), Value::Text(String::from_utf8(chars).expect("hex")));
+        assert_eq!(api.handle(&tampered).status, 422);
+
+        assert_eq!(api.handle(&request(Method::Get, "/no-such-n5")).status, 404);
+        let mut wrong = request(Method::Post, "/ticket/t3/sign");
+        wrong.operator_grant = Some("wrong-grant-that-is-long-enough-xxxx".into());
+        assert_eq!(api.handle(&wrong).status, 403);
+
+        let mut bad = request(Method::Post, "/ticket/t1/insight");
+        fill_insight(&mut bad.body);
+        bad.body.insert("output_hash".into(), Value::Text("00".repeat(32)));
+        assert_eq!(api.handle(&bad).status, 422);
+    }
 }

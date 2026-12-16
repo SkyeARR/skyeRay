@@ -96,7 +96,7 @@ impl ChainRef {
                 }
                 Ok(Self::Solana {
                     genesis_hash_prefix: SOLANA_DEVNET_GENESIS_PREFIX,
-                    recent_blockhash: "devnet-blockhash-placeholder".into(),
+                    recent_blockhash: "not-a-fetched-devnet-blockhash!!".into(),
                 })
             }
             "bitcoin" => Ok(Self::Bitcoin {

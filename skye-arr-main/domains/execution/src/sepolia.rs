@@ -103,4 +103,38 @@ mod tests {
         }
         false
     }
+
+    #[test]
+    fn three_chain_dry_run_builds_unsigned_and_does_not_broadcast() {
+        let cycle = first_cycle().expect("cycle");
+        let now = 1_700_000_000u64;
+        let specs = [
+            ("ethereum", cycle.ethereum.clone()),
+            ("bitcoin", cycle.bitcoin.clone()),
+            ("solana", cycle.solana.clone()),
+        ];
+        for (index, (venue, chain)) in specs.into_iter().enumerate() {
+            let plan = crate::plan_runner::Plan {
+                venue: venue.into(),
+                chain,
+                asset_pair: "TEST".into(),
+                side: crate::plan_runner::Side::Buy,
+                size: 1,
+                limit_price: 1,
+                expiry_unix: 1_900_000_000,
+                idempotency_key: format!("dry-{index}"),
+                plan_hash_version: crate::plan_runner::PLAN_HASH_VERSION,
+            };
+            let unsigned = crate::lifecycle::build_unsigned(&plan, now).expect(venue);
+            assert_eq!(unsigned.preimage, plan.canonical_bytes());
+        }
+        assert!(crate::plan_runner::ChainRef::parse("solana", "0").is_err());
+        assert!(crate::plan_runner::ChainRef::parse("ethereum", "1").is_err());
+        let bitcoin = crate::plan_runner::ChainRef::parse("bitcoin", "signet").expect("signet");
+        let (digest, kind) = crate::lifecycle::signing_digest(&bitcoin, b"sighash-preimage");
+        assert_eq!(kind, crate::lifecycle::SigningDigestKind::DoubleSha256);
+        assert_ne!(crate::lifecycle::bitcoin_txid(b"signed-raw-tx"), digest);
+        assert_eq!(crate::lifecycle::broadcast_now(true), Err(crate::lifecycle::LifecycleError::LiveClosed));
+        assert_eq!(crate::lifecycle::broadcast_now(false), Err(crate::lifecycle::LifecycleError::LiveClosed));
+    }
 }

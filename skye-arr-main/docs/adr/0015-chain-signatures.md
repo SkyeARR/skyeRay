@@ -24,7 +24,7 @@ Not linked, and refused with `AlgorithmUnlinked` rather than a new crate or a ho
 
 ## Consequences
 
-Adapters may build a preimage and may verify Solana, Bitcoin ECDSA, and an Ethereum Keccak prehash with the crates already in the lockfile. They must not claim a Schnorr signature verified. Live broadcast stays closed while `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are false.
+Adapters may build a preimage and may verify Solana, Bitcoin ECDSA, and an Ethereum Keccak prehash with the crates already in the lockfile. They must not claim a Schnorr signature verified. Address derivation is not a signing digest. ADR 0018 hashes the 64-byte public key with the same `sha3::Keccak256` and keeps the last 20 bytes. No temporary crate is compiled for that hash. Live broadcast stays closed while `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are false.
 
 ## Record
 

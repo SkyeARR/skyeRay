@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["word", "definition", "boundary", "execveat", "guarantees"],
+  "properties": {
+    "word": { "const": "probe-floor" },
+    "definition": { "type": "string", "minLength": 1 },
+    "boundary": { "const": "process" },
+    "execveat": { "type": "string" },
+    "guarantees": {
+      "type": "array",
+      "minItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "layer", "denial", "probe"],
+        "properties": {
+          "id": {
+            "enum": [
+              "probe-no-repo",
+              "probe-no-keys",
+              "probe-net-proxy",
+              "probe-timeout",
+              "probe-output-cap"
+            ]
+          },
+          "layer": { "enum": ["landlock", "seccomp", "parent"] },
+          "denial": { "type": "string", "minLength": 1 },
+          "probe": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

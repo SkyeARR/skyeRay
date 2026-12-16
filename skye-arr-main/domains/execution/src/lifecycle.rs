@@ -290,6 +290,16 @@ fn keccak256(bytes: &[u8]) -> [u8; 32] {
     out
 }
 
+/// Ethereum account address. Keccak-256 of the 64-byte uncompressed public key
+/// (no `0x04` prefix); the last 20 bytes. This is not the ADR-0015 signing digest.
+/// ADR 0018 owns address derivation. `sha3::Keccak256` is the hash. No extra crate.
+pub fn ethereum_address(xy: &[u8; 64]) -> [u8; 20] {
+    let digest = keccak256(xy);
+    let mut out = [0u8; 20];
+    out.copy_from_slice(&digest[12..]);
+    out
+}
+
 fn hex_sha256(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let digest = sha256(bytes);
@@ -466,5 +476,46 @@ mod tests {
         let (sol_digest, sol_kind) = signing_digest(&solana, b"sighash-preimage");
         assert_eq!(sol_kind, SigningDigestKind::Sha256);
         assert_eq!(sol_digest.len(), 32);
+    }
+
+    #[test]
+    fn keccak256_empty_and_generator_address_match_the_ethereum_vectors() {
+        assert_eq!(
+            keccak256(b"").as_slice(),
+            hex_bytes("c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470").as_slice()
+        );
+        let xy = hex_bytes(
+            "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\
+             483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+        );
+        let mut key = [0u8; 64];
+        key.copy_from_slice(&xy);
+        assert_eq!(
+            ethereum_address(&key).as_slice(),
+            hex_bytes("7e5f4552091a69125d5dfcb7b8c2659029395bdf").as_slice()
+        );
+        assert_ne!(keccak256(&key), sha256(&key));
+    }
+
+    fn hex_bytes(text: &str) -> Vec<u8> {
+        let bytes = text.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len() / 2);
+        let mut index = 0;
+        while index + 1 < bytes.len() {
+            let hi = hex_nibble(bytes[index]);
+            let lo = hex_nibble(bytes[index + 1]);
+            out.push((hi << 4) | lo);
+            index += 2;
+        }
+        out
+    }
+
+    fn hex_nibble(byte: u8) -> u8 {
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => 0,
+        }
     }
 }

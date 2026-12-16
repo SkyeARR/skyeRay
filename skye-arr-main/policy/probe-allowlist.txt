@@ -1,0 +1,5 @@
+faucet.solana.com
+faucets.pk910.de
+sepolia-faucet.pk910.de
+signet.bublina.eu.org
+signet257.bublina.eu.org

@@ -1,9 +1,9 @@
 //! Unsigned transaction lifecycle. This module does not hold a key and does not send.
 //!
 //! The preimage is [`Plan::canonical_bytes`]. Solana signatures are Ed25519.
-//! Bitcoin secp256k1 and Schnorr stay off until the owner signs ADR-0015.
-//! Ethereum's Keccak-256 digest is named, and the signature stays unlinked.
-//! Schnorr has no implementation in the locked crates.
+//! Bitcoin ECDSA is secp256k1 over double SHA-256, verified by `aws-lc-rs`.
+//! BIP-340 Schnorr is refused: the locked `aws-lc-rs` 1.19 has no Schnorr verify.
+//! Ethereum verifies secp256k1 over the Keccak-256 digest itself, not a second hash.
 
 use ed25519_dalek::{Signature as EdSignature, VerifyingKey};
 use sha2::{Digest, Sha256};
@@ -22,12 +22,12 @@ pub enum SigningDigestKind {
     DoubleSha256,
 }
 
-/// Which Bitcoin signature this call is. Schnorr is not linked.
+/// Which Bitcoin signature this call is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BitcoinSigKind {
     /// secp256k1 ECDSA, 64-byte fixed `r || s`.
     Ecdsa,
-    /// BIP-340. Refused. No locked crate implements it.
+    /// BIP-340. Refused. The locked `aws-lc-rs` has no Schnorr verify.
     Schnorr,
 }
 
@@ -132,12 +132,16 @@ pub fn bitcoin_txid(signed_raw: &[u8]) -> [u8; 32] {
     sha256(&sha256(signed_raw))
 }
 
-/// False until the owner signs ADR-0015. secp256k1 verification must not run before that.
-pub const ADR_0015_OWNER_SIGNED: bool = false;
+/// The owner directed on 2026-12-16 that a separate signature artifact is not required.
+/// secp256k1 verification is linked. This is not a hybrid seal and not a live-send flag.
+pub const ADR_0015_OWNER_SIGNED: bool = true;
 
 /// Verify a chain signature. Returns the digest that was checked.
-/// Bitcoin secp256k1 and Schnorr return [`LifecycleError::AlgorithmUnlinked`] while
-/// [`ADR_0015_OWNER_SIGNED`] is false. Ethereum prehash ECDSA stays unlinked.
+///
+/// Bitcoin ECDSA is checked with `aws-lc-rs` (`ECDSA_P256K1_SHA256_FIXED`), which
+/// hashes once, so the caller passes a single SHA-256 and the check is double SHA-256.
+/// Schnorr returns [`LifecycleError::AlgorithmUnlinked`]. Ethereum checks secp256k1
+/// over the Keccak-256 digest bytes, with no second hash.
 pub fn verify_chain_signature(
     chain: &ChainRef,
     preimage: &[u8],
@@ -148,23 +152,24 @@ pub fn verify_chain_signature(
     let (digest, kind) = signing_digest(chain, preimage);
     match chain {
         ChainRef::Solana { .. } => verify_ed25519(&digest, signature, pubkey)?,
-        ChainRef::Bitcoin { .. } => {
-            if signature.len() != 64 || pubkey.is_empty() {
-                return Err(LifecycleError::Signature);
+        ChainRef::Bitcoin { .. } => match bitcoin {
+            BitcoinSigKind::Schnorr => {
+                if signature.len() != 64 || pubkey.len() != 32 {
+                    return Err(LifecycleError::Signature);
+                }
+                return Err(LifecycleError::AlgorithmUnlinked);
             }
-            // ADR-0015 is not owner-signed, so this does not call secp256k1.
-            let _gate = ADR_0015_OWNER_SIGNED;
-            let _ = (bitcoin, _gate);
-            return Err(LifecycleError::AlgorithmUnlinked);
+            BitcoinSigKind::Ecdsa => {
+                verify_secp256k1_sha256(&sha256(preimage), signature, pubkey)?;
+            }
         },
         ChainRef::Evm { .. } => {
-            if signature.len() != 64 && signature.len() != 65 {
-                return Err(LifecycleError::Signature);
-            }
-            if pubkey.is_empty() {
-                return Err(LifecycleError::Signature);
-            }
-            return Err(LifecycleError::AlgorithmUnlinked);
+            let raw = match signature.len() {
+                64 => signature,
+                65 => &signature[..64],
+                _ => return Err(LifecycleError::Signature),
+            };
+            verify_secp256k1_digest(&digest, raw, pubkey)?;
         }
         ChainRef::Mock => return Err(LifecycleError::Signature),
     }
@@ -251,14 +256,24 @@ fn verify_ed25519(digest: &[u8; 32], signature: &[u8], pubkey: &[u8]) -> Result<
     key.verify_strict(digest, &signature).map_err(|_| LifecycleError::Signature)
 }
 
-#[cfg(test)]
 fn verify_secp256k1_sha256(message: &[u8], signature: &[u8], pubkey: &[u8]) -> Result<(), LifecycleError> {
     use aws_lc_rs::signature::{UnparsedPublicKey, ECDSA_P256K1_SHA256_FIXED};
-    if signature.len() != 64 || pubkey.is_empty() {
+    if signature.len() != 64 || (pubkey.len() != 33 && pubkey.len() != 65) {
         return Err(LifecycleError::Signature);
     }
     let key = UnparsedPublicKey::new(&ECDSA_P256K1_SHA256_FIXED, pubkey);
     key.verify(message, signature).map_err(|_| LifecycleError::Signature)
+}
+
+fn verify_secp256k1_digest(digest: &[u8; 32], signature: &[u8], pubkey: &[u8]) -> Result<(), LifecycleError> {
+    use aws_lc_rs::digest::{self, Digest};
+    use aws_lc_rs::signature::{UnparsedPublicKey, ECDSA_P256K1_SHA256_FIXED};
+    if signature.len() != 64 || (pubkey.len() != 33 && pubkey.len() != 65) {
+        return Err(LifecycleError::Signature);
+    }
+    let imported = Digest::import_less_safe(digest, &digest::SHA256).map_err(|_| LifecycleError::Signature)?;
+    let key = UnparsedPublicKey::new(&ECDSA_P256K1_SHA256_FIXED, pubkey);
+    key.verify_digest(&imported, signature).map_err(|_| LifecycleError::Signature)
 }
 
 fn sha256(bytes: &[u8]) -> [u8; 32] {
@@ -286,14 +301,14 @@ fn hex_sha256(bytes: &[u8]) -> String {
     out
 }
 
-/// Sign a Bitcoin-style message for tests. The private key does not leave this function.
+/// Sign a digest the library must not hash again. Test-only. The key does not leave this function.
 #[cfg(test)]
-fn sign_secp256k1(message: &[u8]) -> Result<(Vec<u8>, Vec<u8>), LifecycleError> {
-    use aws_lc_rs::rand::SystemRandom;
+fn sign_secp256k1_digest(digest: &[u8; 32]) -> Result<(Vec<u8>, Vec<u8>), LifecycleError> {
+    use aws_lc_rs::digest::{self, Digest};
     use aws_lc_rs::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256K1_SHA256_FIXED_SIGNING};
     let key = EcdsaKeyPair::generate(&ECDSA_P256K1_SHA256_FIXED_SIGNING).map_err(|_| LifecycleError::Signature)?;
-    let rng = SystemRandom::new();
-    let signature = key.sign(&rng, message).map_err(|_| LifecycleError::Signature)?;
+    let imported = Digest::import_less_safe(digest, &digest::SHA256).map_err(|_| LifecycleError::Signature)?;
+    let signature = key.sign_digest(&imported).map_err(|_| LifecycleError::Signature)?;
     Ok((signature.as_ref().to_vec(), key.public_key().as_ref().to_vec()))
 }
 
@@ -372,32 +387,56 @@ mod tests {
         let bitcoin = ChainRef::Bitcoin { network: crate::plan_runner::BitcoinNet::Signet };
         let message = b"sighash-preimage";
         assert_eq!(
-            verify_chain_signature(&bitcoin, message, &[7u8; 64], &[9u8; 33], BitcoinSigKind::Schnorr),
+            verify_chain_signature(&bitcoin, message, &[7u8; 64], &[2u8; 32], BitcoinSigKind::Schnorr),
             Err(LifecycleError::AlgorithmUnlinked)
         );
-        assert_eq!(
-            verify_chain_signature(&bitcoin, message, &[7u8; 64], &[9u8; 33], BitcoinSigKind::Ecdsa),
-            Err(LifecycleError::AlgorithmUnlinked)
-        );
-        let evm = ChainRef::Evm { chain_id: 11_155_111, nonce: 1 };
-        assert_eq!(
-            verify_chain_signature(&evm, message, &[7u8; 64], &[9u8; 33], BitcoinSigKind::Ecdsa),
-            Err(LifecycleError::AlgorithmUnlinked)
-        );
-        let _ = chain;
-    }
-
-    /// Runs only after the owner signs ADR-0015 and this ignore is removed.
-    #[test]
-    #[ignore = "ADR-0015 is not owner-signed; secp256k1 stays off"]
-    fn secp256k1_checks_stay_ignored_until_adr_0015_is_signed() {
-        let message = b"sighash-preimage";
-        let (sig, pk) = sign_secp256k1(&sha256(message)).expect("sign");
-        assert!(verify_secp256k1_sha256(&sha256(message), &sig, &pk).is_ok());
+        let (sig, pk) = sign_secp256k1_digest(&sha256(&sha256(message))).expect("sign");
+        let (other_sig, other_pk) = sign_secp256k1_digest(&sha256(&sha256(message))).expect("other");
+        let verified = verify_chain_signature(&bitcoin, message, &sig, &pk, BitcoinSigKind::Ecdsa).expect("ecdsa");
+        assert_eq!(verified.kind, SigningDigestKind::DoubleSha256);
+        assert_eq!(verified.signing_digest, sha256(&sha256(message)));
         let mut flipped = sig.clone();
         flipped[0] ^= 1;
-        assert!(verify_secp256k1_sha256(&sha256(message), &flipped, &pk).is_err());
-        assert!(verify_secp256k1_sha256(b"other-message", &sig, &pk).is_err());
+        assert_eq!(
+            verify_chain_signature(&bitcoin, message, &flipped, &pk, BitcoinSigKind::Ecdsa),
+            Err(LifecycleError::Signature)
+        );
+        assert_eq!(
+            verify_chain_signature(&bitcoin, message, &sig, &other_pk, BitcoinSigKind::Ecdsa),
+            Err(LifecycleError::Signature)
+        );
+        assert_eq!(
+            verify_chain_signature(&bitcoin, b"other-preimage", &sig, &pk, BitcoinSigKind::Ecdsa),
+            Err(LifecycleError::Signature)
+        );
+        let _ = other_sig;
+
+        let evm = ChainRef::Evm { chain_id: 11_155_111, nonce: 1 };
+        let (evm_digest, _) = signing_digest(&evm, message);
+        let (evm_sig, evm_pk) = sign_secp256k1_digest(&evm_digest).expect("evm sign");
+        let (evm_other_sig, evm_other_pk) = sign_secp256k1_digest(&evm_digest).expect("evm other");
+        assert!(verify_chain_signature(&evm, message, &evm_sig, &evm_pk, BitcoinSigKind::Ecdsa).is_ok());
+        let mut evm_bad = evm_sig.clone();
+        evm_bad[1] ^= 1;
+        assert!(verify_chain_signature(&evm, message, &evm_bad, &evm_pk, BitcoinSigKind::Ecdsa).is_err());
+        assert!(verify_chain_signature(&evm, message, &evm_sig, &evm_other_pk, BitcoinSigKind::Ecdsa).is_err());
+        assert!(verify_chain_signature(&evm, b"other-preimage", &evm_sig, &evm_pk, BitcoinSigKind::Ecdsa).is_err());
+        let _ = (chain, evm_other_sig);
+    }
+
+    #[test]
+    fn secp256k1_tamper_wrong_key_and_wrong_digest_fail() {
+        assert!(std::hint::black_box(ADR_0015_OWNER_SIGNED));
+        let message = b"sighash-preimage";
+        let chain = ChainRef::Bitcoin { network: crate::plan_runner::BitcoinNet::Signet };
+        let (sig, pk) = sign_secp256k1_digest(&sha256(&sha256(message))).expect("sign");
+        assert!(verify_chain_signature(&chain, message, &sig, &pk, BitcoinSigKind::Ecdsa).is_ok());
+        let mut flipped = sig.clone();
+        flipped[0] ^= 1;
+        assert!(verify_chain_signature(&chain, message, &flipped, &pk, BitcoinSigKind::Ecdsa).is_err());
+        let (_other, other_pk) = sign_secp256k1_digest(&[3u8; 32]).expect("other");
+        assert!(verify_chain_signature(&chain, message, &sig, &other_pk, BitcoinSigKind::Ecdsa).is_err());
+        assert!(verify_chain_signature(&chain, b"not-the-same", &sig, &pk, BitcoinSigKind::Ecdsa).is_err());
     }
 
     #[test]

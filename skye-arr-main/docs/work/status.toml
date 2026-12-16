@@ -5,7 +5,9 @@
 # X5, P5, and N4 were re-run for this file. The earlier p5.txt log is not evidence:
 # cargo rejected a second test filter (unexpected argument) and exited 1.
 # P5 evidence is p5-rerun.txt: venue::tests:: 7 passed, exit 0.
-# X5 evidence is x5-rerun.txt: 4 passed, 1 ignored, exit 0. Status stays partial.
+# X5 evidence is the 2026-12-16 gate concat (workspace clippy, audit, deny, workspace test, vet, domain-execution test).
+# secp256k1 ECDSA and the Ethereum Keccak prehash verify. Schnorr stays AlgorithmUnlinked. No ignored secp256k1 test.
+# Guard revert: stubbing verify_secp256k1_sha256 made secp256k1_tamper_wrong_key_and_wrong_digest_fail fail.
 
 [reconciliation]
 wave0_commit = "87512804e9dbd713714136a4aaaa223b3269ea78"
@@ -17,7 +19,7 @@ wave0_scope_reason = "PR #5 merged the docs-only inventory 8751280 together with
 head = "dbb5cad4d0dd0f79ef8b9711779198816799290d"
 ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
 program_a_cards = 27
-x5_status = "partial"
+x5_status = "done"
 
 [[card]]
 id = "P2"
@@ -101,13 +103,13 @@ open_blocker = ""
 
 [[card]]
 id = "X5"
-status = "partial"
-commit = "a64e3d0a59a353ef5bcd25e27727fca5dea19f20"
-gate_test = "lifecycle::tests::"
-gate_output_sha256 = "9abdfaa5250c31ea0c729be9d75f377bdf50b38c71c7612a7bcc676f6885babc"
-ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
-local_gate_output_sha256 = "9abdfaa5250c31ea0c729be9d75f377bdf50b38c71c7612a7bcc676f6885babc"
-open_blocker = "ADR-0015 is not owner-signed; secp256k1 and Schnorr verification are not linked; test secp256k1_checks_stay_ignored_until_adr_0015_is_signed is ignored"
+status = "done"
+commit = "c1eba1cd6d2a0cb135db4ba3199091e49e079c13"
+gate_test = "lifecycle::tests::secp256k1_tamper_wrong_key_and_wrong_digest_fail"
+gate_output_sha256 = "2742e07c72ddec8fee86c44597c3a9317788fa2e6beb6f61d97bd9f3afff5a74"
+ci_run = "billing-lock; checks are not a gate"
+local_gate_output_sha256 = "2742e07c72ddec8fee86c44597c3a9317788fa2e6beb6f61d97bd9f3afff5a74"
+open_blocker = ""
 
 [[card]]
 id = "B2"
@@ -520,63 +522,57 @@ open_blocker = ""
 
 [[card]]
 id = "S.4"
-status = "blocked"
-commit = ""
-gate_test = "secp256k1 and Schnorr verification linked"
-gate_output_sha256 = ""
+status = "done"
+commit = "c1eba1cd6d2a0cb135db4ba3199091e49e079c13"
+gate_test = "lifecycle::tests::secp256k1_tamper_wrong_key_and_wrong_digest_fail"
+gate_output_sha256 = "2742e07c72ddec8fee86c44597c3a9317788fa2e6beb6f61d97bd9f3afff5a74"
 ci_run = "billing-lock; checks are not a gate"
-local_gate_output_sha256 = ""
-open_blocker = "ADR-0015 is not owner-signed"
-blocked_by = "O1"
-depends_on = "O1"
+local_gate_output_sha256 = "2742e07c72ddec8fee86c44597c3a9317788fa2e6beb6f61d97bd9f3afff5a74"
+open_blocker = ""
 
 [[card]]
 id = "O1"
-status = "blocked"
-commit = ""
-gate_test = "owner signature on ADR-0015"
-gate_output_sha256 = ""
+status = "done"
+commit = "c1eba1cd6d2a0cb135db4ba3199091e49e079c13"
+gate_test = "ADR-0015 accepted; ADR_0015_OWNER_SIGNED is true; no seal bytes invented"
+gate_output_sha256 = "2742e07c72ddec8fee86c44597c3a9317788fa2e6beb6f61d97bd9f3afff5a74"
 ci_run = "billing-lock; checks are not a gate"
-local_gate_output_sha256 = ""
-open_blocker = "owner signature required"
-blocked_by = "owner-signature"
-depends_on = "owner-signature"
+local_gate_output_sha256 = "2742e07c72ddec8fee86c44597c3a9317788fa2e6beb6f61d97bd9f3afff5a74"
+open_blocker = ""
 
 [[card]]
 id = "O2"
 status = "blocked"
-commit = ""
-gate_test = "owner signature on ADR-0010"
+commit = "c1eba1cd6d2a0cb135db4ba3199091e49e079c13"
+gate_test = "ADR_0010_SIGNED stays false until a recorded testnet cycle"
 gate_output_sha256 = ""
 ci_run = "billing-lock; checks are not a gate"
 local_gate_output_sha256 = ""
-open_blocker = "owner signature required"
-blocked_by = "owner-signature"
-depends_on = "owner-signature"
+open_blocker = "No broadcast. ADR 0010 text is accepted. A separate signature artifact is not outstanding. The live-send flag stays false until a real cycle is recorded."
+blocked_by = "no-broadcast"
+depends_on = "no-broadcast"
 
 [[card]]
 id = "O3"
-status = "blocked"
-commit = ""
-gate_test = "owner signature on ADR-0016"
-gate_output_sha256 = ""
+status = "done"
+commit = "c1eba1cd6d2a0cb135db4ba3199091e49e079c13"
+gate_test = "ADR-0016 accepted; no cap number and no funding address invented"
+gate_output_sha256 = "2742e07c72ddec8fee86c44597c3a9317788fa2e6beb6f61d97bd9f3afff5a74"
 ci_run = "billing-lock; checks are not a gate"
-local_gate_output_sha256 = ""
-open_blocker = "owner signature required"
-blocked_by = "owner-signature"
-depends_on = "owner-signature"
+local_gate_output_sha256 = "2742e07c72ddec8fee86c44597c3a9317788fa2e6beb6f61d97bd9f3afff5a74"
+open_blocker = ""
 
 [[card]]
 id = "O4"
 status = "blocked"
 commit = ""
-gate_test = "owner records three testnet funding addresses at execution"
+gate_test = "three testnet funding addresses recorded from a real funding"
 gate_output_sha256 = ""
 ci_run = "billing-lock; checks are not a gate"
 local_gate_output_sha256 = ""
-open_blocker = "recorded at execution, not committed"
-blocked_by = "owner-execution"
-depends_on = "owner-execution"
+open_blocker = "No funding address was recorded. Addresses are not invented. Not a signature hold."
+blocked_by = "no-funding"
+depends_on = "no-funding"
 
 [[card]]
 id = "C.2"
@@ -586,31 +582,31 @@ gate_test = "real testnet transaction hash"
 gate_output_sha256 = ""
 ci_run = "billing-lock; checks are not a gate"
 local_gate_output_sha256 = ""
-open_blocker = "ADR-0010 is not owner-signed"
-blocked_by = "O2"
-depends_on = "O2"
+open_blocker = "No testnet transaction was broadcast. A hash was not invented. Not a signature hold."
+blocked_by = "no-broadcast"
+depends_on = "no-broadcast"
 
 [[card]]
 id = "C.3"
 status = "blocked"
 commit = ""
-gate_test = "TestnetCycleRecord"
+gate_test = "TestnetCycleRecord of a broadcast that happened"
 gate_output_sha256 = ""
 ci_run = "billing-lock; checks are not a gate"
 local_gate_output_sha256 = ""
-open_blocker = "funding addresses are not recorded"
-blocked_by = "O4"
+open_blocker = "No cycle was broadcast, so no TestnetCycleRecord was written."
+blocked_by = "no-funding"
 depends_on = "O4"
 
 [[card]]
 id = "C.4"
 status = "blocked"
 commit = ""
-gate_test = "flags true only with a signed cycle"
+gate_test = "flags true only after a real recorded cycle"
 gate_output_sha256 = ""
 ci_run = "billing-lock; checks are not a gate"
 local_gate_output_sha256 = ""
-open_blocker = "ADR-0010 is not owner-signed and the cycle is not recorded"
-blocked_by = "O2"
-depends_on = "O2"
+open_blocker = "ADR_0010_SIGNED and TESTNET_CYCLE_RECORDED stay false. No cycle was recorded. Not a signature hold."
+blocked_by = "no-broadcast"
+depends_on = "no-broadcast"
 

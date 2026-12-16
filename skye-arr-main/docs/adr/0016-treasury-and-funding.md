@@ -1,8 +1,8 @@
 # ADR 0016 — Treasury and funding
 
-* Status: proposed
+* Status: accepted
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). On 2026-12-16 the owner directed that a separate signature artifact is not required. No hybrid seal bytes were invented. This acceptance does not record a funding address, a cap number, or a live-send flag.
 
 ## Context
 
@@ -18,8 +18,8 @@ Advanced raise: freeze is a boolean the runner checks, not a comment. Removing t
 
 ## Consequences
 
-Live money still requires the owner's signature on this ADR and on ADR 0010. Nothing here moves funds.
+Live money still requires `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED`, both still false. Nothing here moves funds. A separate signature artifact is not outstanding.
 
 ## Record
 
-The first epoch cap, in atomic units, is supplied by the owner when the owner funds the testnet addresses. This ADR does not invent that number. Status stays proposed until the owner signs. The owner signature is recorded separately from this text.
+The first epoch cap, in atomic units, is supplied when the testnet addresses are funded. This ADR does not invent that number and does not invent addresses. No seal bytes were written into this file.

@@ -1,0 +1,673 @@
+# SkyeRay backlog. 61 cards. Wave 0 inventory. No source edits in this file's commit.
+# program = third is the 27-card lane scope. program = out is the other 34 and is not implemented here.
+
+[[card]]
+id = "P2"
+title = "Delete run_plan; run_plan_limited is the only dispatcher; no production open cap"
+touches = ["skye-arr-main/domains/execution/src/plan_runner.rs"]
+blocked_by = []
+gate = "no non-test path constructs open limits"
+kind = "implementation"
+lane = "A"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "P3"
+title = "One canonical plan encoder with plan_hash_version; shifted fields cannot collide"
+touches = ["skye-arr-main/domains/execution/src/plan_runner.rs", "skye-arr-main/domains/execution/src/lifecycle.rs"]
+blocked_by = []
+gate = "preimage equals plan canonical bytes"
+kind = "implementation"
+lane = "A"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "P1"
+title = "Hybrid operator seal over SHA-256 of the ticket JCS; verify, not a format check"
+touches = ["skye-arr-main/domains/gateway/src/ticket_desk.rs", "skye-arr-main/domains/execution/src/plan_runner.rs"]
+blocked_by = ["P3"]
+gate = "wrong plan, ticket, key, or a flipped byte is refused"
+kind = "implementation"
+lane = "A"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "B1"
+title = "Ticket stores plan_hash; insight cannot arm; votes stay advisory"
+touches = ["skye-arr-main/domains/gateway/src/ticket_desk.rs", "skye-arr-main/domains/execution/src/plan_runner.rs"]
+blocked_by = ["P1"]
+gate = "an insight-only ticket stays disarmed"
+kind = "implementation"
+lane = "A"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "X8"
+title = "build_unsigned uses the shared encoder and keeps Mainnet and Expired"
+touches = ["skye-arr-main/domains/execution/src/lifecycle.rs"]
+blocked_by = ["P3"]
+gate = "mainnet and expiry errors are preserved"
+kind = "implementation"
+lane = "A"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "X6"
+title = "ChainRef on Plan and UnsignedTx; preimage and pre_digest; nonce only on EVM"
+touches = ["skye-arr-main/domains/execution/src/plan_runner.rs", "skye-arr-main/domains/execution/src/lifecycle.rs"]
+blocked_by = ["P3"]
+gate = "Solana is not accepted with an EVM chain id of 0"
+kind = "implementation"
+lane = "A"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "P9"
+title = "IdempotencyRecord and RefusalArtifact; same bytes retry; different bytes refused"
+touches = ["skye-arr-main/domains/execution/src/lifecycle.rs"]
+blocked_by = ["X6"]
+gate = "a mismatch names both hashes"
+kind = "implementation"
+lane = "A"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "P6"
+title = "Insight schema parity: hashes, structured_outputs, template and schema ids, allowlist, cap"
+touches = ["skye-arr-main/domains/gateway/src/ticket_desk.rs"]
+blocked_by = ["B1", "V4"]
+gate = "a spoofed model is 422 and a missing hash is 422"
+kind = "implementation"
+lane = "A"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "X5"
+title = "verify_chain_signature returns SignedTx; secp256k1 stays off until ADR-0015 is owner-signed"
+touches = ["skye-arr-main/domains/execution/src/lifecycle.rs"]
+blocked_by = ["X6", "X1"]
+gate = "Ed25519 tamper tests pass; secp256k1 tests stay ignored"
+kind = "implementation"
+lane = "A"
+program = "third"
+state = "open"
+
+[[card]]
+id = "B2"
+title = "Ticket routes: GET, POST insight, operator-gated POST sign; every route classified"
+touches = ["skye-arr-main/domains/gateway/src/skyear_api.rs"]
+blocked_by = ["P1"]
+gate = "sign without the grant is 403; insight without the grant is 200"
+kind = "implementation"
+lane = "B"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "P8"
+title = "Operator grant on sign; insight rate limit; id_ok on get; double-slash rejected"
+touches = ["skye-arr-main/domains/gateway/src/skyear_api.rs"]
+blocked_by = ["B2"]
+gate = "grant, path, and rate-limit tests fail if the checks are removed"
+kind = "implementation"
+lane = "B"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "P7"
+title = "Ticket read returns metadata, plan_hash, operator_signature_hash, and armed; raw output is operator-gated"
+touches = ["skye-arr-main/domains/gateway/src/skyear_api.rs"]
+blocked_by = ["B2"]
+gate = "raw output is absent without the operator grant"
+kind = "implementation"
+lane = "B"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "V4"
+title = "Model path post-validates; structured_outputs is recorded; invalid output is Refused"
+touches = ["skye-arr-main/domains/execution/src/model_path.rs"]
+blocked_by = ["N1"]
+gate = "a schema-invalid response is Refused"
+kind = "implementation"
+lane = "B"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "V5"
+title = "MCP list has no sign_ticket; insight cannot arm; structured_outputs false is distinct from true"
+touches = ["skye-arr-main/domains/gateway/src/skyear_api.rs", "skye-arr-main/domains/execution/src/model_path.rs"]
+blocked_by = ["V4", "B2"]
+gate = "each guard fails when reverted"
+kind = "test"
+lane = "B"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "X2"
+title = "Anchor link hash is versioned and length-prefixes role and body"
+touches = ["skye-arr-main/domains/execution/src/anchor.rs"]
+blocked_by = []
+gate = "a shifted-field collision is impossible"
+kind = "implementation"
+lane = "C"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "X3"
+title = "Split verify_links and verify_anchored; empty proof fails closed"
+touches = ["skye-arr-main/domains/execution/src/anchor.rs"]
+blocked_by = ["X2"]
+gate = "a non-empty proof is refused"
+kind = "implementation"
+lane = "C"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "X4"
+title = "Epoch changes only by rotation; role allowlist; reject CR; duplicate keys rejected"
+touches = ["skye-arr-main/domains/execution/src/anchor.rs"]
+blocked_by = ["X2"]
+gate = "sequence gap, previous mismatch, and epoch change are refused"
+kind = "implementation"
+lane = "C"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "P5"
+title = "Bitcoin tip skew of 1 only with the common-height hash; bound; provider on Unavailable; deadline on the read"
+touches = ["skye-arr-main/adapters/jsonrpc/src/venue.rs"]
+blocked_by = []
+gate = "delta 1 with a different hash is refused; the deadline is passed to the read"
+kind = "implementation"
+lane = "C"
+program = "third"
+state = "open"
+
+[[card]]
+id = "WO-4"
+title = "ADR-0010 transaction lifecycle for three chains, finality, idempotency, no re-sign"
+touches = ["skye-arr-main/docs/adr/0010-transaction-lifecycle.md"]
+blocked_by = []
+gate = "status proposed and no blocking open question"
+kind = "adr"
+lane = "D"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "X1"
+title = "ADR-0015 chain signatures; record seal stays hybrid; owner signature is separate"
+touches = ["skye-arr-main/docs/adr/0015-chain-signatures.md"]
+blocked_by = []
+gate = "status proposed; owner signature is not claimed"
+kind = "adr"
+lane = "D"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "N1"
+title = "ADR-0009 prompt_hash once, pinned model, temperature, seed, usage, refusal fields"
+touches = ["skye-arr-main/docs/adr/0009-role-model-binding.md"]
+blocked_by = []
+gate = "status proposed and one prompt_hash definition"
+kind = "adr"
+lane = "D"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "N2"
+title = "ADR-0010 ChainRef, Solana finality, Bitcoin txid versus signing digest, PendingTimeout, RefusalArtifact"
+touches = ["skye-arr-main/docs/adr/0010-transaction-lifecycle.md"]
+blocked_by = ["WO-4"]
+gate = "the corrected text is in the ADR and status stays proposed"
+kind = "adr"
+lane = "D"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "N3"
+title = "Testnet cycle plan: treasury attestation, cap, TestnetCycleRecord, negative paths, no mainnet id"
+touches = ["skye-arr-main/docs/testnet-cycle.md"]
+blocked_by = ["N2"]
+gate = "plan only; no mainnet chain id and no address"
+kind = "doc"
+lane = "D"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "N4"
+title = "Bot contract: read-only versus write-attachment, redaction, tool_result_hashes, connector read-only, rate limit"
+touches = ["skye-arr-main/docs/grok-bot-connector.md"]
+blocked_by = []
+gate = "one statement only"
+kind = "doc"
+lane = "D"
+program = "third"
+state = "open"
+
+[[card]]
+id = "P10"
+title = "ADR-0013 one Bot per account, split connectors, account and audit fields"
+touches = ["skye-arr-main/docs/adr/0013-skye-bot.md"]
+blocked_by = []
+gate = "status proposed"
+kind = "adr"
+lane = "D"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "P11"
+title = "ADR-0014 backend split; Grok Bot cannot execute a role; prompt_hash once; fallback explicit"
+touches = ["skye-arr-main/docs/adr/0014-dual-path-model.md"]
+blocked_by = []
+gate = "status proposed"
+kind = "adr"
+lane = "D"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "P12"
+title = "Close blocking questions on ADR 0009, 0010, 0013, and 0014 as records"
+touches = ["skye-arr-main/docs/adr/0009-role-model-binding.md", "skye-arr-main/docs/adr/0010-transaction-lifecycle.md", "skye-arr-main/docs/adr/0013-skye-bot.md"]
+blocked_by = ["N1", "N2", "P10", "P11"]
+gate = "those four ADRs have no blocking question"
+kind = "adr"
+lane = "D"
+program = "third"
+state = "landed"
+
+[[card]]
+id = "WO-1"
+title = "Reviewed-file fixes: Bitcoin tip, ChainRef, floor probes, audit text, HTTP ADR precision"
+touches = ["skye-arr-main/adapters/jsonrpc/src/venue.rs", "skye-arr-main/policy/sandbox-floor.json", "skye-arr-main/docs/adr/0001-http-stack.md"]
+blocked_by = []
+gate = "code and docs only; live send stays closed"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "WO-2"
+title = "Treasury funding record, journal, reconciliation, freeze on a non-zero unexplained delta"
+touches = ["skye-arr-main/domains/capital/src/treasury.rs", "skye-arr-main/docs/adr/0016-treasury-and-funding.md"]
+blocked_by = ["WO-1"]
+gate = "unexplained delta freezes dispatch"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "WO-3"
+title = "Role-model binding: schema, prompt_hash, temperature 0, no tools and no keys"
+touches = ["skye-arr-main/docs/adr/0009-role-model-binding.md", "skye-arr-main/domains/execution/src/model_path.rs"]
+blocked_by = []
+gate = "invalid output is Refused"
+kind = "adr"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "WO-5"
+title = "Record anchoring ADR: prev hash, per-role sequence, epoch, offline verifier"
+touches = ["skye-arr-main/docs/adr/0011-record-anchoring.md", "skye-arr-main/domains/execution/src/anchor.rs"]
+blocked_by = []
+gate = "status proposed; no new transparency-log crate"
+kind = "adr"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "WO-6"
+title = "Feedback loop: bounded delta, evidence hashes, owner sign-off, rollback"
+touches = ["skye-arr-main/docs/adr/0012-feedback-loop.md", "skye-arr-main/domains/execution/src/feedback.rs"]
+blocked_by = []
+gate = "an unsigned proposal does not move a constant"
+kind = "adr"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "WO-7"
+title = "Three-chain testnet cycle executed and recorded offline"
+touches = ["skye-arr-main/docs/testnet-cycle.md", "skye-arr-main/domains/execution/src/sepolia.rs"]
+blocked_by = ["WO-2", "WO-3", "WO-4", "WO-5", "WO-6", "T1", "T2", "T3", "T4", "B1", "B2", "P1", "P2", "P3", "P4", "V1", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8"]
+gate = "the cycle record exists and contains no mainnet id"
+kind = "doc"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "WO-8"
+title = "Non-refusing write adapters for Sepolia, signet or testnet4, and devnet"
+touches = ["skye-arr-main/domains/execution/src/sepolia.rs"]
+blocked_by = ["WO-7"]
+gate = "submit stays closed while the live flags are false"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "A1"
+title = "Signer key boundary: KMS sidecar and software fallback, no logged key material"
+touches = ["skye-arr-main/adapters/signer/src/kms.rs"]
+blocked_by = []
+gate = "private key bytes are not committed"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "A2"
+title = "Trading runner stays dry-run unless live is configured; in-memory factories remain the safe boot"
+touches = ["skye-arr-main/domains/capital/src/live_capital.rs"]
+blocked_by = ["P2"]
+gate = "live send refuses while ADR-0010 is unsigned"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "A3"
+title = "Landlock on the trading path including the TSYNC rule"
+touches = ["skye-arr-main/policy/sandbox-floor.json"]
+blocked_by = []
+gate = "execveat stays off the allowlist"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "A4"
+title = "CI security gates: clippy, audit, deny, and the fallback script"
+touches = ["skye-arr-main/scripts/security-gates.sh", "skye-arr-main/deny.toml"]
+blocked_by = []
+gate = "the script exits non-zero on a finding"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "A5"
+title = "Sandboxed model bundle: hash list and pinned source URL, no executable inscription"
+touches = ["skye-arr-main/adapters/bundle/src/lib.rs"]
+blocked_by = []
+gate = "an inscription carrying executable bytes is refused"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "A6"
+title = "Fuzz targets for RPC, price, manifest, and tokenizer stay in a separate crate"
+touches = ["skye-arr-main/fuzz/Cargo.toml"]
+blocked_by = []
+gate = "cargo test --workspace does not build the fuzz crate"
+kind = "test"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "T1"
+title = "Treasury charter on the desk: deterministic ledger, model narrative only"
+touches = ["skye-arr-main/docs/desk-roles.md", "skye-arr-main/domains/capital/src/treasury.rs"]
+blocked_by = []
+gate = "treasury does not co-sign a ticket"
+kind = "doc"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "T2"
+title = "FundingRecord, JournalEntry, Reconciliation; attestation is not a vote"
+touches = ["skye-arr-main/domains/capital/src/treasury.rs"]
+blocked_by = ["T1"]
+gate = "a non-zero unexplained delta freezes"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "T3"
+title = "Per-epoch cap in run_plan_limited before dispatch; no treasury vote on its own funding"
+touches = ["skye-arr-main/domains/execution/src/plan_runner.rs", "skye-arr-main/domains/capital/src/treasury.rs"]
+blocked_by = ["T2", "P2"]
+gate = "removing the cap comparison fails the test"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "T4"
+title = "Treasury ADR names the deterministic core and the mainnet funding gate"
+touches = ["skye-arr-main/docs/adr/0016-treasury-and-funding.md"]
+blocked_by = ["WO-2", "T1"]
+gate = "status proposed"
+kind = "adr"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "B3"
+title = "Grok Bot policy: no payment, no repo write, no exchange or KMS or GitHub sign-in"
+touches = ["skye-arr-main/docs/grok-bot-connector.md"]
+blocked_by = []
+gate = "one statement; the bot is not in the signed pipeline"
+kind = "doc"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "B4"
+title = "ADR-0013 thin client reads the API and writes insight; it holds no key"
+touches = ["skye-arr-main/docs/adr/0013-skye-bot.md"]
+blocked_by = ["B3"]
+gate = "status proposed; sign is not an MCP tool"
+kind = "adr"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "B5"
+title = "Treasury stays non-signing; frozen blocks new tickets"
+touches = ["skye-arr-main/domains/capital/src/treasury.rs", "skye-arr-main/docs/desk-roles.md"]
+blocked_by = ["T3"]
+gate = "dispatch_spend refuses while frozen"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "B6"
+title = "Desk text is the single hybrid operator seal, not two human signers"
+touches = ["skye-arr-main/docs/desk-roles.md"]
+blocked_by = ["B1"]
+gate = "the desk does not require a second human signature"
+kind = "doc"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "V1"
+title = "ADR-0014 dual-path model adapter and can_execute_role"
+touches = ["skye-arr-main/docs/adr/0014-dual-path-model.md", "skye-arr-main/domains/execution/src/model_path.rs"]
+blocked_by = ["N1"]
+gate = "Grok Bot cannot execute a role"
+kind = "adr"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "V2"
+title = "MCP tools are get_ticket, get_position, get_artifacts, get_ledger_summary, submit_insight"
+touches = ["skye-arr-main/domains/gateway/src/skyear_api.rs", "skye-arr-main/domains/execution/src/model_path.rs"]
+blocked_by = ["B2"]
+gate = "sign_ticket is absent"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "V3"
+title = "Connector contract: remote HTTPS, OAuth 2.1 plus PKCE, read-only tools"
+touches = ["skye-arr-main/docs/grok-bot-connector.md"]
+blocked_by = ["B3"]
+gate = "one contract document"
+kind = "doc"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "V6"
+title = "Golden-set conformance count; Grok Bot is an insight channel"
+touches = ["skye-arr-main/domains/execution/src/model_path.rs"]
+blocked_by = ["V1", "V4", "V5"]
+gate = "the same bytes are classified per backend without a network call"
+kind = "test"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "N5"
+title = "API tests: 404, tampered seal, wrong grant, idempotent re-sign, insight schema, MCP equality"
+touches = ["skye-arr-main/domains/gateway/src/skyear_api.rs", "skye-arr-main/domains/gateway/src/ticket_desk.rs"]
+blocked_by = ["B2", "P8", "P6"]
+gate = "each refusal status is asserted"
+kind = "test"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "N6"
+title = "ADR-0014 points at ADR-0009 for the one prompt_hash definition"
+touches = ["skye-arr-main/docs/adr/0014-dual-path-model.md", "skye-arr-main/docs/adr/0009-role-model-binding.md"]
+blocked_by = ["N1", "P11"]
+gate = "prompt_hash is not redefined"
+kind = "adr"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "N7"
+title = "desk-roles matches the single operator seal and a non-voting treasury"
+touches = ["skye-arr-main/docs/desk-roles.md"]
+blocked_by = ["B1", "T1"]
+gate = "insight is an attachment"
+kind = "doc"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "N8"
+title = "Commit hygiene: no fabricated audit, no new crate, no mainnet identifier"
+touches = ["skye-arr-main/supply-chain/audits.toml", "skye-arr-main/docs/testnet-cycle.md"]
+blocked_by = []
+gate = "audits stay empty and the testnet plan has no mainnet id"
+kind = "doc"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "P4"
+title = "ChainRef for Sepolia, signet or testnet4, and devnet; mainnet identities refused"
+touches = ["skye-arr-main/domains/execution/src/plan_runner.rs"]
+blocked_by = ["P3"]
+gate = "chain id 1, bitcoin mainnet, and solana mainnet-beta are refused"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "P13"
+title = "Revert tests for the P guards, plus clippy, audit, and deny"
+touches = ["skye-arr-main/scripts/security-gates.sh", "skye-arr-main/domains/execution/src/plan_runner.rs", "skye-arr-main/domains/execution/src/lifecycle.rs"]
+blocked_by = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12"]
+gate = "a reverted guard fails its test"
+kind = "test"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "X7"
+title = "Broadcast stays closed unless both live flags are true and an adapter exists"
+touches = ["skye-arr-main/domains/execution/src/lifecycle.rs", "skye-arr-main/domains/capital/src/live_capital.rs"]
+blocked_by = ["X6", "P9"]
+gate = "broadcast_now returns LiveClosed while the flags are false"
+kind = "implementation"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "X9"
+title = "Three-chain TestnetCycleRecord and finality constants; CI rejects mainnet identities"
+touches = ["skye-arr-main/domains/execution/src/sepolia.rs", "skye-arr-main/docs/testnet-cycle.md"]
+blocked_by = ["N3", "P4", "X6"]
+gate = "the plan has no mainnet chain id"
+kind = "doc"
+lane = "out"
+program = "out"
+state = "out-of-program"
+
+[[card]]
+id = "X10"
+title = "Anchor, signature, and ChainRef regression tests"
+touches = ["skye-arr-main/domains/execution/src/anchor.rs", "skye-arr-main/domains/execution/src/lifecycle.rs", "skye-arr-main/domains/execution/src/plan_runner.rs"]
+blocked_by = ["X2", "X3", "X4", "X5", "X6", "X9"]
+gate = "tamper, gap, and mainnet tests fail when the checks are removed"
+kind = "test"
+lane = "out"
+program = "out"
+state = "out-of-program"

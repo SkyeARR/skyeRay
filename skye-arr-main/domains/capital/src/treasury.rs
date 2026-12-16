@@ -150,6 +150,13 @@ mod tests {
         assert_ne!(short.unexplained_delta, 0);
         assert!(short.frozen);
         assert_eq!(dispatch_spend(&short, 0, 1, 10), Err(TreasuryError::Frozen));
+        let replay = reconcile(1, &[funding(10, 10)], &[JournalEntry {
+            epoch: 1,
+            debit: 0,
+            credit: 10,
+            memo: "fund".into(),
+        }]).expect("rederived");
+        assert_eq!(replay, balanced);
     }
 
     #[test]

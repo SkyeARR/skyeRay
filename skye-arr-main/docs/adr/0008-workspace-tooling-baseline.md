@@ -45,3 +45,7 @@ CI is slower (nextest install, deny, audit, vet, mutants). A red mutants job doe
 
 * Will the owner provision an SSH signing key and turn on branch protection (`required signatures`)?
 * Is GitHub-hosted Sigstore attestation enough, or does the owner want a separate isolated builder for L3?
+
+## Amendment (pointer only, still proposed)
+
+This ADR stays the workspace tooling baseline. It does not define treasury, and this amendment does not replace the decision above. The treasury function, the deterministic-core rule, and the mainnet funding gate are [ADR 0016](0016-treasury-and-funding.md). Both stay proposed until the owner signs. The owner signature is recorded separately from this text.

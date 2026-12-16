@@ -20,6 +20,6 @@ Advanced raise: freeze is a boolean the runner checks, not a comment. Removing t
 
 Live money still requires the owner's signature on this ADR and on ADR 0010. Nothing here moves funds.
 
-## Open questions
+## Record
 
-* What is the first epoch cap, in atomic units, for the testnet addresses the owner funds?
+The first epoch cap, in atomic units, is supplied by the owner when the owner funds the testnet addresses. This ADR does not invent that number. Status stays proposed until the owner signs. The owner signature is recorded separately from this text.

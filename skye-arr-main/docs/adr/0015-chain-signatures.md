@@ -27,6 +27,6 @@ Not linked, and refused with `AlgorithmUnlinked` rather than a new crate or a ho
 
 Adapters may build a preimage and may verify Solana and Bitcoin ECDSA with the crates already in the lockfile. They must not claim an Ethereum or Schnorr signature verified. Live broadcast stays closed while `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are false.
 
-## Open questions
+## Record
 
-* After this ADR is signed, does the owner accept adding a vetted Keccak-prehash ECDSA verifier, or does the first Ethereum cycle stay digest-only?
+The first Ethereum cycle stays digest-only. A Keccak-prehash ECDSA verifier is not added, and secp256k1 verification stays off, until the owner signs this ADR. That signature is a separate act from this draft. This is a record, not an open question. Status stays proposed.

@@ -2,8 +2,12 @@
 //!
 //! Two administratively disjoint providers, mempool.space and blockstream.info,
 //! are read with [`crate::HttpsEndpoint`] (the existing rustls HTTP/1.1 codec).
-//! Heights and block hashes must both match. There is no majority. A failure
-//! artifact names both providers. The write path is [`submit_refused`].
+//! Equal heights must share a hash. A skew of one block is accepted only when
+//! that same hash is the common-height hash. A larger skew is a disagreement.
+//! There is no majority. A failure artifact names both providers. The deadline
+//! split is passed to the read. The write path is [`submit_refused`].
+
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
@@ -16,7 +20,7 @@ pub const MEMPOOL_ORIGIN: &str = "https://mempool.space:443";
 pub const BLOCKSTREAM_ORIGIN: &str = "https://blockstream.info:443";
 /// Plain-decimal block height both providers publish.
 pub const TIP_PATH: &str = "/api/blocks/tip/height";
-/// Block hash at the tip. Compared only after the heights match.
+/// Block hash at the tip. A skew of one is accepted only when this hash matches.
 pub const TIP_HASH_PATH: &str = "/api/blocks/tip/hash";
 
 /// Inclusive height window. A tip outside it is not a disagreement between providers.
@@ -136,7 +140,8 @@ pub fn agree_heights(left: TipRead, right: TipRead) -> Result<TipAudit, VenueErr
     agree_tips(left, right, HeightBound { min: 1, max: u64::MAX }, deadline)
 }
 
-/// Common-height hash check, height bound, and a non-zero deadline split.
+/// Common-height hash check. `|Δ| == 1` is accepted only when the hashes match.
+/// A larger skew is a disagreement. The height bound and the deadline still apply.
 pub fn agree_tips(
     left: TipRead,
     right: TipRead,
@@ -152,14 +157,17 @@ pub fn agree_tips(
     if deadline.connect_ms == 0 || deadline.read_ms == 0 {
         return Err(VenueError::Refused("deadline split left a zero share"));
     }
-    if left.height != right.height || left.block_hash != right.block_hash {
+    let delta = left.height.abs_diff(right.height);
+    let same_hash = left.block_hash == right.block_hash;
+    if delta > 1 || !same_hash {
         return Err(VenueError::Disagreement { artifact });
     }
-    if left.height < bound.min || left.height > bound.max {
+    let height = left.height.min(right.height);
+    if height < bound.min || height > bound.max {
         return Err(VenueError::OutOfBound { artifact });
     }
     Ok(TipAudit {
-        height: left.height,
+        height,
         block_hash: left.block_hash,
         providers: vec![left.provider, right.provider],
         body_sha256: vec![left.body_sha256, right.body_sha256],
@@ -179,26 +187,48 @@ pub fn submit_refused() -> Result<(), VenueError> {
     ))
 }
 
-/// Read both origins and require agreement. This performs network I/O.
+/// Read both origins and require agreement. The deadline is passed to each read.
 pub fn read_bitcoin_tip(bound: HeightBound) -> Result<TipAudit, VenueError> {
     let deadline = split_deadline(15_000)?;
-    let left = read_one("mempool.space", MEMPOOL_ORIGIN)?;
-    let right = read_one("blockstream.info", BLOCKSTREAM_ORIGIN)?;
+    let left = read_one("mempool.space", MEMPOOL_ORIGIN, deadline)?;
+    let right = read_one("blockstream.info", BLOCKSTREAM_ORIGIN, deadline)?;
     agree_tips(left, right, bound, deadline)
 }
 
-fn read_one(provider: &str, origin: &str) -> Result<TipRead, VenueError> {
-    let endpoint = HttpsEndpoint::connect(origin).map_err(map_rpc)?;
-    let height_body = endpoint.get(TIP_PATH).map_err(map_rpc)?;
-    let hash_body = endpoint.get(TIP_HASH_PATH).map_err(map_rpc)?;
+fn tip_timeout(deadline: DeadlineSplit) -> Result<Duration, VenueError> {
+    if deadline.connect_ms == 0 || deadline.read_ms == 0 {
+        return Err(VenueError::Refused("deadline split left a zero share"));
+    }
+    let timeout = Duration::from_millis(deadline.connect_ms.saturating_add(deadline.read_ms));
+    if timeout < Duration::from_secs(1) || timeout > Duration::from_secs(30) {
+        return Err(VenueError::Refused("deadline outside 1..=30 seconds"));
+    }
+    Ok(timeout)
+}
+
+fn read_one(provider: &str, origin: &str, deadline: DeadlineSplit) -> Result<TipRead, VenueError> {
+    let timeout = tip_timeout(deadline)?;
+    let endpoint = HttpsEndpoint::connect(origin)
+        .map_err(|err| map_rpc(provider, err))?
+        .with_deadline(timeout)
+        .map_err(|err| map_rpc(provider, err))?;
+    let height_body = endpoint.get(TIP_PATH).map_err(|err| map_rpc(provider, err))?;
+    let hash_body = endpoint.get(TIP_HASH_PATH).map_err(|err| map_rpc(provider, err))?;
     assemble_tip(provider, &height_body, &hash_body)
 }
 
-fn map_rpc(err: RpcClientError) -> VenueError {
+fn map_rpc(provider: &str, err: RpcClientError) -> VenueError {
     match err {
         RpcClientError::Refused(_) => VenueError::Refused("https endpoint refused the tip read"),
-        RpcClientError::Timeout(_) => VenueError::Unavailable("tip read timed out"),
-        RpcClientError::Unavailable(_) => VenueError::Unavailable("tip read failed"),
+        RpcClientError::Timeout(_) | RpcClientError::Unavailable(_) => provider_unavailable(provider),
+    }
+}
+
+fn provider_unavailable(provider: &str) -> VenueError {
+    match provider {
+        "mempool.space" => VenueError::Unavailable("mempool.space unavailable"),
+        "blockstream.info" => VenueError::Unavailable("blockstream.info unavailable"),
+        _ => VenueError::Unavailable("tip provider unavailable"),
     }
 }
 
@@ -229,9 +259,11 @@ mod tests {
 
     #[test]
     fn disagreement_names_both_providers_and_is_not_a_majority() {
-        let err = agree_heights(
+        let err = agree_tips(
             tip("mempool.space", 100, &"ab".repeat(32)),
-            tip("blockstream.info", 101, &"ab".repeat(32)),
+            tip("blockstream.info", 101, &"cd".repeat(32)),
+            HeightBound { min: 1, max: 200 },
+            DeadlineSplit { connect_ms: 1_000, read_ms: 2_000 },
         );
         match err {
             Err(VenueError::Disagreement { artifact }) => {
@@ -240,6 +272,51 @@ mod tests {
             }
             other => panic!("expected disagreement, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn skew_of_one_requires_the_common_height_hash() {
+        let bound = HeightBound { min: 1, max: 200 };
+        let deadline = DeadlineSplit { connect_ms: 1_000, read_ms: 2_000 };
+        let hash = "ab".repeat(32);
+        let agreed = agree_tips(
+            tip("mempool.space", 100, &hash),
+            tip("blockstream.info", 101, &hash),
+            bound,
+            deadline,
+        )
+        .expect("skew of one with the same hash");
+        assert_eq!(agreed.height, 100);
+        assert_eq!(agreed.block_hash, hash);
+        let skewed = agree_tips(
+            tip("mempool.space", 100, &hash),
+            tip("blockstream.info", 101, &"cd".repeat(32)),
+            bound,
+            deadline,
+        );
+        assert!(matches!(skewed, Err(VenueError::Disagreement { .. })));
+        let wider = agree_tips(
+            tip("mempool.space", 100, &hash),
+            tip("blockstream.info", 102, &hash),
+            bound,
+            deadline,
+        );
+        assert!(matches!(wider, Err(VenueError::Disagreement { .. })));
+    }
+
+    #[test]
+    fn unavailable_names_the_provider_and_the_deadline_is_bounded() {
+        assert!(matches!(
+            provider_unavailable("mempool.space"),
+            VenueError::Unavailable(text) if text.contains("mempool.space")
+        ));
+        assert!(matches!(
+            map_rpc("blockstream.info", RpcClientError::Unavailable("down".into())),
+            VenueError::Unavailable(text) if text.contains("blockstream.info")
+        ));
+        let budget = split_deadline(15_000).expect("split");
+        assert_eq!(tip_timeout(budget).expect("timeout"), Duration::from_secs(15));
+        assert!(tip_timeout(DeadlineSplit { connect_ms: 100, read_ms: 100 }).is_err());
     }
 
     #[test]

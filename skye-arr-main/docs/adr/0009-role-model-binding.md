@@ -18,7 +18,6 @@ Advanced raise: the silent "the model said so" path is now a typed artifact that
 
 A new egress to a model vendor needs the owner's signature on this ADR before it is enabled. Until then the backends in `model_path` only classify bytes the caller already has.
 
-## Open questions
+## Amendment (final directive, still proposed)
 
-* Which model id is the default stable name on the day this is signed?
-* Does temperature stay 0 for every role, or only for the ones that emit JSON?
+`prompt_hash` is SHA-256 of the prompt bytes, defined once as `model_path::prompt_hash`. Temperature is 0 for every signed output. Narrative text is a separate field and is not the signed output. A refusal artifact carries `raw_hash`, the schema id, and the error path. The pinned model id is configuration, not an alias. `seed`, `usage`, and `structured_outputs` are recorded. This amendment does not change Status.

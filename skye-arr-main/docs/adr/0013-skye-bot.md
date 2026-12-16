@@ -18,6 +18,6 @@ Advanced raise: the Bot is not a role and not a signer. The alternative, a Bot t
 
 No Bot credentials are added to this repository. Connecting one is an owner action on a separate account.
 
-## Open questions
+## Amendment (final directive, still proposed)
 
-* Which account is the Bot account, and is enterprise audit logging enabled on it?
+One Bot account per VM. Connectors and Vault keep secrets and OAuth tokens away from the model. Read tools and `submit_insight` are separate from `sign`. The contract records `bot_account_id` as owner-supplied, `enterprise_audit_enabled` as required before a live connector, `tool_result_hashes`, field redaction, and a rate limit. The Bot holds no key, has no payment capability, no repo write, and no exchange, KMS, or GitHub sign-in. `can_execute_role` is false for `GrokBotConnector`. This amendment does not change Status. The account id stays an owner input; it is not invented here.

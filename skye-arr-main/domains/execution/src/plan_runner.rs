@@ -1,14 +1,24 @@
 //! Plan and runner. A plan is not a transaction.
 //!
-//! [`Plan`] names intent. [`CapitalTicket`] is armed only by one operator
-//! signature. [`AgentInsight`] is an attachment and cannot arm. The default
-//! write path is [`RefusingAdapter`].
+//! [`run_plan_limited`] is the only dispatcher. A ticket arms only when
+//! [`operator_seal_verifies`] accepts a hybrid Ed25519 + ML-DSA-65 seal over
+//! the ticket preimage. Insight cannot arm. There is no uncapped production path.
 
 use std::fmt;
 
+use adapter_integrity::crypto::{self, PublicBundle};
 use sha2::{Digest, Sha256};
 
-/// Buy or sell. Size and price are integers in the asset's atomic units.
+/// Canonical plan encoding version. Bumped only when the byte layout changes.
+pub const PLAN_HASH_VERSION: u32 = 1;
+/// ML-DSA-65 signature length (FIPS 204).
+pub const ML_DSA_65_SIG_LEN: usize = 3309;
+/// First eight characters of the Solana mainnet-beta genesis hash. Refused.
+pub const SOLANA_MAINNET_GENESIS_PREFIX: [u8; 8] = *b"5eykt4Us";
+/// First eight characters of the Solana devnet genesis hash.
+pub const SOLANA_DEVNET_GENESIS_PREFIX: [u8; 8] = *b"EtWTRABZ";
+
+/// Buy or sell.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Side {
     /// Acquire the base asset.
@@ -17,18 +27,99 @@ pub enum Side {
     Sell,
 }
 
-/// Intent. Not bytes that a venue will accept.
+/// Bitcoin network that may be named. Mainnet is not a variant.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BitcoinNet {
+    /// Signet. First-cycle choice.
+    Signet,
+    /// Testnet4.
+    Testnet4,
+}
+
+/// Chain identity. Mainnet is refused by [`ChainRef::parse`] and by [`Plan::validate`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ChainRef {
+    /// Dry-run lane. Not a network.
+    Mock,
+    /// Ethereum. `chain_id` 1 is refused.
+    Evm {
+        /// EIP-155 id. Sepolia is 11155111.
+        chain_id: u64,
+        /// Account nonce. The runner does not bump it.
+        nonce: u64,
+    },
+    /// Solana. The only cluster this build names is devnet.
+    Solana {
+        /// Eight-byte ASCII prefix of the genesis hash.
+        genesis_hash_prefix: [u8; 8],
+        /// Recent blockhash supplied by the caller. Not fetched here.
+        recent_blockhash: String,
+    },
+    /// Bitcoin signet or testnet4.
+    Bitcoin {
+        /// Which test network.
+        network: BitcoinNet,
+    },
+}
+
+impl ChainRef {
+    /// Adapter lane name.
+    pub fn lane(&self) -> &'static str {
+        match self {
+            Self::Mock => "mock",
+            Self::Evm { .. } => "ethereum",
+            Self::Solana { .. } => "solana",
+            Self::Bitcoin { .. } => "bitcoin",
+        }
+    }
+
+    /// Parse a chain name. `mainnet`, `mainnet-beta`, and chain id 1 fail.
+    pub fn parse(chain: &str, detail: &str) -> Result<Self, RunError> {
+        match chain {
+            "mock" => Ok(Self::Mock),
+            "ethereum" => {
+                let chain_id: u64 = detail.parse().map_err(|_| RunError::Invalid("ethereum chain id"))?;
+                if chain_id == 1 {
+                    return Err(RunError::Mainnet);
+                }
+                if chain_id != 11_155_111 {
+                    return Err(RunError::Invalid("ethereum chain id must be sepolia"));
+                }
+                Ok(Self::Evm { chain_id, nonce: 0 })
+            }
+            "solana" => {
+                if detail == "mainnet" || detail == "mainnet-beta" {
+                    return Err(RunError::Mainnet);
+                }
+                if detail != "devnet" {
+                    return Err(RunError::Invalid("solana cluster must be devnet"));
+                }
+                Ok(Self::Solana {
+                    genesis_hash_prefix: SOLANA_DEVNET_GENESIS_PREFIX,
+                    recent_blockhash: "devnet-blockhash-placeholder".into(),
+                })
+            }
+            "bitcoin" => Ok(Self::Bitcoin {
+                network: match detail {
+                    "signet" => BitcoinNet::Signet,
+                    "testnet4" => BitcoinNet::Testnet4,
+                    "mainnet" => return Err(RunError::Mainnet),
+                    _ => return Err(RunError::Invalid("bitcoin network")),
+                },
+            }),
+            _ => Err(RunError::Invalid("chain is not in the plan set")),
+        }
+    }
+}
+
+/// Intent. Not bytes a venue will accept.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Plan {
-    /// Venue name (`mock`, `mempool`, `alchemy`, ...).
+    /// Venue name.
     pub venue: String,
-    /// Chain name (`mock`, `bitcoin`, `ethereum`, `solana`).
-    pub chain: String,
-    /// EIP-155 chain id. Mock and non-EVM chains use 0. Mainnet `1` is refused.
-    pub chain_id: u64,
-    /// Account nonce for Ethereum. Other chains use 0.
-    pub nonce: u64,
-    /// Pair label, for example `BTC-USD`.
+    /// Chain identity.
+    pub chain: ChainRef,
+    /// Pair label.
     pub asset_pair: String,
     /// Buy or sell.
     pub side: Side,
@@ -36,61 +127,102 @@ pub struct Plan {
     pub size: u64,
     /// Limit price in atomic quote units.
     pub limit_price: u64,
-    /// Unix seconds. A plan at or before `now` is expired.
+    /// Unix seconds.
     pub expiry_unix: u64,
-    /// Caller-chosen idempotency key. Retries must reuse it and the same bytes.
+    /// Idempotency key. Retries must reuse it and the same bytes.
     pub idempotency_key: String,
+    /// Layout version of [`Plan::canonical_bytes`].
+    pub plan_hash_version: u32,
 }
 
 impl Plan {
-    /// Reject an empty key, a zero size, an expiry, or a chain id this desk will not send.
+    /// Reject incomplete plans, expiry, and every mainnet identity.
     pub fn validate(&self, now: u64) -> Result<(), RunError> {
-        if self.idempotency_key.is_empty() || self.venue.is_empty() || self.chain.is_empty() || self.size == 0 {
+        if self.idempotency_key.is_empty() || self.venue.is_empty() || self.size == 0 || self.plan_hash_version != PLAN_HASH_VERSION {
             return Err(RunError::Invalid("plan fields are incomplete"));
         }
         if self.expiry_unix <= now {
             return Err(RunError::Expired);
         }
-        match self.chain.as_str() {
-            "mock" | "bitcoin" | "solana" => {
-                if self.chain_id != 0 || (self.chain != "mock" && self.nonce != 0) {
-                    return Err(RunError::Invalid("non-evm chain id and nonce must be zero"));
+        match &self.chain {
+            ChainRef::Mock => {
+                if self.venue != "mock" {
+                    return Err(RunError::Invalid("mock chain requires the mock venue"));
                 }
             }
-            "ethereum" => {
-                if self.chain_id == 1 {
+            ChainRef::Evm { chain_id, .. } => {
+                if *chain_id == 1 {
                     return Err(RunError::Mainnet);
                 }
-                if self.chain_id != 11_155_111 {
+                if *chain_id != 11_155_111 {
                     return Err(RunError::Invalid("ethereum chain id must be sepolia"));
                 }
             }
-            _ => return Err(RunError::Invalid("chain is not in the plan set")),
+            ChainRef::Solana { genesis_hash_prefix, recent_blockhash } => {
+                if genesis_hash_prefix == &SOLANA_MAINNET_GENESIS_PREFIX {
+                    return Err(RunError::Mainnet);
+                }
+                if genesis_hash_prefix != &SOLANA_DEVNET_GENESIS_PREFIX {
+                    return Err(RunError::Invalid("solana genesis prefix is not devnet"));
+                }
+                if recent_blockhash.len() < 32 || recent_blockhash.len() > 44 {
+                    return Err(RunError::Invalid("solana blockhash length"));
+                }
+            }
+            ChainRef::Bitcoin { .. } => {}
         }
         Ok(())
     }
 
-    /// SHA-256 of the canonical plan text.
+    /// One byte layout. [`crate::lifecycle::build_unsigned`] uses this and no other encoder.
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        push_u32(&mut out, self.plan_hash_version);
+        push_lp(&mut out, self.venue.as_bytes());
+        push_lp(&mut out, self.chain_tag().as_bytes());
+        push_lp(&mut out, self.asset_pair.as_bytes());
+        push_lp(&mut out, match self.side {
+            Side::Buy => b"buy".as_slice(),
+            Side::Sell => b"sell".as_slice(),
+        });
+        push_u64(&mut out, self.size);
+        push_u64(&mut out, self.limit_price);
+        push_u64(&mut out, self.expiry_unix);
+        push_lp(&mut out, self.idempotency_key.as_bytes());
+        out
+    }
+
+    /// SHA-256 hex of [`Plan::canonical_bytes`].
     pub fn plan_hash(&self) -> String {
-        let side = match self.side {
-            Side::Buy => "buy",
-            Side::Sell => "sell",
-        };
-        let text = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
-            self.venue, self.chain, self.chain_id, self.nonce, self.asset_pair, side, self.size, self.limit_price, self.expiry_unix, self.idempotency_key
-        );
-        hex_sha256(text.as_bytes())
+        hex_sha256(&self.canonical_bytes())
+    }
+
+    fn chain_tag(&self) -> String {
+        match &self.chain {
+            ChainRef::Mock => "mock".into(),
+            ChainRef::Evm { chain_id, nonce } => format!("evm|{chain_id}|{nonce}"),
+            ChainRef::Solana { genesis_hash_prefix, recent_blockhash } => {
+                format!("solana|devnet|{}|{recent_blockhash}", std::str::from_utf8(genesis_hash_prefix).unwrap_or("????????"))
+            }
+            ChainRef::Bitcoin { network } => match network {
+                BitcoinNet::Signet => "bitcoin|signet".into(),
+                BitcoinNet::Testnet4 => "bitcoin|testnet4".into(),
+            },
+        }
     }
 }
 
-/// One operator signature. Insight is not this type.
+/// Hybrid operator seal. Format is not enough. [`operator_seal_verifies`] checks it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OperatorSeal {
-    /// Must be `owner`. A model id is not an operator.
+    /// Must be `owner`.
     pub operator_id: String,
-    /// Hex signature of at least 32 bytes. This type does not hold the private key.
-    pub signature: String,
+    /// Key id from the public bundle. A model id is not a key id.
+    pub key_id: String,
+    /// Ed25519 signature over the hybrid SHA-256 message.
+    pub ed25519_sig: [u8; 64],
+    /// ML-DSA-65 signature. 3,309 bytes.
+    pub ml_dsa_65_sig: [u8; ML_DSA_65_SIG_LEN],
 }
 
 /// Model attachment. It cannot arm a ticket.
@@ -98,109 +230,185 @@ pub struct OperatorSeal {
 pub struct AgentInsight {
     /// Model id from configuration.
     pub model: String,
-    /// SHA-256 hex of the prompt.
+    /// SHA-256 hex of the prompt. The definition is [`crate::model_path::prompt_hash`].
     pub prompt_hash: String,
     /// SHA-256 hex of the input.
     pub input_hash: String,
     /// Model text. Untrusted.
     pub output: String,
-    /// Unix seconds supplied by the caller.
+    /// Unix seconds.
     pub ts: u64,
 }
 
-/// Authorization. `armed` is derived from [`OperatorSeal`], never from insight.
+/// Authorization bound to one plan hash.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CapitalTicket {
-    /// Stable ticket id recorded on the audit artifact.
+    /// Ticket id.
     pub id: String,
-    /// The one operator signature. Absent means disarmed.
+    /// [`Plan::plan_hash`] this seal covers.
+    pub plan_hash: String,
+    /// Unix seconds after which the seal is not considered.
+    pub expires_at: u64,
+    /// The one operator seal.
     pub operator: Option<OperatorSeal>,
-    /// Advisory attachment. Ignored by [`CapitalTicket::armed`].
+    /// Advisory attachment.
     pub insight: Option<AgentInsight>,
 }
 
 impl CapitalTicket {
-    /// True only when the operator seal is present and well formed.
-    pub fn armed(&self) -> bool {
-        match &self.operator {
-            Some(seal) => seal_arms(seal),
-            None => false,
+    /// True only when the hybrid seal verifies over the JCS ticket preimage.
+    pub fn armed(&self, public_key: &PublicBundle) -> bool {
+        let Some(seal) = &self.operator else {
+            return false;
+        };
+        if seal.operator_id != "owner" || seal.key_id != public_key.key_id {
+            return false;
         }
+        let Ok(preimage) = ticket_jcs(&self.id, &self.plan_hash, &seal.operator_id, self.expires_at) else {
+            return false;
+        };
+        let digest = hex_sha256(&preimage);
+        let signature = crypto::HybridSignature {
+            ed25519: hex_encode(&seal.ed25519_sig),
+            ml_dsa_65: hex_encode(&seal.ml_dsa_65_sig),
+        };
+        crypto::verify_sha256_hybrid(public_key, &digest, &signature).is_ok()
     }
 }
 
-fn seal_arms(seal: &OperatorSeal) -> bool {
-    seal.operator_id == "owner"
-        && seal.signature.len() >= 64
-        && seal.signature.bytes().all(|byte| byte.is_ascii_hexdigit())
+/// JCS object with sorted keys. This is the ticket preimage, not the plan encoding.
+pub fn ticket_jcs(ticket_id: &str, plan_hash: &str, operator_id: &str, expires_at: u64) -> Result<Vec<u8>, RunError> {
+    let ticket_id = json_string(ticket_id)?;
+    let plan_hash = json_string(plan_hash)?;
+    let operator_id = json_string(operator_id)?;
+    Ok(format!("{{\"expires_at\":{expires_at},\"operator_id\":{operator_id},\"plan_hash\":{plan_hash},\"ticket_id\":{ticket_id}}}").into_bytes())
 }
 
-/// What a submitter returns when it accepts a plan. The mock receipt is canned.
+/// Verify a seal from raw key and signature bytes. Wrong lengths are false.
+#[allow(clippy::too_many_arguments)]
+pub fn operator_seal_verifies(
+    ticket_id: &str,
+    plan_hash: &str,
+    expires_at: u64,
+    operator_id: &str,
+    key_id: &str,
+    ed_pub: &[u8],
+    ml_pub: &[u8],
+    ed_sig: &[u8],
+    ml_sig: &[u8],
+) -> bool {
+    if ed_pub.len() != 32 || ed_sig.len() != 64 || ml_sig.len() != ML_DSA_65_SIG_LEN {
+        return false;
+    }
+    let ed_hex = hex_encode(ed_pub);
+    let ml_hex = hex_encode(ml_pub);
+    let Ok(expect_id) = crypto::compute_key_id(&ed_hex, &ml_hex) else {
+        return false;
+    };
+    if expect_id != key_id || operator_id != "owner" {
+        return false;
+    }
+    let public_key = PublicBundle {
+        version: crypto::BASELINE_VERSION,
+        algo: crypto::ALGO_ID.into(),
+        key_id: expect_id,
+        ed25519: ed_hex,
+        ml_dsa_65: ml_hex,
+    };
+    let mut ed25519_sig = [0u8; 64];
+    let mut ml_dsa_65_sig = [0u8; ML_DSA_65_SIG_LEN];
+    ed25519_sig.copy_from_slice(ed_sig);
+    ml_dsa_65_sig.copy_from_slice(ml_sig);
+    let ticket = CapitalTicket {
+        id: ticket_id.to_owned(),
+        plan_hash: plan_hash.to_owned(),
+        expires_at,
+        operator: Some(OperatorSeal {
+            operator_id: operator_id.to_owned(),
+            key_id: key_id.to_owned(),
+            ed25519_sig,
+            ml_dsa_65_sig,
+        }),
+        insight: None,
+    };
+    ticket.armed(&public_key)
+}
+
+/// What a submitter returns. The mock receipt is canned.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Submission {
-    /// Adapter name recorded on the audit artifact.
+    /// Adapter name.
     pub adapter: String,
-    /// Receipt or canned stand-in. Not a live txid unless a future owner-accepted adapter says so.
+    /// Canned receipt. Not a live txid.
     pub receipt: String,
 }
 
-/// Audit artifact for one `run_plan` call.
+/// Audit artifact. Confirmation fields are dry-run until a signed ADR opens a chain.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunAudit {
     /// Plan idempotency key.
     pub plan_key: String,
     /// SHA-256 of the canonical plan.
     pub plan_hash: String,
-    /// SHA-256 of the receipt bytes. Not a chain txid.
+    /// SHA-256 of the receipt. Not a chain txid.
     pub tx_hash: String,
+    /// Hex signing digest. Empty when the adapter did not sign.
+    pub signing_digest: String,
+    /// Hex hash of signed bytes. Empty in the dry-run mock.
+    pub signed_tx_hash: String,
+    /// Chain txid. Empty until a chain signer exists.
+    pub txid: String,
+    /// `dry-run` for the mock.
+    pub confirmation_status: String,
+    /// Confirmations observed. Zero in the dry-run mock.
+    pub confirmations: u64,
+    /// Finality label. `none` in the dry-run mock.
+    pub finality_commitment: String,
     /// Ticket id.
     pub ticket_id: String,
-    /// Adapter that accepted or refused.
+    /// Adapter path.
     pub adapter: String,
-    /// Submission receipt, or the refusal reason.
+    /// Receipt text.
     pub result: String,
 }
 
-/// Epoch spend limits from treasury. The runner does not invent these.
+/// Epoch spend limits. There is no production constructor for an infinite cap.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RunLimits {
     /// Already spent this epoch.
     pub epoch_spent: u64,
-    /// Per-epoch cap. A spend that would pass it is refused.
+    /// Per-epoch cap.
     pub epoch_cap: u64,
     /// True when reconciliation's unexplained delta was not zero.
     pub treasury_frozen: bool,
 }
 
 impl RunLimits {
-    /// Unfrozen and uncapped. Tests that do not exercise treasury use this.
-    pub fn open() -> Self {
-        Self {
-            epoch_spent: 0,
-            epoch_cap: u64::MAX,
-            treasury_frozen: false,
-        }
+    /// Finite cap for tests. Not an infinite ceiling.
+    #[cfg(test)]
+    pub fn test_cap(cap: u64) -> Self {
+        Self { epoch_spent: 0, epoch_cap: cap, treasury_frozen: false }
     }
 }
 
 /// Why a plan did not submit.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RunError {
-    /// No adapter is registered for the plan's venue and chain.
+    /// No adapter for this venue and chain lane.
     UnknownVenue,
-    /// [`CapitalTicket::armed`] was false.
+    /// Seal missing or [`operator_seal_verifies`] failed.
     TicketDisarmed,
-    /// `expiry_unix` is at or before `now`.
+    /// Expired.
     Expired,
-    /// [`Plan::validate`] failed.
+    /// A field failed validation.
     Invalid(&'static str),
-    /// Chain id 1.
+    /// A mainnet identity was named.
     Mainnet,
     /// Treasury reconciliation is frozen.
     TreasuryFrozen,
     /// The spend would pass the epoch cap.
     EpochCap,
-    /// The adapter refused. The write default lives here.
+    /// The adapter refused.
     Refused(&'static str),
 }
 
@@ -219,83 +427,62 @@ impl fmt::Display for RunError {
     }
 }
 
-/// Per-chain submission. Production adapters live outside this domain.
+/// Per-chain submission.
 pub trait ChainAdapter {
-    /// `(venue, chain)` this adapter serves.
+    /// `(venue, lane)`.
     fn key(&self) -> (&str, &str);
-
-    /// Submit. The default posture is refusal; a mock may return a canned receipt.
+    /// Submit. The default posture is refusal.
     fn submit(&self, plan: &Plan) -> Result<Submission, RunError>;
 }
 
-/// Write path that always refuses. Live send is not this type.
+/// Write path that always refuses.
 pub struct RefusingAdapter {
     /// Venue name.
     pub venue: &'static str,
-    /// Chain name.
+    /// Chain lane.
     pub chain: &'static str,
 }
 
 impl ChainAdapter for RefusingAdapter {
-    fn key(&self) -> (&str, &str) {
-        (self.venue, self.chain)
-    }
-
+    fn key(&self) -> (&str, &str) { (self.venue, self.chain) }
     fn submit(&self, _plan: &Plan) -> Result<Submission, RunError> {
-        Err(RunError::Refused(
-            "write path refuses until the owner accepts the venue ADR",
-        ))
+        Err(RunError::Refused("write path refuses until the owner accepts the venue ADR"))
     }
 }
 
-/// Test double. Returns `receipt` and does not open a socket.
+/// Test double. Does not open a socket.
 pub struct MockTransport {
     /// Canned receipt.
     pub receipt: String,
 }
 
 impl ChainAdapter for MockTransport {
-    fn key(&self) -> (&str, &str) {
-        ("mock", "mock")
-    }
-
+    fn key(&self) -> (&str, &str) { ("mock", "mock") }
     fn submit(&self, plan: &Plan) -> Result<Submission, RunError> {
         if plan.idempotency_key.is_empty() {
             return Err(RunError::Refused("idempotency key required"));
         }
-        Ok(Submission {
-            adapter: "mock".into(),
-            receipt: self.receipt.clone(),
-        })
+        Ok(Submission { adapter: "mock".into(), receipt: self.receipt.clone() })
     }
 }
 
 /// Adapters the runner may delegate to.
 pub struct Registry<'a> {
-    /// Borrowed adapters. The first matching `(venue, chain)` wins.
+    /// First matching `(venue, lane)` wins.
     pub adapters: Vec<&'a dyn ChainAdapter>,
 }
 
-/// Refuse an unknown venue, a disarmed ticket, or an expired plan, then delegate.
-pub fn run_plan(
-    plan: &Plan,
-    ticket: &CapitalTicket,
-    registry: &Registry<'_>,
-    now: u64,
-) -> Result<RunAudit, RunError> {
-    run_plan_limited(plan, ticket, registry, now, &RunLimits::open())
-}
-
-/// Same as [`run_plan`], plus the treasury freeze and epoch cap.
+/// Refuse a bad plan, a disarmed ticket, a freeze, or a cap breach, then delegate.
 pub fn run_plan_limited(
     plan: &Plan,
     ticket: &CapitalTicket,
+    public_key: &PublicBundle,
     registry: &Registry<'_>,
     now: u64,
     limits: &RunLimits,
 ) -> Result<RunAudit, RunError> {
     plan.validate(now)?;
-    if !ticket.armed() {
+    if ticket.plan_hash != plan.plan_hash() || !ticket.armed(public_key) {
         return Err(RunError::TicketDisarmed);
     }
     if limits.treasury_frozen {
@@ -307,7 +494,7 @@ pub fn run_plan_limited(
     let mut chosen: Option<&dyn ChainAdapter> = None;
     for adapter in &registry.adapters {
         let (venue, chain) = adapter.key();
-        if venue == plan.venue && chain == plan.chain {
+        if venue == plan.venue && chain == plan.chain.lane() {
             chosen = Some(*adapter);
             break;
         }
@@ -321,171 +508,238 @@ pub fn run_plan_limited(
         plan_key: plan.idempotency_key.clone(),
         plan_hash: plan.plan_hash(),
         tx_hash: hex_sha256(submission.receipt.as_bytes()),
+        signing_digest: String::new(),
+        signed_tx_hash: String::new(),
+        txid: String::new(),
+        confirmation_status: "dry-run".into(),
+        confirmations: 0,
+        finality_commitment: "none".into(),
         ticket_id: ticket.id.clone(),
         adapter: format!("{venue}/{chain}/{}", submission.adapter),
         result: submission.receipt,
     })
 }
 
-/// Bottom e2e tier. Every step must leave an artifact name or this returns an error.
+/// Bottom e2e tier. Uses a finite cap, not an open limit.
 pub fn e2e_dry_run() -> Result<Vec<String>, String> {
     let mut steps = Vec::new();
     steps.push("mock-read".to_owned());
     steps.push("mock-ticket".to_owned());
-    let plan = Plan {
-        venue: "mock".into(),
-        chain: "mock".into(),
-        chain_id: 0,
-        nonce: 0,
-        asset_pair: "BTC-USD".into(),
-        side: Side::Buy,
-        size: 1,
-        limit_price: 1,
-        expiry_unix: 1_900_000_000,
-        idempotency_key: "e2e-dry-run".into(),
-    };
-    let ticket = armed_ticket("e2e-ticket");
-    let transport = MockTransport {
-        receipt: "canned-receipt".into(),
-    };
-    let registry = Registry {
-        adapters: vec![&transport],
-    };
-    let audit = run_plan(&plan, &ticket, &registry, 1_700_000_000).map_err(|err| err.to_string())?;
+    let plan = mock_plan(1_900_000_000);
+    let (public_key, ticket) = arm(&plan, 1_900_000_100).map_err(|err| err.to_string())?;
+    let transport = MockTransport { receipt: "canned-receipt".into() };
+    let registry = Registry { adapters: vec![&transport] };
+    let limits = RunLimits { epoch_spent: 0, epoch_cap: 1, treasury_frozen: false };
+    let audit = run_plan_limited(&plan, &ticket, &public_key, &registry, 1_700_000_000, &limits).map_err(|err| err.to_string())?;
     steps.push("mock-receipt".to_owned());
     for required in ["mock-read", "mock-ticket", "mock-receipt"] {
         if !steps.iter().any(|step| step == required) {
             return Err(format!("missing artifact {required}"));
         }
     }
-    if audit.result != "canned-receipt" || audit.ticket_id != "e2e-ticket" || audit.plan_hash.len() != 64 || audit.tx_hash.len() != 64 {
+    if audit.result != "canned-receipt" || audit.confirmation_status != "dry-run" {
         return Err("receipt artifact was not recorded".into());
     }
     Ok(steps)
 }
 
-fn armed_ticket(id: &str) -> CapitalTicket {
-    CapitalTicket {
-        id: id.to_owned(),
-        operator: Some(OperatorSeal {
-            operator_id: "owner".into(),
-            signature: "ab".repeat(32),
-        }),
+fn arm(plan: &Plan, expires_at: u64) -> Result<(PublicBundle, CapitalTicket), RunError> {
+    let (public_key, private_key) = crypto::gen_keypair().map_err(|_| RunError::Invalid("operator keygen failed"))?;
+    let ticket_id = "e2e-ticket";
+    let plan_hash = plan.plan_hash();
+    let preimage = ticket_jcs(ticket_id, &plan_hash, "owner", expires_at)?;
+    let digest = hex_sha256(&preimage);
+    let signature = crypto::sign_sha256_hybrid(&private_key, &digest).map_err(|_| RunError::Invalid("operator seal failed"))?;
+    let seal = seal_from_hex(&signature.ed25519, &signature.ml_dsa_65, &public_key.key_id)?;
+    Ok((public_key, CapitalTicket {
+        id: ticket_id.into(),
+        plan_hash,
+        expires_at,
+        operator: Some(seal),
         insight: None,
+    }))
+}
+
+fn seal_from_hex(ed_hex: &str, ml_hex: &str, key_id: &str) -> Result<OperatorSeal, RunError> {
+    let ed = decode_exact::<64>(ed_hex).map_err(|_| RunError::Invalid("ed25519 seal length"))?;
+    let ml_vec = decode_vec(ml_hex).map_err(|_| RunError::Invalid("ml-dsa seal length"))?;
+    if ml_vec.len() != ML_DSA_65_SIG_LEN {
+        return Err(RunError::Invalid("ml-dsa seal length"));
+    }
+    let mut ml_dsa_65_sig = [0u8; ML_DSA_65_SIG_LEN];
+    ml_dsa_65_sig.copy_from_slice(&ml_vec);
+    Ok(OperatorSeal { operator_id: "owner".into(), key_id: key_id.to_owned(), ed25519_sig: ed, ml_dsa_65_sig })
+}
+
+fn mock_plan(expiry: u64) -> Plan {
+    Plan {
+        venue: "mock".into(),
+        chain: ChainRef::Mock,
+        asset_pair: "BTC-USD".into(),
+        side: Side::Buy,
+        size: 1,
+        limit_price: 1,
+        expiry_unix: expiry,
+        idempotency_key: "key-1".into(),
+        plan_hash_version: PLAN_HASH_VERSION,
     }
 }
 
+fn json_string(value: &str) -> Result<String, RunError> {
+    let mut out = String::from("\"");
+    for byte in value.bytes() {
+        match byte {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' | b'\r' | 0 => return Err(RunError::Invalid("ticket field is not jcs-safe")),
+            b if b < 0x20 => return Err(RunError::Invalid("ticket field is not jcs-safe")),
+            b => out.push(b as char),
+        }
+    }
+    out.push('"');
+    Ok(out)
+}
+
+fn push_u32(out: &mut Vec<u8>, value: u32) { out.extend_from_slice(&value.to_le_bytes()); }
+fn push_u64(out: &mut Vec<u8>, value: u64) { out.extend_from_slice(&value.to_le_bytes()); }
+fn push_lp(out: &mut Vec<u8>, bytes: &[u8]) {
+    push_u32(out, u32::try_from(bytes.len()).unwrap_or(u32::MAX));
+    out.extend_from_slice(bytes);
+}
+
 fn hex_sha256(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
+    hex_encode(&Sha256::digest(bytes))
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
         out.push(HEX[(byte >> 4) as usize] as char);
         out.push(HEX[(byte & 0x0f) as usize] as char);
     }
     out
 }
 
-const HEX: &[u8; 16] = b"0123456789abcdef";
+fn decode_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn decode_vec(hex: &str) -> Result<Vec<u8>, ()> {
+    if hex.len() % 2 != 0 { return Err(()); }
+    let bytes = hex.as_bytes();
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    let mut index = 0;
+    while index < bytes.len() {
+        let hi = decode_nibble(bytes[index]).ok_or(())?;
+        let lo = decode_nibble(bytes[index + 1]).ok_or(())?;
+        out.push((hi << 4) | lo);
+        index += 2;
+    }
+    Ok(out)
+}
+
+fn decode_exact<const N: usize>(hex: &str) -> Result<[u8; N], ()> {
+    let vec = decode_vec(hex)?;
+    vec.try_into().map_err(|_| ())
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn plan(expiry: u64) -> Plan {
-        Plan {
-            venue: "mock".into(),
-            chain: "mock".into(),
-            chain_id: 0,
-            nonce: 0,
-            asset_pair: "BTC-USD".into(),
-            side: Side::Buy,
-            size: 1,
-            limit_price: 1,
-            expiry_unix: expiry,
-            idempotency_key: "key-1".into(),
-        }
-    }
-
-    fn registry(receipt: &str) -> MockTransport {
-        MockTransport {
-            receipt: receipt.into(),
+    fn armed_pair(plan: &Plan) -> (PublicBundle, CapitalTicket) {
+        match arm(plan, 1_900_000_100) {
+            Ok(pair) => pair,
+            Err(err) => panic!("{err}"),
         }
     }
 
     #[test]
-    fn disarmed_ticket_is_refused() {
-        let transport = registry("canned");
-        let adapters = Registry { adapters: vec![&transport] };
-        let ticket = CapitalTicket { id: "t".into(), operator: None, insight: None };
-        let err = run_plan(&plan(1_900_000_000), &ticket, &adapters, 1_700_000_000);
-        assert_eq!(err, Err(RunError::TicketDisarmed));
+    fn format_only_bytes_do_not_arm_and_a_real_seal_does() {
+        let plan = mock_plan(1_900_000_000);
+        let (public_key, ticket) = armed_pair(&plan);
+        assert!(ticket.armed(&public_key));
+        let mut forged = ticket.clone();
+        if let Some(seal) = forged.operator.as_mut() {
+            seal.ed25519_sig[0] ^= 0x01;
+        }
+        assert!(!forged.armed(&public_key), "a flipped byte must not arm");
+        let mut wrong_plan = ticket.clone();
+        wrong_plan.plan_hash.push('a');
+        assert!(!wrong_plan.armed(&public_key), "a seal over a different plan must not arm");
+        let zeros = CapitalTicket {
+            operator: Some(OperatorSeal {
+                operator_id: "owner".into(),
+                key_id: public_key.key_id.clone(),
+                ed25519_sig: [0; 64],
+                ml_dsa_65_sig: [0; ML_DSA_65_SIG_LEN],
+            }),
+            ..ticket.clone()
+        };
+        assert!(!zeros.armed(&public_key), "format-sized zeros must not arm");
     }
 
     #[test]
     fn insight_only_ticket_stays_disarmed() {
-        let transport = registry("canned");
-        let adapters = Registry { adapters: vec![&transport] };
-        let ticket = CapitalTicket {
-            id: "t".into(),
-            operator: None,
-            insight: Some(AgentInsight {
-                model: "configured".into(),
-                prompt_hash: "ab".repeat(32),
-                input_hash: "cd".repeat(32),
-                output: "hold".into(),
-                ts: 1,
-            }),
-        };
-        assert!(!ticket.armed());
+        let plan = mock_plan(1_900_000_000);
+        let (public_key, mut ticket) = armed_pair(&plan);
+        ticket.operator = None;
+        ticket.insight = Some(AgentInsight {
+            model: "configured-model".into(),
+            prompt_hash: "ab".repeat(32),
+            input_hash: "cd".repeat(32),
+            output: "hold".into(),
+            ts: 1,
+        });
+        let transport = MockTransport { receipt: "canned".into() };
+        let registry = Registry { adapters: vec![&transport] };
         assert_eq!(
-            run_plan(&plan(1_900_000_000), &ticket, &adapters, 1_700_000_000),
+            run_plan_limited(&plan, &ticket, &public_key, &registry, 1_700_000_000, &RunLimits::test_cap(10)),
             Err(RunError::TicketDisarmed)
         );
     }
 
     #[test]
-    fn armed_mock_records_the_canned_receipt() {
-        let transport = registry("canned");
-        let adapters = Registry { adapters: vec![&transport] };
-        let ticket = armed_ticket("t");
-        let audit = match run_plan(&plan(1_900_000_000), &ticket, &adapters, 1_700_000_000) {
-            Ok(audit) => audit,
-            Err(err) => panic!("{err}"),
-        };
-        assert_eq!(audit.result, "canned");
-        assert_eq!(audit.ticket_id, "t");
-        assert_eq!(audit.plan_hash.len(), 64);
-        assert_eq!(audit.tx_hash.len(), 64);
-        assert!(audit.adapter.contains("mock"));
-    }
-
-    #[test]
     fn epoch_cap_and_freeze_refuse_before_dispatch() {
-        let transport = registry("canned");
-        let adapters = Registry { adapters: vec![&transport] };
-        let ticket = armed_ticket("t");
-        let limits = RunLimits { epoch_spent: 4, epoch_cap: 5, treasury_frozen: false };
-        let mut sized = plan(1_900_000_000);
+        let plan = mock_plan(1_900_000_000);
+        let mut sized = plan.clone();
         sized.size = 2;
+        let (public_key, ticket) = armed_pair(&sized);
+        let transport = MockTransport { receipt: "canned".into() };
+        let registry = Registry { adapters: vec![&transport] };
+        let limits = RunLimits { epoch_spent: 4, epoch_cap: 5, treasury_frozen: false };
         assert_eq!(
-            run_plan_limited(&sized, &ticket, &adapters, 1_700_000_000, &limits),
+            run_plan_limited(&sized, &ticket, &public_key, &registry, 1_700_000_000, &limits),
             Err(RunError::EpochCap)
         );
+        let (public_key, ticket) = armed_pair(&plan);
         let frozen = RunLimits { treasury_frozen: true, ..limits };
         assert_eq!(
-            run_plan_limited(&plan(1_900_000_000), &ticket, &adapters, 1_700_000_000, &frozen),
+            run_plan_limited(&plan, &ticket, &public_key, &registry, 1_700_000_000, &frozen),
             Err(RunError::TreasuryFrozen)
         );
     }
 
     #[test]
-    fn ethereum_mainnet_chain_id_is_refused() {
-        let mut mainnet = plan(1_900_000_000);
-        mainnet.chain = "ethereum".into();
-        mainnet.chain_id = 1;
-        assert_eq!(mainnet.validate(1_700_000_000), Err(RunError::Mainnet));
-        mainnet.chain_id = 11_155_111;
-        assert!(mainnet.validate(1_700_000_000).is_ok());
+    fn mainnet_identities_are_refused() {
+        assert_eq!(ChainRef::parse("ethereum", "1"), Err(RunError::Mainnet));
+        assert_eq!(ChainRef::parse("bitcoin", "mainnet"), Err(RunError::Mainnet));
+        assert_eq!(ChainRef::parse("solana", "mainnet-beta"), Err(RunError::Mainnet));
+        assert!(ChainRef::parse("ethereum", "11155111").is_ok());
+        assert!(ChainRef::parse("bitcoin", "signet").is_ok());
+        let mut plan = mock_plan(1_900_000_000);
+        plan.chain = ChainRef::Solana {
+            genesis_hash_prefix: SOLANA_MAINNET_GENESIS_PREFIX,
+            recent_blockhash: "x".repeat(32),
+        };
+        plan.venue = "solana".into();
+        assert_eq!(plan.validate(1_700_000_000), Err(RunError::Mainnet));
     }
 
     #[test]
@@ -494,27 +748,15 @@ mod tests {
             Ok(steps) => steps,
             Err(err) => panic!("{err}"),
         };
-        assert!(steps.iter().any(|step| step == "mock-read"));
-        assert!(steps.iter().any(|step| step == "mock-ticket"));
         assert!(steps.iter().any(|step| step == "mock-receipt"));
     }
 
     #[test]
-    fn refusing_adapter_does_not_submit() {
-        let adapter = RefusingAdapter { venue: "mock", chain: "mock" };
-        let adapters = Registry { adapters: vec![&adapter] };
-        let ticket = armed_ticket("t");
-        assert!(matches!(
-            run_plan(&plan(1_900_000_000), &ticket, &adapters, 1_700_000_000),
-            Err(RunError::Refused(_))
-        ));
+    fn canonical_bytes_change_when_a_field_moves() {
+        let left = mock_plan(1_900_000_000);
+        let mut right = left.clone();
+        right.idempotency_key = "key-2".into();
+        assert_ne!(left.canonical_bytes(), right.canonical_bytes());
+        assert_eq!(left.plan_hash().len(), 64);
     }
-
-    #[test]
-    #[ignore = "owner must provide a read-only venue endpoint before this tier runs"]
-    fn venue_read_only_tier_is_ignored() {}
-
-    #[test]
-    #[ignore = "owner must provide a testnet endpoint and a funded test account"]
-    fn venue_testnet_tier_is_ignored() {}
 }

@@ -610,8 +610,12 @@ dependencies = [
 name = "domain-execution"
 version = "0.1.0"
 dependencies = [
+ "adapter-integrity",
+ "aws-lc-rs",
  "domain-foundation",
+ "ed25519-dalek",
  "sha2",
+ "sha3",
 ]
 
 [[package]]
@@ -622,6 +626,8 @@ version = "0.1.0"
 name = "domain-gateway"
 version = "0.1.0"
 dependencies = [
+ "adapter-integrity",
+ "domain-execution",
  "domain-foundation",
  "port-model",
  "sha2",

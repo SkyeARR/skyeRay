@@ -18,7 +18,6 @@ Advanced raise: `structured_outputs: false` stays distinguishable from `true` af
 
 No new HTTP client and no new model SDK are added. Callers pass bytes in. Wiring a live client is a later ADR acceptance plus a dependency review.
 
-## Open questions
+## Amendment (final directive, still proposed)
 
-* What is the cost ceiling per role, in the vendor's unit?
-* Which golden set does the owner want frozen for the first evaluation?
+`can_execute_role` is the backend split. `grok_bot_connector` returns false and is an insight channel. `prompt_hash` is the single function `model_path::prompt_hash` (ADR 0009). `structured_outputs: false` stays distinguishable from `true`. Fallback is an explicit field, not an implicit retry. Per-role cost ceiling and the golden set remain owner inputs; the harness counts schema conformance and does not call a network. This amendment does not change Status.

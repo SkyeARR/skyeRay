@@ -68,6 +68,7 @@ enum ApiRoute {
     TicketGet,
     TicketInsight,
     TicketSign,
+    TicketOutput,
 }
 
 fn parse_route(method: Method, path: &str) -> Option<ApiRoute> {
@@ -108,9 +109,20 @@ fn parse_route(method: Method, path: &str) -> Option<ApiRoute> {
 }
 
 fn ticket_route(method: Method, path: &str) -> Option<ApiRoute> {
+    if path.contains("//") {
+        return None;
+    }
     let rest = path.strip_prefix("/ticket/")?;
-    if method == Method::Get && crate::ticket_desk::id_ok(rest) {
-        return Some(ApiRoute::TicketGet);
+    if method == Method::Get {
+        if let Some(id) = rest.strip_suffix("/output") {
+            let id = id.strip_suffix('/').unwrap_or(id);
+            if crate::ticket_desk::id_ok(id) {
+                return Some(ApiRoute::TicketOutput);
+            }
+        }
+        if crate::ticket_desk::id_ok(rest) {
+            return Some(ApiRoute::TicketGet);
+        }
     }
     if method == Method::Post {
         if let Some(id) = rest.strip_suffix("/insight") {
@@ -145,7 +157,8 @@ fn route_requires_operator(route: ApiRoute) -> bool {
         | ApiRoute::AgentMission
         | ApiRoute::AgentExplore
         | ApiRoute::EvolutionPropose
-        | ApiRoute::TicketSign => true,
+        | ApiRoute::TicketSign
+        | ApiRoute::TicketOutput => true,
         ApiRoute::Status
         | ApiRoute::Health
         | ApiRoute::Regime
@@ -175,6 +188,10 @@ const MIN_OPERATOR_GRANT_BYTES: usize = 32;
     #[doc = "Cors origin."] pub cors_origin: String,
     #[doc = "Api key."] pub api_key: Option<String>,
     #[doc = "Operator grant."] pub operator_grant: Option<String>,
+    /// Hex Ed25519 operator verifying key. Both halves or neither.
+    pub operator_ed25519_hex: Option<String>,
+    /// Hex ML-DSA-65 operator verifying key. Both halves or neither.
+    pub operator_ml_dsa_65_hex: Option<String>,
     #[doc = "Request body limit."] pub request_body_limit: usize,
     #[doc = "Request body timeout."] pub request_body_timeout: Duration,
     #[doc = "Post requests per second."] pub post_requests_per_second: u32,
@@ -186,6 +203,7 @@ const MIN_OPERATOR_GRANT_BYTES: usize = 32;
 impl Default for ApiPolicy {
     fn default() -> Self {
         Self { cors_origin: String::new(), api_key: None, operator_grant: None,
+            operator_ed25519_hex: None, operator_ml_dsa_65_hex: None,
             request_body_limit: 64_000,
             request_body_timeout: Duration::from_secs(5),
             post_requests_per_second: 5,
@@ -292,10 +310,14 @@ impl skyear_api {
             _ => return Err(ApiError { status: 500,
                 message: "operator grant must be at least 32 bytes".into() }),
         }
+        let tickets = crate::ticket_desk::Desk::from_hex_keys(
+            policy.operator_ed25519_hex.as_deref(),
+            policy.operator_ml_dsa_65_hex.as_deref(),
+        ).map_err(|message| ApiError { status: 500, message: message.into() })?;
         Ok(Self { journal, policy, state: Mutex::new(State {
             modules: HashMap::new(), buckets: HashMap::new(), running: false,
             shutting_down: false, total_requests: 0, errors: 0,
-            tickets: crate::ticket_desk::Desk::new() }),
+            tickets }),
             started: Instant::now() })
     }
 
@@ -406,33 +428,57 @@ impl skyear_api {
             ApiRoute::TicketGet => self.ticket_get(path),
             ApiRoute::TicketInsight => self.ticket_insight(path, &request.body),
             ApiRoute::TicketSign => self.ticket_sign(path, &request.body),
+            ApiRoute::TicketOutput => self.ticket_output(path),
         }
     }
 
     fn ticket_get(&self, path: &str) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
         let id = path.strip_prefix("/ticket/").ok_or_else(|| ApiError { status: 404, message: "not found".into() })?;
         let state = self.state.lock().map_err(|_| internal("API lock poisoned"))?;
+        let (ed_pub, ml_pub) = state.tickets.public_keys();
         let ticket = state.tickets.get(id).ok_or_else(|| ApiError { status: 404, message: "ticket not found".into() })?;
-        Ok((200, ticket_body(ticket)))
+        let armed = ticket.armed(&ed_pub, &ml_pub);
+        Ok((200, ticket_body(ticket, armed)))
+    }
+
+    fn ticket_output(&self, path: &str) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
+        let id = ticket_id_before(path, "/output")?;
+        let state = self.state.lock().map_err(|_| internal("API lock poisoned"))?;
+        let ticket = state.tickets.get(id).ok_or_else(|| ApiError { status: 404, message: "ticket not found".into() })?;
+        let output = ticket.insights.last().map(|insight| insight.output.clone()).unwrap_or_default();
+        if output.is_empty() && ticket.insights.is_empty() {
+            return Err(ApiError { status: 404, message: "ticket not found".into() });
+        }
+        Ok((200, BTreeMap::from([("output".into(), Value::Text(output))])))
     }
 
     fn ticket_insight(&self, path: &str, body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
         let id = ticket_id_before(path, "/insight")?;
         let insight = insight_from(body)?;
         let mut state = self.state.lock().map_err(|_| internal("API lock poisoned"))?;
+        let (ed_pub, ml_pub) = state.tickets.public_keys();
         let ticket = state.tickets.add_insight(id, insight).map_err(|message| ApiError { status: 422, message: message.into() })?;
-        Ok((200, ticket_body(ticket)))
+        let armed = ticket.armed(&ed_pub, &ml_pub);
+        Ok((200, ticket_body(ticket, armed)))
     }
 
     fn ticket_sign(&self, path: &str, body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
         let id = ticket_id_before(path, "/sign")?;
-        let signature = match body.get("signature") {
-            Some(Value::Text(text)) => text.clone(),
-            _ => return Err(ApiError { status: 422, message: "missing fields: signature".into() }),
+        let plan_hash = text_field(body, "plan_hash")?;
+        let operator_id = text_field(body, "operator_id")?;
+        let key_id = text_field(body, "key_id")?;
+        let expires_at = match body.get("expires_at") {
+            Some(Value::Integer(value)) if *value >= 0 => *value as u64,
+            _ => return Err(ApiError { status: 422, message: "missing fields: expires_at".into() }),
         };
+        let ed = crate::ticket_desk::decode_hex(&text_field(body, "ed25519_sig")?).ok_or(ApiError { status: 422, message: "signature rejected".into() })?;
+        let ml = crate::ticket_desk::decode_hex(&text_field(body, "ml_dsa_65_sig")?).ok_or(ApiError { status: 422, message: "signature rejected".into() })?;
         let mut state = self.state.lock().map_err(|_| internal("API lock poisoned"))?;
-        let ticket = state.tickets.sign(id, &signature).map_err(|message| ApiError { status: 422, message: message.into() })?;
-        Ok((200, ticket_body(ticket)))
+        let (ed_pub, ml_pub) = state.tickets.public_keys();
+        let ticket = state.tickets.sign(id, &plan_hash, &operator_id, &key_id, expires_at, &ed, &ml)
+            .map_err(|message| ApiError { status: 422, message: message.into() })?;
+        let armed = ticket.armed(&ed_pub, &ml_pub);
+        Ok((200, ticket_body(ticket, armed)))
     }
 
     fn call(&self,module:&str,operation:&str,body:&BTreeMap<String,Value>)
@@ -490,31 +536,74 @@ fn ticket_id_before<'a>(path: &'a str, suffix: &str) -> Result<&'a str, ApiError
     if crate::ticket_desk::id_ok(id) { Ok(id) } else { Err(ApiError { status: 404, message: "not found".into() }) }
 }
 
-fn insight_from(body: &BTreeMap<String, Value>) -> Result<crate::ticket_desk::AgentInsight, ApiError> {
-    fn text<'a>(body: &'a BTreeMap<String, Value>, key: &str) -> Result<&'a str, ApiError> {
-        match body.get(key) {
-            Some(Value::Text(value)) if !value.is_empty() => Ok(value),
-            _ => Err(ApiError { status: 422, message: format!("missing fields: {key}") }),
-        }
+fn text_field(body: &BTreeMap<String, Value>, key: &str) -> Result<String, ApiError> {
+    match body.get(key) {
+        Some(Value::Text(value)) if !value.is_empty() => Ok(value.clone()),
+        _ => Err(ApiError { status: 422, message: format!("missing fields: {key}") }),
     }
+}
+
+fn insight_from(body: &BTreeMap<String, Value>) -> Result<crate::ticket_desk::AgentInsight, ApiError> {
     let ts = match body.get("ts") {
         Some(Value::Integer(value)) if *value >= 0 => *value as u64,
         _ => return Err(ApiError { status: 422, message: "missing fields: ts".into() }),
     };
+    let structured_outputs = match body.get("structured_outputs") {
+        Some(Value::Bool(value)) => *value,
+        _ => return Err(ApiError { status: 422, message: "missing fields: structured_outputs".into() }),
+    };
+    let prompt_hash = text_field(body, "prompt_hash")?;
+    if let Some(Value::Text(prompt)) = body.get("prompt") {
+        if domain_execution::model_path::prompt_hash(prompt.as_bytes()) != prompt_hash {
+            return Err(ApiError { status: 422, message: "insight rejected".into() });
+        }
+    }
+    let tool_result_hashes = match body.get("tool_result_hashes") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => {
+            let mut hashes = Vec::new();
+            for item in items {
+                match item {
+                    Value::Text(hash) => hashes.push(hash.clone()),
+                    _ => return Err(ApiError { status: 422, message: "insight rejected".into() }),
+                }
+            }
+            hashes
+        }
+        Some(_) => return Err(ApiError { status: 422, message: "insight rejected".into() }),
+    };
     Ok(crate::ticket_desk::AgentInsight {
-        model: text(body, "model")?.to_owned(),
-        prompt_hash: text(body, "prompt_hash")?.to_owned(),
-        input_hash: text(body, "input_hash")?.to_owned(),
-        output: text(body, "output")?.to_owned(),
+        model: text_field(body, "model")?,
+        prompt_hash,
+        input_hash: text_field(body, "input_hash")?,
+        output: text_field(body, "output")?,
+        output_hash: text_field(body, "output_hash")?,
+        raw_hash: text_field(body, "raw_hash")?,
+        structured_outputs,
+        tool_result_hashes,
+        prompt_template_id: text_field(body, "prompt_template_id")?,
+        prompt_template_version: text_field(body, "prompt_template_version")?,
+        schema_id: text_field(body, "schema_id")?,
         ts,
     })
 }
 
-fn ticket_body(ticket: &crate::ticket_desk::Ticket) -> BTreeMap<String, Value> {
+fn ticket_body(ticket: &crate::ticket_desk::Ticket, armed: bool) -> BTreeMap<String, Value> {
+    let mut insights = Vec::new();
+    for insight in &ticket.insights {
+        let mut item = BTreeMap::new();
+        item.insert("model".into(), Value::Text(insight.model.clone()));
+        item.insert("prompt_hash".into(), Value::Text(insight.prompt_hash.clone()));
+        item.insert("output_hash".into(), Value::Text(insight.output_hash.clone()));
+        item.insert("structured_outputs".into(), Value::Bool(insight.structured_outputs));
+        insights.push(Value::Object(item));
+    }
     let mut body = BTreeMap::new();
     body.insert("id".into(), Value::Text(ticket.id.clone()));
-    body.insert("armed".into(), Value::Bool(ticket.armed()));
-    body.insert("insights".into(), Value::Integer(ticket.insights.len() as i128));
+    body.insert("armed".into(), Value::Bool(armed));
+    body.insert("plan_hash".into(), Value::Text(ticket.plan_hash.clone()));
+    body.insert("operator_signature_hash".into(), Value::Text(ticket.operator_signature_hash()));
+    body.insert("insights".into(), Value::Array(insights));
     body
 }
 fn body_untrusted(body:&BTreeMap<String,Value>)->Option<&'static str>{
@@ -544,7 +633,7 @@ mod tests {
             operator_grant: Some("test-grant-with-at-least-32-bytes-long".into()), ..ApiPolicy::default() }
     }
 
-    fn api(policy: ApiPolicy) -> skyear_api {
+    fn started(policy: ApiPolicy) -> skyear_api {
         match skyear_api::new(Arc::new(NoopJournal), policy) {
             Ok(api) => api,
             Err(_) => unreachable!("test policy must construct"),
@@ -578,7 +667,7 @@ mod tests {
 
     #[test]
     fn get_requires_authentication() {
-        let api = api(policy());
+        let api = started(policy());
         assert!(api.start_api().is_ok());
         let mut req = request(Method::Get, "/status");
         req.authorization = None;
@@ -591,14 +680,14 @@ mod tests {
 
     #[test]
     fn authenticated_get_is_served() {
-        let api = api(policy());
+        let api = started(policy());
         assert!(api.start_api().is_ok());
         assert_eq!(api.handle(&request(Method::Get, "/status")).status, 200);
     }
 
     #[test]
     fn options_skips_authentication() {
-        let api = api(policy());
+        let api = started(policy());
         assert!(api.start_api().is_ok());
         let mut req = request(Method::Options, "/status");
         req.authorization = None;
@@ -607,7 +696,7 @@ mod tests {
 
     #[test]
     fn operator_routes_require_the_grant() {
-        let api = api(policy());
+        let api = started(policy());
         assert!(api.start_api().is_ok());
         for route in OPERATOR_ROUTES {
             assert_eq!(api.handle(&request(Method::Post, route)).status, 403,
@@ -656,8 +745,9 @@ mod tests {
             (ApiRoute::TicketGet, false),
             (ApiRoute::TicketInsight, false),
             (ApiRoute::TicketSign, true),
+            (ApiRoute::TicketOutput, true),
         ];
-        assert_eq!(classified.len(), 31);
+        assert_eq!(classified.len(), 32);
         for (route, operator) in classified {
             assert_eq!(route_requires_operator(route), operator, "{route:?}");
         }
@@ -673,32 +763,84 @@ mod tests {
 
     #[test]
     fn insight_does_not_arm_and_sign_requires_the_operator() {
-        let api = api(policy());
+        let mut policy = policy();
+        policy.operator_ed25519_hex = Some("11".repeat(32));
+        policy.operator_ml_dsa_65_hex = Some("22".repeat(64));
+        let api = started(policy);
         assert!(api.start_api().is_ok());
         let mut insight = request(Method::Post, "/ticket/t1/insight");
-        insight.body.insert("model".into(), Value::Text("configured".into()));
-        insight.body.insert("prompt_hash".into(), Value::Text("ab".repeat(32)));
-        insight.body.insert("input_hash".into(), Value::Text("cd".repeat(32)));
-        insight.body.insert("output".into(), Value::Text("hold".into()));
-        insight.body.insert("ts".into(), Value::Integer(1));
+        fill_insight(&mut insight.body);
         let posted = api.handle(&insight);
         assert_eq!(posted.status, 200, "{:?}", posted.body);
         assert!(matches!(posted.body.get("armed"), Some(Value::Bool(false))));
+        assert!(!posted.body.contains_key("output"));
         let signed = request(Method::Post, "/ticket/t1/sign");
         assert_eq!(api.handle(&signed).status, 403);
         let mut granted = request(Method::Post, "/ticket/t1/sign");
         granted.operator_grant = Some("test-grant-with-at-least-32-bytes-long".into());
-        granted.body.insert("signature".into(), Value::Text("ef".repeat(32)));
+        granted.body.insert("plan_hash".into(), Value::Text("ab".repeat(32)));
+        granted.body.insert("operator_id".into(), Value::Text("owner".into()));
+        granted.body.insert("key_id".into(), Value::Text("0011".into()));
+        granted.body.insert("expires_at".into(), Value::Integer(1_900_000_100));
+        granted.body.insert("ed25519_sig".into(), Value::Text("ef".repeat(64)));
+        granted.body.insert("ml_dsa_65_sig".into(), Value::Text("00".repeat(3309)));
         let armed = api.handle(&granted);
-        assert_eq!(armed.status, 200, "{:?}", armed.body);
-        assert!(matches!(armed.body.get("armed"), Some(Value::Bool(true))));
+        assert_eq!(armed.status, 422, "{:?}", armed.body);
         let read = api.handle(&request(Method::Get, "/ticket/t1"));
-        assert!(matches!(read.body.get("armed"), Some(Value::Bool(true))));
+        assert_eq!(read.status, 200);
+        assert!(matches!(read.body.get("armed"), Some(Value::Bool(false))));
+        let mut wrong = request(Method::Get, "/ticket/t1/output");
+        assert_eq!(api.handle(&wrong).status, 403);
+        wrong.operator_grant = Some("test-grant-with-at-least-32-bytes-long".into());
+        let raw = api.handle(&wrong);
+        assert_eq!(raw.status, 200);
+        assert!(matches!(raw.body.get("output"), Some(Value::Text(text)) if text == "hold"));
+    }
+
+    fn fill_insight(body: &mut BTreeMap<String, Value>) {
+        let prompt = "hold-prompt";
+        let output = "hold";
+        body.insert("model".into(), Value::Text("configured".into()));
+        body.insert("prompt".into(), Value::Text(prompt.into()));
+        body.insert("prompt_hash".into(), Value::Text(domain_execution::model_path::prompt_hash(prompt.as_bytes())));
+        body.insert("input_hash".into(), Value::Text("cd".repeat(32)));
+        body.insert("output".into(), Value::Text(output.into()));
+        body.insert("output_hash".into(), Value::Text(crate::ticket_desk::sha256_hex(output.as_bytes())));
+        body.insert("raw_hash".into(), Value::Text("ef".repeat(32)));
+        body.insert("structured_outputs".into(), Value::Bool(false));
+        body.insert("prompt_template_id".into(), Value::Text("assess".into()));
+        body.insert("prompt_template_version".into(), Value::Text("1".into()));
+        body.insert("schema_id".into(), Value::Text("assess-v1".into()));
+        body.insert("ts".into(), Value::Integer(1));
+    }
+
+    #[test]
+    fn ticket_paths_reject_unknown_double_slash_bad_insight_and_rate() {
+        let api = started(policy());
+        assert!(api.start_api().is_ok());
+        assert_eq!(api.handle(&request(Method::Get, "/ticket/missing")).status, 404);
+        assert_eq!(api.handle(&request(Method::Get, "/ticket//t1")).status, 404);
+        assert_eq!(api.handle(&request(Method::Post, "/no-such")).status, 404);
+        let mut bad = request(Method::Post, "/ticket/t1/insight");
+        fill_insight(&mut bad.body);
+        bad.body.insert("prompt_hash".into(), Value::Text("00".repeat(32)));
+        assert_eq!(api.handle(&bad).status, 422);
+        let mut wrong = request(Method::Post, "/ticket/t1/sign");
+        wrong.operator_grant = Some("wrong-grant-that-is-long-enough-xxxx".into());
+        assert_eq!(api.handle(&wrong).status, 403);
+        let mut limited = policy();
+        limited.post_requests_per_second = 1;
+        let slow = started(limited);
+        assert!(slow.start_api().is_ok());
+        let mut insight = request(Method::Post, "/ticket/t9/insight");
+        fill_insight(&mut insight.body);
+        assert_eq!(slow.handle(&insight).status, 200);
+        assert_eq!(slow.handle(&insight).status, 429);
     }
 
     #[test]
     fn assess_body_injection_is_refused_before_dispatch() {
-        let api = api(policy());
+        let api = started(policy());
         assert!(api.start_api().is_ok());
         let mut granted = request(Method::Post, "/assess");
         granted.operator_grant = Some("test-grant-with-at-least-32-bytes-long".into());
@@ -710,7 +852,7 @@ mod tests {
     fn operator_grant_guesses_are_rate_limited() {
         let mut policy = policy();
         policy.post_requests_per_second = 1;
-        let api = api(policy);
+        let api = started(policy);
         assert!(api.start_api().is_ok());
         let mut request = request(Method::Post, "/gate/resume");
         request.operator_grant = Some("wrong".into());
@@ -720,7 +862,7 @@ mod tests {
 
     #[test]
     fn body_and_header_limits_are_enforced_before_dispatch() {
-        let api = api(policy());
+        let api = started(policy());
         assert!(api.start_api().is_ok());
         let mut big = request(Method::Post, "/ssf/step");
         big.body_bytes = api.policy.request_body_limit + 1;
@@ -736,7 +878,7 @@ mod tests {
     #[test]
     fn default_cors_origin_is_empty() {
         assert!(ApiPolicy::default().cors_origin.is_empty());
-        let api = api(policy());
+        let api = started(policy());
         assert!(api.start_api().is_ok());
         let response = api.handle(&request(Method::Get, "/status"));
         assert!(!response.headers.contains_key("Access-Control-Allow-Origin"));

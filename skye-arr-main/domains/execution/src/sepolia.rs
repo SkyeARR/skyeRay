@@ -7,6 +7,32 @@ use domain_foundation::{ADR_0010_SIGNED, TESTNET_CYCLE_RECORDED};
 
 /// Sepolia chain id. Not mainnet.
 pub const SEPOLIA_CHAIN_ID: u64 = 11_155_111;
+/// Confirmations treated as Ethereum finality on the first cycle.
+pub const ETHEREUM_FINALITY_CONFIRMATIONS: u64 = 12;
+/// Confirmations treated as Bitcoin finality on the first cycle.
+pub const BITCOIN_FINALITY_CONFIRMATIONS: u64 = 6;
+/// Solana commitment treated as finality on the first cycle.
+pub const SOLANA_FINALITY: &str = "finalized";
+
+/// The three chain identities of the first cycle. Mainnet cannot be constructed here.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TestnetCycleRecord {
+    /// Sepolia.
+    pub ethereum: crate::plan_runner::ChainRef,
+    /// Signet.
+    pub bitcoin: crate::plan_runner::ChainRef,
+    /// Devnet.
+    pub solana: crate::plan_runner::ChainRef,
+}
+
+/// First-cycle identities. Parse refuses chain id 1, bitcoin mainnet, and solana mainnet-beta.
+pub fn first_cycle() -> Result<TestnetCycleRecord, crate::plan_runner::RunError> {
+    Ok(TestnetCycleRecord {
+        ethereum: crate::plan_runner::ChainRef::parse("ethereum", "11155111")?,
+        bitcoin: crate::plan_runner::ChainRef::parse("bitcoin", "signet")?,
+        solana: crate::plan_runner::ChainRef::parse("solana", "devnet")?,
+    })
+}
 
 /// Why Sepolia submit did not leave the process.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,9 +70,23 @@ mod tests {
         assert_eq!(submit(SEPOLIA_CHAIN_ID, b"raw"), Err(SepoliaError::Closed));
         let plan = include_str!("../../../docs/testnet-cycle.md");
         assert!(plan.contains("11155111"));
+        assert!(plan.contains("signet"));
+        assert!(plan.contains("devnet"));
+        assert!(plan.contains("12 confirmations"));
+        assert!(plan.contains("6 confirmations"));
+        assert!(plan.contains("finalized"));
         assert!(plan.contains("no mainnet"));
         assert!(!plan.contains("chain_id: 1"));
+        assert!(!plan.contains("5eykt4Us"));
         assert!(!has_hex_address(plan));
+        let cycle = first_cycle().expect("cycle");
+        assert!(matches!(cycle.ethereum, crate::plan_runner::ChainRef::Evm { chain_id: SEPOLIA_CHAIN_ID, .. }));
+        assert!(crate::plan_runner::ChainRef::parse("ethereum", "1").is_err());
+        assert!(crate::plan_runner::ChainRef::parse("bitcoin", "mainnet").is_err());
+        assert!(crate::plan_runner::ChainRef::parse("solana", "mainnet-beta").is_err());
+        assert_eq!(ETHEREUM_FINALITY_CONFIRMATIONS, 12);
+        assert_eq!(BITCOIN_FINALITY_CONFIRMATIONS, 6);
+        assert_eq!(SOLANA_FINALITY, "finalized");
     }
 
     fn has_hex_address(text: &str) -> bool {

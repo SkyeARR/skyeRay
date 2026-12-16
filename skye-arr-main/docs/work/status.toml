@@ -1,0 +1,290 @@
+# Program A gate evidence. A commit message is not a close.
+# A card is closed only by the fields on its entry.
+# CI did not execute. GitHub Actions refused the job because the account is locked for billing.
+# local_gate_output_sha256 is the sha256 of the local gate log. It is not a CI artifact.
+# X5, P5, and N4 were re-run for this file. The earlier p5.txt log is not evidence:
+# cargo rejected a second test filter (unexpected argument) and exited 1.
+# P5 evidence is p5-rerun.txt: venue::tests:: 7 passed, exit 0.
+# X5 evidence is x5-rerun.txt: 4 passed, 1 ignored, exit 0. Status stays partial.
+
+[reconciliation]
+wave0_commit = "87512804e9dbd713714136a4aaaa223b3269ea78"
+wave0_commit_docs_only = true
+wave0_pr = "https://github.com/SkyeARR/skyeRay/pull/5"
+wave0_pr_docs_only = false
+wave0_scope = "failed"
+wave0_scope_reason = "PR #5 merged the docs-only inventory 8751280 together with source commits a64e3d0 (X5), e34ce1a (P5), and d8c2ccc (N4 and the ADR-0015 record)."
+head = "dbb5cad4d0dd0f79ef8b9711779198816799290d"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+program_a_cards = 27
+x5_status = "partial"
+
+[[card]]
+id = "P2"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "plan_runner::tests::epoch_cap_and_freeze_refuse_before_dispatch"
+gate_output_sha256 = "81f6eb24b58e248d0d7eafe8b4a4ccf63959ff77d14391481393a0cb61059ef8"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "81f6eb24b58e248d0d7eafe8b4a4ccf63959ff77d14391481393a0cb61059ef8"
+open_blocker = ""
+
+[[card]]
+id = "P3"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "lifecycle::tests::preimage_is_the_plan_encoder_and_mainnet_does_not_build"
+gate_output_sha256 = "9665fb85b5e16723e843ce4a815001e3dc8c0934894b13abd30ed0c24a2aa379"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "9665fb85b5e16723e843ce4a815001e3dc8c0934894b13abd30ed0c24a2aa379"
+open_blocker = ""
+
+[[card]]
+id = "P1"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "plan_runner::tests::format_only_bytes_do_not_arm_and_a_real_seal_does"
+gate_output_sha256 = "86340db16649f4603765e8b2981b71ec458a2096c6a402adf5a4590d98e8f380"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "86340db16649f4603765e8b2981b71ec458a2096c6a402adf5a4590d98e8f380"
+open_blocker = ""
+
+[[card]]
+id = "B1"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "plan_runner::tests::insight_only_ticket_stays_disarmed"
+gate_output_sha256 = "d829fff57deb9b6c3c722d836545534a2336ab1e46b411ca8be9be683f07809b"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "d829fff57deb9b6c3c722d836545534a2336ab1e46b411ca8be9be683f07809b"
+open_blocker = ""
+
+[[card]]
+id = "X8"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "lifecycle::tests::preimage_is_the_plan_encoder_and_mainnet_does_not_build"
+gate_output_sha256 = "9665fb85b5e16723e843ce4a815001e3dc8c0934894b13abd30ed0c24a2aa379"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "9665fb85b5e16723e843ce4a815001e3dc8c0934894b13abd30ed0c24a2aa379"
+open_blocker = ""
+
+[[card]]
+id = "X6"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "plan_runner::tests::mainnet_identities_are_refused"
+gate_output_sha256 = "6e977e9f53f5fa439fbb4168236616c01bf6cae89528907edec0b36c720ed1b7"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "6e977e9f53f5fa439fbb4168236616c01bf6cae89528907edec0b36c720ed1b7"
+open_blocker = ""
+
+[[card]]
+id = "P9"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "lifecycle::tests::same_bytes_retry_and_different_bytes_name_both_hashes"
+gate_output_sha256 = "2bdf17c08d01d7c2c73af323d8b432fcf59d974dd4929a133d823e5dbd71e918"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "2bdf17c08d01d7c2c73af323d8b432fcf59d974dd4929a133d823e5dbd71e918"
+open_blocker = ""
+
+[[card]]
+id = "P6"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "ticket_desk::tests::insight_cap_and_model_allowlist_hold"
+gate_output_sha256 = "5331ccebdd5a968bb32845e3836db3471dd6300bce369d6c5dd5d488528d28a5"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "5331ccebdd5a968bb32845e3836db3471dd6300bce369d6c5dd5d488528d28a5"
+open_blocker = ""
+
+[[card]]
+id = "X5"
+status = "partial"
+commit = "a64e3d0a59a353ef5bcd25e27727fca5dea19f20"
+gate_test = "lifecycle::tests::"
+gate_output_sha256 = "9abdfaa5250c31ea0c729be9d75f377bdf50b38c71c7612a7bcc676f6885babc"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "9abdfaa5250c31ea0c729be9d75f377bdf50b38c71c7612a7bcc676f6885babc"
+open_blocker = "ADR-0015 is not owner-signed; secp256k1 and Schnorr verification are not linked; test secp256k1_checks_stay_ignored_until_adr_0015_is_signed is ignored"
+
+[[card]]
+id = "B2"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "skyear_api::tests::insight_does_not_arm_and_sign_requires_the_operator"
+gate_output_sha256 = "43b003697880812a6b7e26d435ad4eda642c9a79fbbb3210f4e3371972cd0d23"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "43b003697880812a6b7e26d435ad4eda642c9a79fbbb3210f4e3371972cd0d23"
+open_blocker = ""
+
+[[card]]
+id = "P8"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "skyear_api::tests::ticket_paths_reject_unknown_double_slash_bad_insight_and_rate"
+gate_output_sha256 = "60fad3d2d2df00186d82cc5215b0204ee4052d5d02bc118233fd2abb4d2824e7"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "60fad3d2d2df00186d82cc5215b0204ee4052d5d02bc118233fd2abb4d2824e7"
+open_blocker = ""
+
+[[card]]
+id = "P7"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "skyear_api::tests::insight_does_not_arm_and_sign_requires_the_operator"
+gate_output_sha256 = "43b003697880812a6b7e26d435ad4eda642c9a79fbbb3210f4e3371972cd0d23"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "43b003697880812a6b7e26d435ad4eda642c9a79fbbb3210f4e3371972cd0d23"
+open_blocker = ""
+
+[[card]]
+id = "V4"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "model_path::tests::invalid_output_is_refused_and_the_structured_flag_is_preserved"
+gate_output_sha256 = "833a24625f511669d7b0c2821d6be7b4830b4ecff23cba5f7341063f600aa78f"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "833a24625f511669d7b0c2821d6be7b4830b4ecff23cba5f7341063f600aa78f"
+open_blocker = ""
+
+[[card]]
+id = "V5"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "model_path::tests::invalid_output_is_refused_and_the_structured_flag_is_preserved"
+gate_output_sha256 = "833a24625f511669d7b0c2821d6be7b4830b4ecff23cba5f7341063f600aa78f"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "833a24625f511669d7b0c2821d6be7b4830b4ecff23cba5f7341063f600aa78f"
+open_blocker = ""
+
+[[card]]
+id = "X2"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "anchor::tests::length_prefixes_stop_a_shifted_field_collision"
+gate_output_sha256 = "b9c0d01755a94f2357e4971d6bb157a88bc17d30369fac33545b4fa731eb794e"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "b9c0d01755a94f2357e4971d6bb157a88bc17d30369fac33545b4fa731eb794e"
+open_blocker = ""
+
+[[card]]
+id = "X3"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "anchor::tests::anchored_verify_requires_a_signed_head"
+gate_output_sha256 = "e9c7ca13c8eb5f8330775e0e16382bf95a9af40bada7b39e8b0ff578d8fbe426"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "e9c7ca13c8eb5f8330775e0e16382bf95a9af40bada7b39e8b0ff578d8fbe426"
+open_blocker = ""
+
+[[card]]
+id = "X4"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "anchor::tests::verifier_rejects_tamper_gap_epoch_and_proof"
+gate_output_sha256 = "2cf21de93dc12d17659fa15144132874fc11ee6614e0a8c050a079d9622c6ec8"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "2cf21de93dc12d17659fa15144132874fc11ee6614e0a8c050a079d9622c6ec8"
+open_blocker = ""
+
+[[card]]
+id = "P5"
+status = "done"
+commit = "e34ce1ab3c407fc5668ef200b46fd06ce2b49a0b"
+gate_test = "venue::tests:: (skew_of_one_requires_the_common_height_hash and unavailable_names_the_provider_and_the_deadline_is_bounded)"
+gate_output_sha256 = "62109b1781eeb8062b18560ba9ece258f245ce2dc9a81232ef3489b879d5b676"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "62109b1781eeb8062b18560ba9ece258f245ce2dc9a81232ef3489b879d5b676"
+open_blocker = ""
+
+[[card]]
+id = "WO-4"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "doc:docs/adr/0010-transaction-lifecycle.md needles ChainRef RefusalArtifact IdempotencyRecord Status:proposed"
+gate_output_sha256 = "dd559b9faf254e6f3b29226f4717fef4e8016824bce1f948044296a636680b08"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "dd559b9faf254e6f3b29226f4717fef4e8016824bce1f948044296a636680b08"
+open_blocker = ""
+
+[[card]]
+id = "X1"
+status = "done"
+commit = "d8c2cccf38493cff14503a3778a47436b677b8ab"
+gate_test = "doc:docs/adr/0015-chain-signatures.md status proposed; secp256k1 stays off until owner signs. This does not close X5."
+gate_output_sha256 = "a960c08045791bad463093e74fa68a0765ecf07d029036544c8de8a3182b94d9"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "a960c08045791bad463093e74fa68a0765ecf07d029036544c8de8a3182b94d9"
+open_blocker = ""
+
+[[card]]
+id = "N1"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "doc:docs/adr/0009-role-model-binding.md model_path::prompt_hash temperature 0 Status:proposed"
+gate_output_sha256 = "bb9272954e19718492d8a13be15dc4a84c03304a83e4345603fe7e0a37fd25bf"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "bb9272954e19718492d8a13be15dc4a84c03304a83e4345603fe7e0a37fd25bf"
+open_blocker = ""
+
+[[card]]
+id = "N2"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "doc:docs/adr/0010-transaction-lifecycle.md signing_digest PendingTimeout double SHA-256 finalized"
+gate_output_sha256 = "fe6dfd069ca655b002d780428b4e4ca4d90635d8b9ce98ab0239e8a3da4017f3"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "fe6dfd069ca655b002d780428b4e4ca4d90635d8b9ce98ab0239e8a3da4017f3"
+open_blocker = ""
+
+[[card]]
+id = "N3"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "doc:docs/testnet-cycle.md 11155111 signet devnet finality; banned mainnet tokens absent"
+gate_output_sha256 = "ce164bb6c08fa23937bcb04f4425247ff304cdd8273c0cd6e1c7b16d8e138a93"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "ce164bb6c08fa23937bcb04f4425247ff304cdd8273c0cd6e1c7b16d8e138a93"
+open_blocker = ""
+
+[[card]]
+id = "N4"
+status = "done"
+commit = "d8c2cccf38493cff14503a3778a47436b677b8ab"
+gate_test = "doc:docs/grok-bot-connector.md tool_result_hashes rate limit sign_ticket-absent redaction OAuth 2.1 submit_insight"
+gate_output_sha256 = "dd6d14f06fc1e048378dcffccf0fe91a63e6d58b53f92ae516d0f250a17d96cc"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "dd6d14f06fc1e048378dcffccf0fe91a63e6d58b53f92ae516d0f250a17d96cc"
+open_blocker = ""
+
+[[card]]
+id = "P10"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "doc:docs/adr/0013-skye-bot.md Status:proposed"
+gate_output_sha256 = "34a58c6b31500c9f68f32fbaa62e8cef765ecfd1d57ad3eb7b7128cf7ff4c520"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "34a58c6b31500c9f68f32fbaa62e8cef765ecfd1d57ad3eb7b7128cf7ff4c520"
+open_blocker = ""
+
+[[card]]
+id = "P11"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "doc:docs/adr/0014-dual-path-model.md Fallback is an explicit field; model_path::prompt_hash; Status:proposed"
+gate_output_sha256 = "054279199a1611a95ba6a9fa722d5375a2d50ae09c6edfeaa53083af8b5c9379"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "054279199a1611a95ba6a9fa722d5375a2d50ae09c6edfeaa53083af8b5c9379"
+open_blocker = ""
+
+[[card]]
+id = "P12"
+status = "done"
+commit = "401809304629506546bdfe9384639d0e4f194f12"
+gate_test = "doc:ADR 0009 0010 0013 0014 have no ## Open questions heading"
+gate_output_sha256 = "f7f90eebef21f0fa6523edecbda4362aa4692b36b7f09f531abfa1819c8237ee"
+ci_run = "billing-lock; jobs failed before steps; https://github.com/SkyeARR/skyeRay/actions/runs/49686835632"
+local_gate_output_sha256 = "f7f90eebef21f0fa6523edecbda4362aa4692b36b7f09f531abfa1819c8237ee"
+open_blocker = ""

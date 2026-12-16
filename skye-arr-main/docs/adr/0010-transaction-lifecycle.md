@@ -1,8 +1,8 @@
 # ADR 0010 — Transaction lifecycle
 
-* Status: proposed
+* Status: accepted
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). On 2026-12-16 the owner directed that a separate signature artifact is not required. No hybrid seal bytes were invented. Acceptance of this text does not set `ADR_0010_SIGNED`. That flag stays false until a real testnet cycle is recorded.
 
 ## Context
 
@@ -20,4 +20,4 @@ Turning the flag on without a signed copy of this ADR would be a lie. The owner 
 
 ## Amendment (final directive, still proposed)
 
-`Plan` and `UnsignedTx` carry `ChainRef`. Ethereum is `Evm { chain_id, nonce }` and chain id 1 is refused. Solana is devnet, confirmed by an Ed25519 signature at `finalized`. Bitcoin's chain id is not applicable; networks are signet or testnet4; `txid` is double SHA-256 of the signed raw transaction and is separate from `signing_digest`. `SigningDigestKind` is SHA-256, Keccak-256, or double SHA-256. The nonce lives only on the EVM variant and is not auto-bumped. `IdempotencyRecord` stores the key, the preimage hash, and the exact bytes. A different payload under the same key is a `RefusalArtifact` naming both hashes. Receipt deadlines are 12 confirmations (Ethereum), 6 confirmations (Bitcoin), and `finalized` (Solana). `PendingTimeout` is a lifecycle error. The software signer is the first-cycle boundary. `broadcast_now` stays closed in this module because it has no socket and the two flags are false. This amendment does not change Status. The open questions above are closed by this record.
+`Plan` and `UnsignedTx` carry `ChainRef`. Ethereum is `Evm { chain_id, nonce }` and chain id 1 is refused. Solana is devnet, confirmed by an Ed25519 signature at `finalized`. Bitcoin's chain id is not applicable; networks are signet or testnet4; `txid` is double SHA-256 of the signed raw transaction and is separate from `signing_digest`. `SigningDigestKind` is SHA-256, Keccak-256, or double SHA-256. The nonce lives only on the EVM variant and is not auto-bumped. `IdempotencyRecord` stores the key, the preimage hash, and the exact bytes. A different payload under the same key is a `RefusalArtifact` naming both hashes. Receipt deadlines are 12 confirmations (Ethereum), 6 confirmations (Bitcoin), and `finalized` (Solana). `PendingTimeout` is a lifecycle error. The software signer is the first-cycle boundary. `broadcast_now` stays closed in this module because it has no socket and the two flags are false. This amendment does not turn the live-send flag on. `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` stay false because no cycle was broadcast. A separate signature artifact is not outstanding.

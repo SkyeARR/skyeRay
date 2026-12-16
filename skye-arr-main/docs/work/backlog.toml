@@ -91,14 +91,14 @@ state = "landed"
 
 [[card]]
 id = "X5"
-title = "verify_chain_signature returns SignedTx; secp256k1 stays off until ADR-0015 is owner-signed"
+title = "verify_chain_signature returns SignedTx; secp256k1 ECDSA and the Ethereum Keccak prehash are checked; Schnorr stays AlgorithmUnlinked"
 touches = ["skye-arr-main/domains/execution/src/lifecycle.rs"]
 blocked_by = ["X6", "X1"]
-gate = "Ed25519 tamper tests pass; secp256k1 tests stay ignored"
+gate = "Ed25519 and secp256k1 tamper tests pass; Schnorr is AlgorithmUnlinked; no ignored secp256k1 test"
 kind = "implementation"
 lane = "A"
 program = "third"
-state = "open"
+state = "landed"
 
 [[card]]
 id = "B2"
@@ -197,7 +197,7 @@ gate = "delta 1 with a different hash is refused; the deadline is passed to the 
 kind = "implementation"
 lane = "C"
 program = "third"
-state = "open"
+state = "landed"
 
 [[card]]
 id = "WO-4"
@@ -263,7 +263,7 @@ gate = "one statement only"
 kind = "doc"
 lane = "D"
 program = "third"
-state = "open"
+state = "landed"
 
 [[card]]
 id = "P10"

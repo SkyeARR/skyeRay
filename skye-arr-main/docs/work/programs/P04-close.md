@@ -36,4 +36,4 @@ This section replaces any earlier rule that treated a branch commit as the recor
 
 ## Not entered
 
-Closure is not entered. `X5` is still partial: ADR-0015 is not owner-signed, and secp256k1 / Schnorr verification stays unlinked. `A4` is no longer partial. O1 through O4 are not signed. Under this block a partial does not count, so the 61-card effort is not complete and work continues.
+Closure is not entered. X5 links secp256k1 ECDSA and the Ethereum Keccak prehash. BIP-340 Schnorr still returns `AlgorithmUnlinked` because `aws-lc-rs` 1.19 has no Schnorr verify; no new crate was added. `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` stay false: no testnet transaction was broadcast and no funding address was recorded. O4, C.2, C.3, and C.4 stay open for that reason, not because a signature artifact is outstanding. A partial does not count, so the 61-card effort is not complete and work continues.

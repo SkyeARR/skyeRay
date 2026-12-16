@@ -1,8 +1,8 @@
 # ADR 0015 — Chain signature algorithms
 
-* Status: proposed
+* Status: accepted
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). On 2026-12-16 the owner directed that a separate signature artifact is not required. No hybrid seal bytes were invented.
 
 ## Context
 
@@ -10,23 +10,22 @@ The record seal is hybrid Ed25519 + ML-DSA-65 (`adapter-integrity` `crypto::veri
 
 ## Decision
 
-Approved for chain transaction signing only, and only after the owner signs this ADR:
+Approved for chain transaction signing only. On 2026-12-16 the owner directed that a separate signature artifact is not required. No hybrid seal bytes were invented. That waiver is not `ADR_0010_SIGNED` and it is not `TESTNET_CYCLE_RECORDED`.
 
-* Bitcoin and any secp256k1 ECDSA path: `aws-lc-rs` 1.19 `ECDSA_P256K1_SHA256_FIXED` / `ECDSA_P256K1_SHA256_FIXED_SIGNING`. Bitcoin verification passes SHA-256(preimage) into that algorithm so the library hashes again (double SHA-256). The txid is double SHA-256 of the signed raw transaction and is not the signing digest.
+* Bitcoin secp256k1 ECDSA: `aws-lc-rs` 1.19 `ECDSA_P256K1_SHA256_FIXED` / `ECDSA_P256K1_SHA256_FIXED_SIGNING`. Verification passes SHA-256(preimage) into that algorithm so the library hashes again (double SHA-256). The txid is double SHA-256 of the signed raw transaction and is not the signing digest. Signature length 64. Public key length 33 or 65.
+* Ethereum secp256k1 over a Keccak-256 prehash: the 32 digest bytes are imported with `Digest::import_less_safe` labeled SHA-256 and checked with `verify_digest`, so they are not hashed again. A 65-byte signature drops the recovery id and checks the first 64 bytes. SHA3-256 is not used.
 * Solana: `ed25519-dalek` 2 `VerifyingKey::verify_strict` over the 32-byte SHA-256 digest. Signature length 64. Public key length 32.
-* Keccak-256 digests: `sha3::Keccak256`. This is not SHA3-256.
 
 Not linked, and refused with `AlgorithmUnlinked` rather than a new crate or a homemade cipher:
 
-* BIP-340 Schnorr. `aws-lc-rs` 1.19 has no Schnorr verify. Schnorr stays refused.
-* Ethereum secp256k1 over a Keccak-256 prehash. `aws-lc-rs` ECDSA algorithms always hash the input, and SHA3-256 is not Keccak-256. After the signature length check (64 or 65), verification returns `AlgorithmUnlinked`.
+* BIP-340 Schnorr. `aws-lc-rs` 1.19 has no Schnorr verify. After the length check (signature 64, x-only public key 32), Schnorr stays `AlgorithmUnlinked`.
 
-`k256` / `secp256k1` are not added. No new registry crate. The owner signs this ADR before any chain signature is treated as production. The record seal stays hybrid Ed25519 + ML-DSA-65 and is not a chain key.
+`k256` / `secp256k1` are not added. No new registry crate. The record seal stays hybrid Ed25519 + ML-DSA-65 and is not a chain key.
 
 ## Consequences
 
-Adapters may build a preimage and may verify Solana and Bitcoin ECDSA with the crates already in the lockfile. They must not claim an Ethereum or Schnorr signature verified. Live broadcast stays closed while `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are false.
+Adapters may build a preimage and may verify Solana, Bitcoin ECDSA, and an Ethereum Keccak prehash with the crates already in the lockfile. They must not claim a Schnorr signature verified. Live broadcast stays closed while `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are false.
 
 ## Record
 
-The first Ethereum cycle stays digest-only. A Keccak-prehash ECDSA verifier is not added, and secp256k1 verification stays off, until the owner signs this ADR. That signature is a separate act from this draft. This is a record, not an open question. Status stays proposed.
+secp256k1 ECDSA verification is linked. Ethereum verification uses the Keccak-256 digest as the ECDSA message. Schnorr stays refused because the locked library has no BIP-340 API. No seal bytes were written into this file. Live-send flags were not flipped.

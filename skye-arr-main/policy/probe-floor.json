@@ -1,0 +1,13 @@
+{
+  "word": "probe-floor",
+  "definition": "The probe profile is not the trading floor. Landlock owns paths and TCP connect ports. Seccomp owns syscalls, including execveat staying off the allowlist. A parent cap owns timeout and output size. The process layer is still not a container.",
+  "boundary": "process",
+  "execveat": "execveat is not on the probe seccomp allowlist.",
+  "guarantees": [
+    {"id": "probe-no-repo", "layer": "landlock", "denial": "EACCES", "probe": "open-repo"},
+    {"id": "probe-no-keys", "layer": "landlock", "denial": "EACCES", "probe": "open-keys"},
+    {"id": "probe-net-proxy", "layer": "landlock", "denial": "direct-fail-proxy-ok", "probe": "connect-proxy-port"},
+    {"id": "probe-timeout", "layer": "parent", "denial": "capped", "probe": "deadline"},
+    {"id": "probe-output-cap", "layer": "parent", "denial": "capped", "probe": "stdout-cap"}
+  ]
+}

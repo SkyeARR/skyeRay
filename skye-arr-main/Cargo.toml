@@ -41,6 +41,7 @@ members = [
     "bins/integrity",
     "bins/mission",
     "bins/sandbox-exec",
+    "bins/probe",
 ]
 
 [workspace.package]

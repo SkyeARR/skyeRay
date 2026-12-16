@@ -24,6 +24,16 @@ What closure is not. Closure does not:
 
 What closure is. All 61 cards done. For each card: the commit, the gate test name, and the gate output SHA-256. The flag state (`ADR_0010_SIGNED`, `TESTNET_CYCLE_RECORDED`) with timestamps and evidence. The `TestnetCycleRecord` if the cycle executed. The DO NOT TOUCH list intact. No owner signature is required for the 61-card hardening effort to be complete on the record.
 
+## PR POLICY
+
+The agent opens a pull request for every card or wave — one PR per change set, not one per commit. A direct commit is not a substitute. The PR is the record of what changed and why.
+
+The agent self-merges the PR once the local gate passes: `cargo clippy -D warnings`, `cargo audit`, `cargo deny`, `cargo test --workspace --locked`, the card's guard-revert test, and `git diff --stat` limited to that card's file set. Owner merge is not required. Owner review is opt-in. GitHub Checks are not a gate while the account is billing-locked; the local gate hash in `docs/work/status.toml` is the evidence.
+
+The PR description names the card id, the file set, the gate command and its output hash, and whether `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` changed.
+
+This section replaces any earlier rule that treated a branch commit as the record.
+
 ## Not entered
 
 Closure is not entered. `X5` is still partial: ADR-0015 is not owner-signed, and secp256k1 / Schnorr verification stays unlinked. `A4` is no longer partial. O1 through O4 are not signed. Under this block a partial does not count, so the 61-card effort is not complete and work continues.

@@ -36,4 +36,4 @@ This section replaces any earlier rule that treated a branch commit as the recor
 
 ## Not entered
 
-Closure is not entered. X5 links secp256k1 ECDSA and the Ethereum Keccak prehash. BIP-340 Schnorr still returns `AlgorithmUnlinked` because `aws-lc-rs` 1.19 has no Schnorr verify; no new crate was added. `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` stay false: no testnet transaction was broadcast and no funding address was recorded. O4, C.2, C.3, and C.4 stay open for that reason, not because a signature artifact is outstanding. A partial does not count, so the 61-card effort is not complete and work continues.
+Closure is not entered. A finalized Solana devnet spend is recorded in `docs/work/testnet-observation.toml`. Sepolia and signet have no observed funding, so `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` stay false. C.2 records that one hash. O2, O4, C.3, and C.4 stay open until those two chains have a real spend. No hash was invented.

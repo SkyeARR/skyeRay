@@ -94,6 +94,14 @@ struct Envelope {
     error: Option<serde_json::Value>,
 }
 
+/// Public error text. Dynamic transport strings stay off this path (CWE-209).
+pub fn closed_error_text(err: &RpcClientError) -> &'static str {
+    match err {
+        RpcClientError::Refused(text) | RpcClientError::Timeout(text) => text,
+        RpcClientError::Unavailable(_) => "unavailable",
+    }
+}
+
 /// Which chain a live broadcast is for. The memory boot does not use this.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Venue {
@@ -309,7 +317,7 @@ fn http_post(
     timeout: Duration,
 ) -> Result<Vec<u8>, RpcClientError> {
     let tcp = TcpStream::connect((host, port))
-        .map_err(|err| RpcClientError::Unavailable(err.to_string()))?;
+        .map_err(|_| RpcClientError::Unavailable("transport failed".into()))?;
     let deadline = Instant::now() + timeout;
     let mut stream = tls::DeadlineIo::new(tcp, deadline);
     let request = format!(
@@ -318,7 +326,7 @@ fn http_post(
     );
     stream
         .write_all(request.as_bytes())
-        .map_err(|err| RpcClientError::Unavailable(err.to_string()))?;
+        .map_err(|_| RpcClientError::Unavailable("transport failed".into()))?;
     tls::read_http_message(&mut stream)
 }
 
@@ -381,5 +389,20 @@ mod tests {
             Err(err) => fail(&format!("{err:?}")),
         };
         assert_eq!(hash, "0xhash");
+    }
+
+    #[test]
+    fn unavailable_does_not_publish_the_transport_string() {
+        let leaked = RpcClientError::Unavailable(
+            "connect /tmp/secret.pem: permission denied".into(),
+        );
+        let public = closed_error_text(&leaked);
+        assert_eq!(public, "unavailable");
+        assert!(!public.contains("secret"));
+        assert!(!public.contains('/'));
+        assert_eq!(
+            closed_error_text(&RpcClientError::Refused("live rpc requires https://")),
+            "live rpc requires https://"
+        );
     }
 }

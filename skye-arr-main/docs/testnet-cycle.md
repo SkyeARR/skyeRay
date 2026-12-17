@@ -25,3 +25,5 @@ Steps, in order, on each chain:
 Negative paths are planned, not executed, two per chain: schema-refused model output, and a different-bytes retry. The same two apply to Sepolia, signet, and devnet. No mainnet identifier is in either path.
 
 `LiveCapital` and Sepolia submit stay closed until this cycle is recorded offline and ADR-0010 is signed. No mainnet.
+
+A devnet spend is recorded in `docs/work/testnet-observation.toml`. That file is not this plan. Sepolia and signet have no observed funding. This cycle stays not executed, and the live-send flags stay false.

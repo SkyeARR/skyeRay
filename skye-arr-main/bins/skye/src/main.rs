@@ -29,6 +29,7 @@ fn main() {
         Some("--dry-run") => runner_exit(domain_capital::ExecutionMode::DryRun),
         Some("--live") => runner_exit(domain_capital::ExecutionMode::Live),
         Some("--run") => resident_exit(),
+        Some("--session") => session_exit(),
         Some("--confine-self-test") => confine_exit(&mut args),
         Some("--best-effort") => best_effort_exit(&mut args),
         Some("--e2e-dry-run") => e2e_exit(),
@@ -586,6 +587,56 @@ fn resident_exit() -> i32 {
     }
     desk.shutdown();
     0
+}
+
+fn session_exit() -> i32 {
+    let raw = match std::env::var("SKYE_SESSION_SECS") {
+        Err(_) => 60,
+        Ok(value) => match value.parse::<u64>() {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                eprintln!("[skye] SKYE_SESSION_SECS is not a number");
+                return 2;
+            }
+        },
+    };
+    let bound = match domain_execution::session_cast::bound_session(raw) {
+        Ok(bound) => bound,
+        Err(err) => {
+            eprintln!("[skye] {err}");
+            return 2;
+        }
+    };
+    if let Err(err) = session_budget() {
+        eprintln!("[skye] {err}");
+        return 2;
+    }
+    let gate = runner::GateInput::from_env();
+    let signer = if gate.profit_ready { "ready" } else { "held" };
+    println!("[skye] session_secs={bound} signer={signer} broadcast=no");
+    0
+}
+
+fn session_budget() -> Result<(), &'static str> {
+    let step = match std::env::var("SKYE_STEP_COST") {
+        Err(_) => return Ok(()),
+        Ok(value) => parse_budget(&value)?,
+    };
+    let spent = match std::env::var("SKYE_BUDGET_SPENT") {
+        Ok(value) => parse_budget(&value)?,
+        Err(_) => return Err("SKYE_BUDGET_SPENT is required before a priced step"),
+    };
+    let cap = match std::env::var("SKYE_BUDGET_CAP") {
+        Ok(value) => parse_budget(&value)?,
+        Err(_) => return Err("SKYE_BUDGET_CAP is required before a priced step"),
+    };
+    domain_execution::session_cast::budget_allows(spent, step, cap)
+}
+
+fn parse_budget(value: &str) -> Result<u128, &'static str> {
+    value
+        .parse()
+        .map_err(|_| "session budget is not a number")
 }
 
 fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {

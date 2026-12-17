@@ -263,7 +263,7 @@ The link in the banner points here. These are gaps, not hidden modes. A fork tha
 
 | Gap | What the tree actually does |
 |---|---|
-| Live chain send | No-argument `skye` boots in-memory factories, runs one safety pass, and exits 0. `send_transaction` and `execute` on those factories return an error. `DeskEvent::LiveCapital` returns `broadcast_refused` even after two control votes store a `CapitalTicket`. `skye --live` is the operating send. It submits one caller-supplied raw transaction over rustls (`https://` only) after `SKYE_LIVE_CONFIRM=yes`, the trading Landlock lane, and a remote identity check: Sepolia, bitcoin signet, or solana devnet. Chain id 1, bitcoin mainnet, and solana mainnet-beta are refused. Ethereum and Bitcoin reads, when configured, error on disagreement instead of serving a silent majority. |
+| Live chain send | No-argument `skye` boots in-memory factories, runs one safety pass, and exits 0. `send_transaction` and `execute` on those factories return an error. `DeskEvent::LiveCapital` returns `broadcast_refused` even after two control votes store a `CapitalTicket`. `skye --live` is the operating send. It submits one caller-supplied raw transaction over rustls (`https://` only) after `SKYE_LIVE_CONFIRM=yes`, the trading Landlock lane, a remote identity check (Sepolia, bitcoin signet, or solana devnet), a net profit of at least 10% over all-in cost, and `SKYE_DECISION` equal to `SKYE_OBSERVED`. Chain id 1, bitcoin mainnet, and solana mainnet-beta are refused. `skye --session` scouts for 60–480 seconds and does not broadcast. Ethereum and Bitcoin reads, when configured, error on disagreement instead of serving a silent majority. |
 | Runner and transports | The no-argument desk still exits after one closed pass. It does not stay up and it does not take a price vendor. `--dry-run` reads a fixture quote from `adapters/price` and does not send. `--live` runs one authorized plan and then submits through `adapters/jsonrpc` (`HttpsEndpoint`, circuit breaker, idempotent retry of the same bytes, testnet identity check). That is one operating send, not a resident production venue. `run_verified_model` runs a local hash-checked bundle only. Remote inscription import is blocked. |
 | Signer | Ed25519 + ML-DSA-65 verify lives in `adapters/integrity` and is what the closed boot uses on the desk digest. `adapters/signer` is a separate software Ed25519 key for `--dry-run` and `--live`, sealed with Argon2id and XChaCha20-Poly1305 and zeroized on rotate and destroy. The KMS backend is an HTTP sidecar and does not hold the private key. There is no enclave in this process. Do not put a live key in this repository. |
 | Sandbox of the desk | Landlock and seccomp run on `codebase-watchdog` `check` and `watch`. The no-argument `skye` process is not sandboxed. `--dry-run`, `--live`, and `--confine-self-test` call `trading_sandbox::confine_trading` and exit if the ruleset is not fully enforced. `bins/sandbox-exec` is a separate seccomp allowlist plus a cgroup v2 `memory.max` limit (and `memory.swap.max = 0`) when a private child cgroup can be created. Otherwise it falls back to `RLIMIT_AS` (64 MiB–2 GiB). `RLIMIT_AS` counts virtual address space and can fail under a dynamic linker when `memory.max` would not; a static runner is a future improvement, not this build. `RLIMIT_CPU` is 1–60s, `RLIMIT_NPROC` is 1–1024, and `RLIMIT_NOFILE` is the measured peak of `/proc/self/fd` while the model and tokenizer are opened, plus 16 for the dynamic linker, clamped to 8–64. `--nofile` overrides that measurement. Overshoot of the address space is `SIGKILL` or the cgroup killer; CPU overshoot is `SIGXCPU`; too many processes is `EAGAIN`. The parent also kills the child at 20 seconds. Allowed syscalls: `read`, `write`, `close`, `fstat`, `lseek`, `mmap`, `mprotect`, `munmap`, `brk`, `rt_sigaction`, `rt_sigprocmask`, `rt_sigreturn`, `ioctl`, `pread64`, `pwrite64`, `readv`, `writev`, `access`, `pipe`, `dup`, `dup2`, `nanosleep`, `getpid`, `exit`, `fcntl`, `getcwd`, `readlink`, `execve`, `arch_prctl`, `gettid`, `futex`, `set_tid_address`, `clock_gettime`, `exit_group`, `openat`, `newfstatat`, `set_robust_list`, `getrandom`, `rseq`, `prlimit64`, `statx`, `clone` (thread flags `CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD` with exit signal 0, or fork flags with `SIGCHLD`), `madvise`, `mremap`, `getuid`, `geteuid`, `getgid`, `getegid`, `readlinkat`, `faccessat`, `faccessat2`, `ppoll`, `pselect6`, `prctl` (`PR_SET_NO_NEW_PRIVS` only, required for unprivileged `landlock_restrict_self`), `sigaltstack`, `sched_getaffinity`, `sched_yield`, `uname`, `sysinfo`, `getdents64`, `dup3`, `pipe2`, `clock_nanosleep`, `close_range`. `clone3` returns `ENOSYS` so glibc falls back to `clone`. Not allowed, and killed in production (`SECCOMP_RET_KILL_PROCESS`): `socket`, `connect`, `bind`, `accept`, `accept4`, `kill`, `tkill`, `tgkill`, `ptrace`, `bpf`, `mount`, `umount2`, `io_uring_setup`, `io_uring_enter`, `io_uring_register`. `--prove` uses `EPERM` for that set so the errno is observable. `execve` remains allowed so the filter survives exec; Landlock then grants execute only on the runner, its interpreter, and the loader directories, and read-only access to the model and tokenizer. No path is writable. `execveat` is not on the allowlist. |
@@ -274,7 +274,7 @@ The link in the banner points here. These are gaps, not hidden modes. A fork tha
 | Unsigned watcher paths | `<root>/.quarantine` and the root files `.watchdog_baseline.json`, `.watchdog_alerts.log`, and `.watchdog.lock` are not in the signed map. A local owner who can write them is outside the signature. The baseline mode is `0600`. |
 | Disclosure | See [SECURITY.md](SECURITY.md). There is no separate email. |
 
-Shipping a desk that moves capital still wants a signer that is not this process. `--live` requires two different approvers and refuses a fixture price. The ticket on the closed pass can be armed. It still does not send. `--live` can send a raw testnet transaction the operator already built, and only under the conditions above. `--run` journals a bounded loop and does not broadcast.
+Shipping a desk that moves capital still wants a signer that is not this process. `--live` requires two different approvers and refuses a fixture price. The ticket on the closed pass can be armed. It still does not send. `--live` can send a raw testnet transaction the operator already built, and only under the conditions above, including net profit of at least 10% over all-in cost (buy-in, send fee, receive fee, API, compute, and token spend) and a frozen decision hash. `--run` journals a bounded loop and does not broadcast. `--session` prints whether that signer would fire and does not broadcast.
 
 ---
 
@@ -329,9 +329,18 @@ SKYE_JOURNAL_DIR=/tmp/skye-journal \
 # Resident loop. Journals ticks, prints health and metrics, does not broadcast.
 cargo run -p skye -- --run
 
+# Bounded scout. 60–480 seconds. Does not broadcast and is not Landlock-confined.
+# SKYE_SESSION_SECS defaults to 60. If SKYE_STEP_COST is set, the cast stops
+# when SKYE_BUDGET_SPENT + SKYE_STEP_COST would pass SKYE_BUDGET_CAP.
+cargo run -p skye -- --session
+
 # Opt-in live send of one raw testnet transaction.
 # Requires SKYE_LIVE_CONFIRM=yes, SKYE_RPC_URL (https), SKYE_RAW_TX_HEX,
 # SKYE_CHAIN, and two different approvers. A fixture price is refused.
+# Also requires SKYE_DECISION equal to SKYE_OBSERVED (both non-empty) and
+# net profit of at least 10% of all-in cost: SKYE_GROSS_ATOMIC against
+# SKYE_BUY_IN, SKYE_SEND_FEE, SKYE_RECV_FEE, SKYE_API, SKYE_COMPUTE, and
+# SKYE_TOKENS (tokens default to 0). Missing cost inputs do not send.
 # The adapter refuses chain id 1, bitcoin mainnet, and solana mainnet-beta.
 # Risk and safety are the compound gate. An evaluator error fails closed.
 
@@ -403,7 +412,7 @@ Commands below are run from `skye-arr-main/`.
     <tr><td><code>domains/advisory</code></td><td>new etchings and inscriptions, other bidders, signals, emotion, courage, the two-model agent, and inference routing</td></tr>
     <tr><td><code>domains/risk</code></td><td>drawdown, leverage, the daily target, the cash buffer, asset quality, wallet scores</td></tr>
     <tr><td><code>domains/capital</code></td><td>the book: positions, evaluations, nonces, account and price events, and the opt-in <code>LiveCapital</code> runner</td></tr>
-    <tr><td><code>domains/execution</code></td><td>posture, hops, entry, exit, fees, staggered submission, account sequence, UTXO reservation, the empty-account sweep</td></tr>
+    <tr><td><code>domains/execution</code></td><td>posture, hops, entry, exit, fees, staggered submission, account sequence, UTXO reservation, the empty-account sweep, and the session cast (`session_cast.rs`)</td></tr>
     <tr><td><code>domains/safety</code></td><td>stop rules: signed-tree check, import boundaries, the halt, and the gate that can hand a decision to a person</td></tr>
     <tr><td><code>domains/sensory</code></td><td>journal-then-sign decisions; no chain calls</td></tr>
     <tr><td><code>domains/observe</code></td><td>audit, metrics, prices, replay, continuity, the dashboard, the supervised worker</td></tr>
@@ -451,6 +460,7 @@ Commands below are run from `skye-arr-main/`.
     <tr><td>The book</td><td><code>domains/capital/src/runtime_state.rs</code>, <code>portfolio_state_tracker.rs</code></td></tr>
     <tr><td>Hot, yield, cool, defensive, hold</td><td><code>domains/execution/src/execution_clutch.rs</code> (<code>Pathway</code>)</td></tr>
     <tr><td>Hops</td><td><code>domains/execution/src/yield_arb_con.rs</code></td></tr>
+    <tr><td>Session cast, 10% gate, RBF fee rule</td><td><code>domains/execution/src/session_cast.rs</code>. <code>skye --session</code> does not broadcast. The Python file <code>scripts/token_cast.py</code> only mirrors the scout score.</td></tr>
     <tr><td>Confirmed entry, the open position, the exit</td><td><code>domains/execution/src/confirmed_liquidity_entry.rs</code>, <code>liquidity_opportunity_service.rs</code>, <code>position_exit_manager.rs</code></td></tr>
     <tr><td>Fee ceiling</td><td><code>domains/execution/src/fee_viability_adapter.rs</code></td></tr>
     <tr><td>The signer</td><td>Closed boot: Ed25519 + ML-DSA-65 in <code>adapters/integrity</code>. Opt-in runner: <code>adapters/signer</code> and <code>domains/capital/src/live_capital.rs</code>. The execution crate still names a signer in <code>domains/execution/src/aggregated_swap_service.rs</code>; that is not the software-key adapter.</td></tr>

@@ -30,12 +30,12 @@ pub use ring_buffer::MetricBuffers;
 pub use ring_buffer::create_metric_buffers;
 
 /// True because `docs/work/testnet-observation.toml` records a Sepolia spend,
-/// a signet spend the signet API accepted, and a finalized devnet spend.
+/// a signet spend included in block 335607, and a finalized devnet spend.
 /// This constant is not a hybrid seal. Mainnet stays refused.
 pub const ADR_0010_SIGNED: bool = true;
 
-/// True for the same observation. The signet leg was in the mempool at record
-/// time, so this flag does not claim 6 Bitcoin confirmations.
+/// True for the same observation. The signet leg had one confirmation when the
+/// block was observed, so this flag does not claim 6 Bitcoin confirmations.
 pub const TESTNET_CYCLE_RECORDED: bool = true;
 pub use ring_buffer::RingBufferStatus;
 pub use welford_accumulator::WelfordSnapshot;

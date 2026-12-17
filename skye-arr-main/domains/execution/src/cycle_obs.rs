@@ -75,7 +75,8 @@ mod tests {
             Some("tb1qvutt4fse2j8c765awspdt6e4sa9hzr2z5d9srx")
         );
         assert_eq!(field(OBSERVATION, "bitcoin_network"), Some("signet"));
-        assert_eq!(field(OBSERVATION, "bitcoin_acceptance"), Some("mempool"));
+        assert_eq!(field(OBSERVATION, "bitcoin_acceptance"), Some("confirmed"));
+        assert_eq!(field(OBSERVATION, "bitcoin_block"), Some("335607"));
         assert!(!OBSERVATION.contains("mainnet-beta"));
         assert!(!OBSERVATION.contains("chain_id: 1"));
         assert!(!OBSERVATION.contains("5eykt4Us"));

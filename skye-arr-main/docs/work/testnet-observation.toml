@@ -1,7 +1,8 @@
 # Three testnet spends accepted by public endpoints. No private key is stored here.
 # Ethereum receipt status was success in block 12357079 on chain id 11155111.
-# The signet spend was accepted by the signet API. At record time it was in the
-# mempool, so this file does not claim 6 confirmations.
+# The signet spend was accepted and then included in signet block 335607.
+# That inclusion was one confirmation when it was observed, so this file does
+# not claim 6 confirmations.
 # Solana getSignatureStatuses reported finalized and a null error.
 # No hash was invented. No mainnet id is recorded.
 ethereum_chain_id = "11155111"
@@ -14,7 +15,8 @@ bitcoin_network = "signet"
 bitcoin_address = "tb1qvutt4fse2j8c765awspdt6e4sa9hzr2z5d9srx"
 bitcoin_funding_tx = "f615c7d0ce31248c64496b986a8a620858333e57f1a3dc3be8c4fb00950e99c7"
 bitcoin_tx = "f094e09387822ea05fcd3f78340cbc123f5cf2008e82d66d2e913726e47e6719"
-bitcoin_acceptance = "mempool"
+bitcoin_acceptance = "confirmed"
+bitcoin_block = "335607"
 solana_cluster = "devnet"
 solana_address = "yVaskyYvgd1VKHKAYdgAQbT2UvhCxw26PBy2va97GHz"
 solana_funding_tx = "4sSCQAViFbbn7dAuhnNVhCVKZqpEuW6C6ss1HfYSrz2TRCsP1XGA8gmJdXVDJizUisgt8UUdGbHmm8BG7yBuJLUH"

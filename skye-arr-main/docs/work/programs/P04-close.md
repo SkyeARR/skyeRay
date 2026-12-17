@@ -36,4 +36,4 @@ This section replaces any earlier rule that treated a branch commit as the recor
 
 ## Not entered
 
-The three-chain observation is recorded in `docs/work/testnet-observation.toml`. `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are true. Sepolia receipt status was success. The devnet spend was finalized. The signet spend was accepted by the signet API and was still in the mempool at record time, so the file does not claim 6 confirmations. No hash was invented. The no-argument desk still does not broadcast. `skye --live` can submit on those three testnets only. Mainnet is refused.
+The three-chain observation is recorded in `docs/work/testnet-observation.toml`. `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are true. Sepolia receipt status was success. The devnet spend was finalized. The signet spend was included in signet block 335607. That was one confirmation when the block was observed, so the file does not claim 6 confirmations. No hash was invented. The no-argument desk still does not broadcast. `skye --live` can submit on those three testnets only. Mainnet is refused.

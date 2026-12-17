@@ -26,4 +26,4 @@ Negative paths are planned, not executed, two per chain: schema-refused model ou
 
 `LiveCapital` live mode calls its injected executor when both live flags are true. `broadcast_now` in this domain still has no socket. `skye --live` submits only after `SKYE_LIVE_CONFIRM=yes` and only after the adapter has read a Sepolia chain id, a bitcoin signet chain name, or the solana devnet genesis. Chain id 1, bitcoin mainnet, and solana mainnet-beta stay refused. No mainnet.
 
-The observation file is the record of the three spends. This plan still stores no address. The signet spend was accepted by the network; the observation says whether it had a block at record time.
+The observation file is the record of the three spends. This plan still stores no address. The signet spend was included in a signet block. The observation names that block and does not claim 6 confirmations.

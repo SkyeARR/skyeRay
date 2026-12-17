@@ -527,7 +527,7 @@ Implemented in this tree, and not left as an open proxy or encoding gap:
 - JSON-RPC transport failures do not copy `std::io::Error` text into the error. `closed_error_text` maps every `Unavailable` value to the static word `unavailable` (CWE-209).
 - Ticket signing preimages are RFC 8785 JCS with sorted keys. `ticket_jcs` of the same fields is byte-identical on a second call.
 
-The recorded cycle is [skye-arr-main/docs/work/testnet-observation.toml](skye-arr-main/docs/work/testnet-observation.toml). `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are true. The Sepolia spend has a success receipt. The devnet spend is finalized. The signet spend was accepted by the signet API and was still in the mempool when that file was written, so the file does not claim 6 confirmations. No hash was invented. No private key is in the file.
+The recorded cycle is [skye-arr-main/docs/work/testnet-observation.toml](skye-arr-main/docs/work/testnet-observation.toml). `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are true. The Sepolia spend has a success receipt. The devnet spend is finalized. The signet spend was included in signet block 335607. That was one confirmation when the block was observed, so the file does not claim 6 confirmations. No hash was invented. No private key is in the file.
 
 The no-argument desk still does not broadcast. There is no switch on that process that turns a send on. `skye --live` is the operating send. It still requires `SKYE_LIVE_CONFIRM=yes`, an `https://` URL, and a fully enforced trading Landlock lane. Before the bytes go out, `guarded_broadcast` reads the remote identity and refuses anything other than Sepolia, bitcoin signet, or solana devnet. Mainnet is refused. The five roles still cannot send.
 

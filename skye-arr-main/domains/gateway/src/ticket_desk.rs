@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use sha2::{Digest, Sha256};
 
 use domain_execution::plan_runner::{operator_seal_verifies, ML_DSA_65_SIG_LEN};
+use domain_foundation::{ADR_0010_SIGNED, TESTNET_CYCLE_RECORDED};
 
 /// Insights stored on one ticket. A fifth insight is rejected.
 pub const INSIGHT_CAP: usize = 4;
@@ -228,12 +229,24 @@ pub const MCP_TOOLS: &[&str] = &[
     "get_position",
     "get_artifacts",
     "get_ledger_summary",
+    "get_desk_state",
     "submit_insight",
 ];
 
 /// True when the advertised list could sign.
 pub fn mcp_offers_sign() -> bool {
     MCP_TOOLS.iter().any(|tool| *tool == "sign_ticket" || tool.starts_with("sign_"))
+}
+
+/// Desk state a bot may read. It does not include a key, a payload, or a ticket seal.
+pub fn desk_state() -> &'static str {
+    let signed = std::hint::black_box(ADR_0010_SIGNED);
+    let recorded = std::hint::black_box(TESTNET_CYCLE_RECORDED);
+    if signed && recorded {
+        "cycle=recorded mainnet=refused"
+    } else {
+        "cycle=closed"
+    }
 }
 
 /// Path id: one segment, no dots.

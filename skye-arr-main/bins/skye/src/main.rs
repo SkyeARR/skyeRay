@@ -8,6 +8,7 @@ mod app;
 mod bootstrap;
 mod integration_manager;
 mod memory;
+mod resident;
 mod runner;
 
 use std::collections::{BTreeMap, HashMap};
@@ -27,6 +28,7 @@ fn main() {
         },
         Some("--dry-run") => runner_exit(domain_capital::ExecutionMode::DryRun),
         Some("--live") => runner_exit(domain_capital::ExecutionMode::Live),
+        Some("--run") => resident_exit(),
         Some("--confine-self-test") => confine_exit(&mut args),
         Some("--best-effort") => best_effort_exit(&mut args),
         Some("--e2e-dry-run") => e2e_exit(),
@@ -560,6 +562,32 @@ fn name_adapters() {
     );
 }
 
+fn resident_exit() -> i32 {
+    let ticks = std::env::var("SKYE_TICKS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(1)
+        .clamp(1, 64);
+    let mut desk = resident::DeskLoop::new();
+    let mut index = 0;
+    while index < ticks {
+        if desk.tick("desk", false).is_err() {
+            eprintln!("[skye] resident tick refused");
+            return 2;
+        }
+        index = index.saturating_add(1);
+    }
+    println!("{}", desk.health());
+    print!("{}", desk.metrics());
+    let lines = desk.journal().to_vec();
+    if resident::replay(&lines) == 0 {
+        eprintln!("[skye] resident journal was empty");
+        return 2;
+    }
+    desk.shutdown();
+    0
+}
+
 fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     if mode == domain_capital::ExecutionMode::Live
         && std::env::var("SKYE_LIVE_CONFIRM").ok().as_deref() != Some("yes")
@@ -640,7 +668,21 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
         domain_capital::ExecutionMode::DryRun => Err("dry-run does not broadcast".into()),
         domain_capital::ExecutionMode::Live => live_send(bytes),
     };
-    match runner::run_plan(mode, signer, &price, asset, &payload, true, &mut broadcast) {
+    let gate = runner::GateInput::from_env();
+    let mut breaker = runner::GateBreaker::new();
+    let mut pass = runner::GatePass {
+        gate: &gate,
+        breaker: &mut breaker,
+    };
+    match runner::run_plan(
+        mode,
+        signer,
+        &price,
+        asset,
+        &payload,
+        &mut pass,
+        &mut broadcast,
+    ) {
         Ok(outcome) => {
             println!(
                 "mode={:?} sent_attempts={} price_atomic={} key_id={}",

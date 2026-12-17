@@ -36,6 +36,9 @@ pub(crate) struct GateInput {
     pub cap_atomic: u128,
     /// When true, risk returns unavailable instead of a boolean.
     pub risk_fault: bool,
+    /// Live send requires the 10% all-in gate and a frozen decision hash.
+    /// Dry-run ignores this flag.
+    pub profit_ready: bool,
 }
 
 impl GateInput {
@@ -47,6 +50,7 @@ impl GateInput {
             notional_atomic: env_u128("SKYE_NOTIONAL_ATOMIC").unwrap_or(1),
             cap_atomic: env_u128("SKYE_CAP_ATOMIC").unwrap_or(u128::MAX / 4),
             risk_fault: false,
+            profit_ready: profit_from_env(),
         }
     }
 
@@ -90,6 +94,8 @@ struct CompoundRisk {
     notional: u128,
     cap: u128,
     fault: bool,
+    mode: ExecutionMode,
+    profit_ok: bool,
 }
 
 impl RiskEvaluator for CompoundRisk {
@@ -101,6 +107,9 @@ impl RiskEvaluator for CompoundRisk {
             return Err(PipelineError::RiskUnavailable);
         }
         if !self.price_ok || self.notional > self.cap {
+            return Ok(false);
+        }
+        if self.mode == ExecutionMode::Live && !self.profit_ok {
             return Ok(false);
         }
         Ok(true)
@@ -196,6 +205,8 @@ pub(crate) fn run_plan(
         notional: pass.gate.notional_atomic,
         cap: pass.gate.cap_atomic,
         fault: pass.gate.risk_fault,
+        mode,
+        profit_ok: pass.gate.profit_ready,
     };
     let safety = DualSafety {
         approvers_ok: pass.gate.open_pair(),
@@ -240,6 +251,44 @@ fn env_u128(name: &str) -> Option<u128> {
     std::env::var(name).ok().and_then(|value| value.parse().ok())
 }
 
+/// Live profit bit. Missing cost inputs or an unlocked hash stay false.
+fn profit_from_env() -> bool {
+    let Some(gross) = env_u128("SKYE_GROSS_ATOMIC") else {
+        return false;
+    };
+    let Some(buy_in) = env_u128("SKYE_BUY_IN") else {
+        return false;
+    };
+    let Some(send_fee) = env_u128("SKYE_SEND_FEE") else {
+        return false;
+    };
+    let Some(receive_fee) = env_u128("SKYE_RECV_FEE") else {
+        return false;
+    };
+    let Some(api) = env_u128("SKYE_API") else {
+        return false;
+    };
+    let Some(compute) = env_u128("SKYE_COMPUTE") else {
+        return false;
+    };
+    let token_spend = env_u128("SKYE_TOKENS").unwrap_or(0);
+    let decision = std::env::var("SKYE_DECISION").unwrap_or_default();
+    let observed = std::env::var("SKYE_OBSERVED").unwrap_or_default();
+    let decision = decision.trim();
+    let observed = observed.trim();
+    let locked = !decision.is_empty() && decision == observed;
+    let note = std::env::var("SKYE_MODEL_NOTE").unwrap_or_default();
+    let costs = domain_execution::session_cast::Costs {
+        buy_in,
+        send_fee,
+        receive_fee,
+        api,
+        compute,
+        token_spend,
+    };
+    domain_execution::session_cast::signer_ready(gross, &costs, locked, &note)
+}
+
 /// Gate inputs plus the breaker. One argument so `run_plan` stays within the cap.
 pub(crate) struct GatePass<'a> {
     /// Approvers, notional, and the fault bit.
@@ -266,6 +315,7 @@ fn open_gate() -> GateInput {
         notional_atomic: 1,
         cap_atomic: 10,
         risk_fault: false,
+        profit_ready: true,
     }
 }
 
@@ -455,6 +505,62 @@ mod tests {
         );
         assert!(blocked.is_err());
         assert!(blocked.expect_err("breaker").contains("circuit breaker"));
+    }
+
+    #[test]
+    fn sub_ten_percent_does_not_broadcast() {
+        let dir = match tempfile::tempdir() {
+            Ok(dir) => dir,
+            Err(err) => fail(&err.to_string()),
+        };
+        let signer = match SoftwareSigner::generate(dir.path(), "passphrase-1") {
+            Ok(signer) => signer,
+            Err(err) => fail(&format!("{err:?}")),
+        };
+        let called = AtomicBool::new(false);
+        let mut broadcast = |_bytes: &[u8]| {
+            called.store(true, Ordering::SeqCst);
+            Ok(())
+        };
+        let mut gate = open_gate();
+        gate.profit_ready = false;
+        let mut breaker = GateBreaker::new();
+        let mut pass = GatePass {
+            gate: &gate,
+            breaker: &mut breaker,
+        };
+        let refused = run_plan(
+            ExecutionMode::Live,
+            signer_handle(&signer),
+            &tagged_eth(),
+            "ETH",
+            b"0xabcd",
+            &mut pass,
+            &mut broadcast,
+        );
+        assert!(refused.is_err());
+        assert!(!called.load(Ordering::SeqCst));
+
+        let mut dry = |_bytes: &[u8]| {
+            called.store(true, Ordering::SeqCst);
+            Err("dry-run must not broadcast".into())
+        };
+        let mut dry_breaker = GateBreaker::new();
+        let mut dry_pass = GatePass {
+            gate: &gate,
+            breaker: &mut dry_breaker,
+        };
+        let dry_run = run_plan(
+            ExecutionMode::DryRun,
+            signer_handle(&signer),
+            &eth_fixture(),
+            "ETH",
+            b"",
+            &mut dry_pass,
+            &mut dry,
+        );
+        assert!(dry_run.is_ok());
+        assert!(!called.load(Ordering::SeqCst));
     }
 
     /// The software signer is not `Clone`. The runner takes the trait by value,

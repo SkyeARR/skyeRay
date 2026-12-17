@@ -656,9 +656,13 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
 }
 
 fn live_send(bytes: &[u8]) -> Result<(), String> {
-    if !domain_capital::ADR_0010_SIGNED || !domain_capital::TESTNET_CYCLE_RECORDED {
+    if !std::hint::black_box(domain_capital::ADR_0010_SIGNED)
+        || !std::hint::black_box(domain_capital::TESTNET_CYCLE_RECORDED)
+    {
         let _ = bytes;
-        return Err("live send refused until ADR-0010 is signed and the testnet cycle is recorded".into());
+        return Err(
+            "live send refused until ADR-0010 is signed and the testnet cycle is recorded".into(),
+        );
     }
     let url = std::env::var("SKYE_RPC_URL").map_err(|_| "SKYE_RPC_URL is required".to_owned())?;
     let text = std::str::from_utf8(bytes).map_err(|_| "payload is not utf-8".to_owned())?;

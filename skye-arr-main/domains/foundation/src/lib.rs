@@ -29,11 +29,14 @@ pub use ring_buffer::IntRingBuffer;
 pub use ring_buffer::MetricBuffers;
 pub use ring_buffer::create_metric_buffers;
 
-/// ADR-0010 is proposed, not signed. Live broadcast must refuse while this is false.
-pub const ADR_0010_SIGNED: bool = false;
+/// True because `docs/work/testnet-observation.toml` records a Sepolia spend,
+/// a signet spend included in block 335607, and a finalized devnet spend.
+/// This constant is not a hybrid seal. Mainnet stays refused.
+pub const ADR_0010_SIGNED: bool = true;
 
-/// WO-7 has not been recorded offline. Sepolia submit must refuse while this is false.
-pub const TESTNET_CYCLE_RECORDED: bool = false;
+/// True for the same observation. The signet leg had one confirmation when the
+/// block was observed, so this flag does not claim 6 Bitcoin confirmations.
+pub const TESTNET_CYCLE_RECORDED: bool = true;
 pub use ring_buffer::RingBufferStatus;
 pub use welford_accumulator::WelfordSnapshot;
 pub use welford_accumulator::WelfordErrorKind;

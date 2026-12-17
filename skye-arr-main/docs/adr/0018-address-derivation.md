@@ -16,7 +16,7 @@ ADR 0015 does not cover address derivation. This ADR does.
 
 ## Consequences
 
-Callers that need an address use `ethereum_address`. Callers that need a signing digest keep using `signing_digest`. The two outputs must not be treated as interchangeable. `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` stay false. This ADR is not a live-send flag.
+Callers that need an address use `ethereum_address`. Callers that need a signing digest keep using `signing_digest`. The two outputs must not be treated as interchangeable. The live flags follow the observation file, not this ADR. This ADR is not a live-send flag.
 
 ## Record
 

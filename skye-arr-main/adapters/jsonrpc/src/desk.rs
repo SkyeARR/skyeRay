@@ -167,6 +167,7 @@ pub fn guarded_broadcast<T: RpcCall>(
         Venue::Bitcoin => bitcoin_preflight(transport, reads)?,
         Venue::Solana => solana_preflight(transport, reads)?,
     };
+    require_testnet(transport, venue, submit)?;
     let (method, params) = submit_params(venue, payload)?;
     let result = retry_same(transport, submit, method, &params, &mut breaker)?;
     Ok(BroadcastOutcome { result, audit })
@@ -425,6 +426,63 @@ pub fn solana_status_is_final(status_json: &str) -> bool {
         || status_json.contains("\"confirmationStatus\": \"finalized\"")
 }
 
+fn require_testnet<T: RpcCall>(
+    transport: &T,
+    venue: Venue,
+    submit: &str,
+) -> Result<(), BroadcastError> {
+    match venue {
+        Venue::Ethereum => {
+            let id = transport.call(submit, "eth_chainId", "[]").map_err(|_| {
+                BroadcastError::Local("ethereum chain id was not read")
+            })?;
+            let id = id.trim().trim_matches('"').to_ascii_lowercase();
+            if id == "0x1" || id == "1" {
+                return Err(BroadcastError::Local("mainnet is refused"));
+            }
+            if id != "0xaa36a7" {
+                return Err(BroadcastError::Local("ethereum live send is sepolia only"));
+            }
+            Ok(())
+        }
+        Venue::Bitcoin => {
+            let info = transport.call(submit, "getblockchaininfo", "[]").map_err(|_| {
+                BroadcastError::Local("bitcoin network was not read")
+            })?;
+            match json_string_field(&info, "chain") {
+                Some("signet") => Ok(()),
+                Some("main") | Some("mainnet") => {
+                    Err(BroadcastError::Local("bitcoin mainnet is refused"))
+                }
+                _ => Err(BroadcastError::Local("bitcoin live send is signet only")),
+            }
+        }
+        Venue::Solana => {
+            let genesis = transport.call(submit, "getGenesisHash", "[]").map_err(|_| {
+                BroadcastError::Local("solana genesis was not read")
+            })?;
+            let genesis = genesis.trim().trim_matches('"');
+            if genesis.starts_with("5eykt4Us") {
+                return Err(BroadcastError::Local("solana mainnet-beta is refused"));
+            }
+            if genesis != "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" {
+                return Err(BroadcastError::Local("solana live send is devnet only"));
+            }
+            Ok(())
+        }
+    }
+}
+
+fn json_string_field<'a>(body: &'a str, key: &str) -> Option<&'a str> {
+    let needle = format!("\"{key}\"");
+    let at = body.find(&needle)?;
+    let after = body[at + needle.len()..].trim_start();
+    let after = after.strip_prefix(':')?.trim_start();
+    let after = after.strip_prefix('"')?;
+    let end = after.find('"')?;
+    Some(&after[..end])
+}
+
 fn payload_names_key(payload: &str) -> bool {
     let lower = payload.to_ascii_lowercase();
     lower.contains("privatekey") || lower.contains("mnemonic") || lower.contains("seed phrase")
@@ -537,9 +595,14 @@ mod tests {
     #[test]
     fn ethereum_agreement_sends_once_and_bitcoin_domains_are_recorded() {
         let mut answers = BTreeMap::new();
-        answers.insert(("a".into(), "eth_chainId".into()), "0x1".into());
-        answers.insert(("b".into(), "eth_chainId".into()), "0x1".into());
-        answers.insert(("c".into(), "eth_chainId".into()), "0x1".into());
+        answers.insert(("a".into(), "eth_chainId".into()), "0xaa36a7".into());
+        answers.insert(("b".into(), "eth_chainId".into()), "0xaa36a7".into());
+        answers.insert(("c".into(), "eth_chainId".into()), "0xaa36a7".into());
+        answers.insert(("submit".into(), "eth_chainId".into()), "0xaa36a7".into());
+        answers.insert(
+            ("submit".into(), "getblockchaininfo".into()),
+            "{\"chain\":\"signet\"}".into(),
+        );
         answers.insert(("mempool".into(), "getbestblockhash".into()), "abc".into());
         answers.insert(("blockstream".into(), "getbestblockhash".into()), "abc".into());
         let script = Script {
@@ -613,8 +676,10 @@ mod tests {
 
     #[test]
     fn timeout_retries_the_same_signed_bytes_and_does_not_open_the_breaker() {
+        let mut answers = BTreeMap::new();
+        answers.insert(("submit".into(), "eth_chainId".into()), "0xaa36a7".into());
         let script = Script {
-            answers: Mutex::new(BTreeMap::new()),
+            answers: Mutex::new(answers),
             sends: Mutex::new(0),
             seen: Mutex::new(Vec::new()),
             timeouts: Mutex::new(1),
@@ -629,8 +694,10 @@ mod tests {
         assert_eq!(seen[0], seen[1]);
         assert!(seen[0].contains("0xabcd"));
         drop(seen);
+        let mut answers = BTreeMap::new();
+        answers.insert(("submit".into(), "eth_chainId".into()), "0xaa36a7".into());
         let exhausted = Script {
-            answers: Mutex::new(BTreeMap::new()),
+            answers: Mutex::new(answers),
             sends: Mutex::new(0),
             seen: Mutex::new(Vec::new()),
             timeouts: Mutex::new(5),
@@ -658,5 +725,109 @@ mod tests {
         let (_method, params) = confirm_params("eth_sendRawTransaction", "0xabc").expect("eth");
         assert_eq!(params, serde_json::json!(["0xabc"]));
         assert!(confirm_params("unknown", "x").is_none());
+    }
+
+    #[test]
+    fn testnet_identity_opens_and_mainnet_does_not_send() {
+        let mut sepolia = BTreeMap::new();
+        sepolia.insert(("submit".into(), "eth_chainId".into()), "0xaa36a7".into());
+        let script = Script {
+            answers: Mutex::new(sepolia),
+            sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
+        };
+        let outcome = match guarded_broadcast(&script, Venue::Ethereum, "0xabcd", "submit", &[]) {
+            Ok(outcome) => outcome,
+            Err(err) => panic!("{err:?}"),
+        };
+        assert_eq!(outcome.result, "0xhash");
+        assert_eq!(*script.sends.lock().unwrap_or_else(|err| err.into_inner()), 1);
+
+        let mut mainnet = BTreeMap::new();
+        mainnet.insert(("submit".into(), "eth_chainId".into()), "0x1".into());
+        let refused = Script {
+            answers: Mutex::new(mainnet),
+            sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
+        };
+        let err = match guarded_broadcast(&refused, Venue::Ethereum, "0xabcd", "submit", &[]) {
+            Ok(_) => panic!("mainnet send was accepted"),
+            Err(err) => err,
+        };
+        assert!(matches!(err, BroadcastError::Local("mainnet is refused")));
+        assert_eq!(*refused.sends.lock().unwrap_or_else(|err| err.into_inner()), 0);
+
+        let mut signet = BTreeMap::new();
+        signet.insert(
+            ("submit".into(), "getblockchaininfo".into()),
+            "{\"chain\":\"signet\"}".into(),
+        );
+        let bitcoin = Script {
+            answers: Mutex::new(signet),
+            sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
+        };
+        assert!(guarded_broadcast(&bitcoin, Venue::Bitcoin, "abcd", "submit", &[]).is_ok());
+
+        let mut btc_main = BTreeMap::new();
+        btc_main.insert(
+            ("submit".into(), "getblockchaininfo".into()),
+            "{\"chain\":\"main\"}".into(),
+        );
+        let bitcoin_main = Script {
+            answers: Mutex::new(btc_main),
+            sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
+        };
+        let err = match guarded_broadcast(&bitcoin_main, Venue::Bitcoin, "abcd", "submit", &[]) {
+            Ok(_) => panic!("bitcoin mainnet send was accepted"),
+            Err(err) => err,
+        };
+        assert!(matches!(err, BroadcastError::Local("bitcoin mainnet is refused")));
+        assert_eq!(
+            *bitcoin_main.sends.lock().unwrap_or_else(|err| err.into_inner()),
+            0
+        );
+
+        let mut devnet = BTreeMap::new();
+        devnet.insert(
+            ("submit".into(), "getGenesisHash".into()),
+            "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG".into(),
+        );
+        let solana = Script {
+            answers: Mutex::new(devnet),
+            sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
+        };
+        assert!(guarded_broadcast(&solana, Venue::Solana, "AAAAAAAA", "submit", &[]).is_ok());
+
+        let mut mainnet_beta = BTreeMap::new();
+        mainnet_beta.insert(
+            ("submit".into(), "getGenesisHash".into()),
+            "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d".into(),
+        );
+        let solana_main = Script {
+            answers: Mutex::new(mainnet_beta),
+            sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
+        };
+        let err = match guarded_broadcast(&solana_main, Venue::Solana, "AAAAAAAA", "submit", &[]) {
+            Ok(_) => panic!("solana mainnet send was accepted"),
+            Err(err) => err,
+        };
+        assert!(matches!(
+            err,
+            BroadcastError::Local("solana mainnet-beta is refused")
+        ));
+        assert_eq!(
+            *solana_main.sends.lock().unwrap_or_else(|err| err.into_inner()),
+            0
+        );
     }
 }

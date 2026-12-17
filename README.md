@@ -3,7 +3,7 @@
 > **Safety-first, open-source crypto research desk — written in Rust.**
 
 > [!WARNING]
-> SkyeAR is experimental research software. Crypto markets are volatile, venues fail, and automated systems misbehave. **This repository is not a connected trading desk.** With no arguments, `skye` boots in-memory Solana, Bitcoin, and Ethereum factories, binds the five desk roles, runs one safety-pipeline pass, and exits 0. Those adapters refuse broadcast and execute. No role can send. `skye --dry-run` and `skye --live` are a separate runner: dry-run signs and does not send; live can submit one already-signed payload only after `SKYE_LIVE_CONFIRM=yes`, an `https://` RPC URL, and a Landlock ruleset that fully enforces. Reads, when `SKYE_READ_URLS` lists enough providers, use a per-chain check (Ethereum quorum, Bitcoin disjoint providers, Solana health and slot lag). They do not share one indexer-majority rule. `mission` exits 2 unless it is a dry run with a manifest and a public key, and even then it only verifies and journals. Nothing here is financial, investment, or legal advice. You are responsible for your own keys, configuration, and compliance.
+> SkyeAR is experimental research software. Crypto markets are volatile, venues fail, and automated systems misbehave. **The no-argument process is not a connected trading desk.** With no arguments, `skye` boots in-memory Solana, Bitcoin, and Ethereum factories, binds the five desk roles, runs one safety-pipeline pass, and exits 0. Those adapters refuse broadcast and execute. No role can send. `skye --dry-run` and `skye --live` are a separate runner: dry-run signs and does not send; live can submit one already-signed payload only after `SKYE_LIVE_CONFIRM=yes`, an `https://` RPC URL, a Landlock ruleset that fully enforces, and a remote identity that is Sepolia, bitcoin signet, or solana devnet. Chain id 1, Bitcoin mainnet, and Solana mainnet-beta are refused. Reads, when `SKYE_READ_URLS` lists enough providers, use a per-chain check (Ethereum quorum, Bitcoin disjoint providers, Solana health and slot lag). They do not share one indexer-majority rule. `mission` exits 2 unless it is a dry run with a manifest and a public key, and even then it only verifies and journals. Nothing here is financial, investment, or legal advice. You are responsible for your own keys, configuration, and compliance.
 
 > [!IMPORTANT]
 > **This tree is unfinished. Not everything is wired up.** The no-argument desk is an in-memory pass. Model providers and venue transports are still ports. A software signer, a fixture price feed, and a minimal Ethereum JSON-RPC client exist for `skye --dry-run` and `skye --live` only. They are not a production venue, a price vendor, or an HSM. Verify every command, path, exit code, and default against the tree you actually have, and do not assume this repository is accurate for any tree other than the one it ships with. See [What is not implemented as a running desk](#what-is-not-implemented-as-a-running-desk) for the per-gate breakdown.
@@ -75,8 +75,8 @@ Research prototype. Crates are publish = false. Three of the five rows are inten
     </tr>
     <tr>
       <td><strong>Live order routing</strong></td>
-      <td>Off on the no-argument desk. <code>skye --live</code> can call <code>eth_sendRawTransaction</code> only with <code>SKYE_LIVE_CONFIRM=yes</code>, <code>SKYE_SIGNER_PASSPHRASE</code> (8 or more characters), <code>SKYE_KEY_DIR</code>, <code>SKYE_JOURNAL_DIR</code>, <code>SKYE_RPC_URL</code>, and <code>SKYE_RAW_TX_HEX</code>, and only after the trading Landlock lane fully enforces. <code>--dry-run</code> signs and does not send. Risk and safety on this path allow one fixed plan id. They are not the compound gate.</td>
-      <td>Explicit opt-in. Not the closed desk.</td>
+      <td>Off on the no-argument desk. <code>skye --live</code> can submit one caller-supplied raw transaction on Sepolia, bitcoin signet, or solana devnet only when <code>SKYE_LIVE_CONFIRM=yes</code>, the signer and journal directories are set, <code>SKYE_RPC_URL</code> is <code>https://</code>, <code>SKYE_RAW_TX_HEX</code> is set, and the trading Landlock lane fully enforces. The adapter reads the remote chain identity and refuses chain id 1, bitcoin mainnet, and solana mainnet-beta. <code>--dry-run</code> signs and does not send. Risk and safety on this path allow one fixed plan id. They are not the compound gate. The three recorded spends are in <code>skye-arr-main/docs/work/testnet-observation.toml</code>.</td>
+      <td>Explicit opt-in on the three testnets. Not the closed desk. Mainnet refused.</td>
     </tr>
   </tbody>
 </table>
@@ -475,6 +475,8 @@ The workspace manifest lists 39 members under `domains/*`, `ports/*`, `adapters/
 
 ### What is not a live desk
 
+The rows below are the no-argument boot, the five roles, mission, the seal self-test, and the unsandboxed boot. None of them gained a broadcast switch. The operating send is `skye --live`. It is open for the three testnets named in the observation file, and it still exits if Landlock cannot fully enforce.
+
 <table>
   <thead>
     <tr><th>Piece</th><th>Where it lives</th><th>What the binary does today</th><th>Why it is not live</th></tr>
@@ -525,15 +527,17 @@ Implemented in this tree, and not left as an open proxy or encoding gap:
 - JSON-RPC transport failures do not copy `std::io::Error` text into the error. `closed_error_text` maps every `Unavailable` value to the static word `unavailable` (CWE-209).
 - Ticket signing preimages are RFC 8785 JCS with sorted keys. `ticket_jcs` of the same fields is byte-identical on a second call.
 
-The no-argument desk still does not broadcast. `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` stay false until Sepolia, signet, and devnet have each recorded a real spend. One finalized devnet spend is in `skye-arr-main/docs/work/testnet-observation.toml`.
+The recorded cycle is [skye-arr-main/docs/work/testnet-observation.toml](skye-arr-main/docs/work/testnet-observation.toml). `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are true. The Sepolia spend has a success receipt. The devnet spend is finalized. The signet spend was included in signet block 335607. That was one confirmation when the block was observed, so the file does not claim 6 confirmations. No hash was invented. No private key is in the file.
+
+The no-argument desk still does not broadcast. There is no switch on that process that turns a send on. `skye --live` is the operating send. It still requires `SKYE_LIVE_CONFIRM=yes`, an `https://` URL, and a fully enforced trading Landlock lane. Before the bytes go out, `guarded_broadcast` reads the remote identity and refuses anything other than Sepolia, bitcoin signet, or solana devnet. Mainnet is refused. The five roles still cannot send.
 
 
 The link in the banner points here. These are gaps, not hidden modes. A fork that adds a transport is outside what this tree guarantees.
 
 | Gap | What the tree actually does |
 |---|---|
-| Live chain send | No-argument `skye` boots in-memory factories, runs one safety pass, and exits 0. `send_transaction` and `execute` on those factories return an error. `DeskEvent::LiveCapital` returns `broadcast_refused` even after two control votes store a `CapitalTicket`. `skye --live` is not that path. It can submit one caller-supplied raw transaction over rustls (`https://` only) after `SKYE_LIVE_CONFIRM=yes` and the trading Landlock lane. Ethereum and Bitcoin reads, when configured, error on disagreement instead of serving a silent majority. |
-| Runner and transports | The no-argument desk still does not stay up and does not take a price vendor. `--dry-run` reads a fixture quote from `adapters/price`. `--live` uses `adapters/jsonrpc` (`HttpsEndpoint`, circuit breaker, idempotent retry). That is not a production venue. `run_verified_model` runs a local hash-checked bundle only. Remote inscription import is blocked. |
+| Live chain send | No-argument `skye` boots in-memory factories, runs one safety pass, and exits 0. `send_transaction` and `execute` on those factories return an error. `DeskEvent::LiveCapital` returns `broadcast_refused` even after two control votes store a `CapitalTicket`. `skye --live` is the operating send. It submits one caller-supplied raw transaction over rustls (`https://` only) after `SKYE_LIVE_CONFIRM=yes`, the trading Landlock lane, and a remote identity check: Sepolia, bitcoin signet, or solana devnet. Chain id 1, bitcoin mainnet, and solana mainnet-beta are refused. Ethereum and Bitcoin reads, when configured, error on disagreement instead of serving a silent majority. |
+| Runner and transports | The no-argument desk still exits after one closed pass. It does not stay up and it does not take a price vendor. `--dry-run` reads a fixture quote from `adapters/price` and does not send. `--live` runs one authorized plan and then submits through `adapters/jsonrpc` (`HttpsEndpoint`, circuit breaker, idempotent retry of the same bytes, testnet identity check). That is one operating send, not a resident production venue. `run_verified_model` runs a local hash-checked bundle only. Remote inscription import is blocked. |
 | Signer | Ed25519 + ML-DSA-65 verify lives in `adapters/integrity` and is what the closed boot uses on the desk digest. `adapters/signer` is a separate software Ed25519 key for `--dry-run` and `--live`, sealed with Argon2id and XChaCha20-Poly1305 and zeroized on rotate and destroy. The KMS backend is an HTTP sidecar and does not hold the private key. There is no enclave in this process. Do not put a live key in this repository. |
 | Sandbox of the desk | Landlock and seccomp run on `codebase-watchdog` `check` and `watch`. The no-argument `skye` process is not sandboxed. `--dry-run`, `--live`, and `--confine-self-test` call `trading_sandbox::confine_trading` and exit if the ruleset is not fully enforced. `bins/sandbox-exec` is a separate seccomp allowlist plus a cgroup v2 `memory.max` limit (and `memory.swap.max = 0`) when a private child cgroup can be created. Otherwise it falls back to `RLIMIT_AS` (64 MiB–2 GiB). `RLIMIT_AS` counts virtual address space and can fail under a dynamic linker when `memory.max` would not; a static runner is a future improvement, not this build. `RLIMIT_CPU` is 1–60s, `RLIMIT_NPROC` is 1–1024, and `RLIMIT_NOFILE` is the measured peak of `/proc/self/fd` while the model and tokenizer are opened, plus 16 for the dynamic linker, clamped to 8–64. `--nofile` overrides that measurement. Overshoot of the address space is `SIGKILL` or the cgroup killer; CPU overshoot is `SIGXCPU`; too many processes is `EAGAIN`. The parent also kills the child at 20 seconds. Allowed syscalls: `read`, `write`, `close`, `fstat`, `lseek`, `mmap`, `mprotect`, `munmap`, `brk`, `rt_sigaction`, `rt_sigprocmask`, `rt_sigreturn`, `ioctl`, `pread64`, `pwrite64`, `readv`, `writev`, `access`, `pipe`, `dup`, `dup2`, `nanosleep`, `getpid`, `exit`, `fcntl`, `getcwd`, `readlink`, `execve`, `arch_prctl`, `gettid`, `futex`, `set_tid_address`, `clock_gettime`, `exit_group`, `openat`, `newfstatat`, `set_robust_list`, `getrandom`, `rseq`, `prlimit64`, `statx`, `clone` (thread flags `CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD` with exit signal 0, or fork flags with `SIGCHLD`), `madvise`, `mremap`, `getuid`, `geteuid`, `getgid`, `getegid`, `readlinkat`, `faccessat`, `faccessat2`, `ppoll`, `pselect6`, `prctl` (`PR_SET_NO_NEW_PRIVS` only, required for unprivileged `landlock_restrict_self`), `sigaltstack`, `sched_getaffinity`, `sched_yield`, `uname`, `sysinfo`, `getdents64`, `dup3`, `pipe2`, `clock_nanosleep`, `close_range`. `clone3` returns `ENOSYS` so glibc falls back to `clone`. Not allowed, and killed in production (`SECCOMP_RET_KILL_PROCESS`): `socket`, `connect`, `bind`, `accept`, `accept4`, `kill`, `tkill`, `tgkill`, `ptrace`, `bpf`, `mount`, `umount2`, `io_uring_setup`, `io_uring_enter`, `io_uring_register`. `--prove` uses `EPERM` for that set so the errno is observable. `execve` remains allowed so the filter survives exec; Landlock then grants execute only on the runner, its interpreter, and the loader directories, and read-only access to the model and tokenizer. No path is writable. `execveat` is not on the allowlist. |
 | Dependency audit | `Cargo.lock` is committed. `cargo vet` is the supply-chain gate (`safe-to-deploy`; see `skye-arr-main/supply-chain/AUDIT.md`). Baseline exemptions are not audits. The SBOM is best-effort and is not a CI failure. |
@@ -555,7 +559,7 @@ Shipping a desk that moves capital still wants a signer that is not this process
 · Cargo.
 · Linux kernel with Landlock ABI v6 (Linux 6.12) if you intend to run `codebase-watchdog` `check` or `watch`, or `skye --dry-run`, `--live`, or `--confine-self-test`. `keygen`, `trap`, and `baseline` are not sandboxed. A kernel that cannot enforce the ruleset exits; it does not run the check or the trading path unconfined. Those commands probe the ABI at startup and write `landlock-boot.json` in the journal directory with the ABI version and the rights that were enforced. They do not downgrade to a lower ABI. `skye --best-effort <dir>` only records the probe and does not trade.
 
-No market-data vendor is bundled. No-argument `skye` does not stay up, and it does not broadcast. `--dry-run` uses a fixture price, not a vendor.
+No market-data vendor is bundled. No-argument `skye` does not stay up, and it does not broadcast. `--dry-run` uses a fixture price, not a vendor. `--live` can send one raw testnet transaction under the conditions in the live-order row above. It does not send on mainnet.
 
 ## Build, test, lint
 
@@ -592,8 +596,10 @@ SKYE_KEY_DIR=/tmp/skye-keys \
 SKYE_JOURNAL_DIR=/tmp/skye-journal \
   cargo run -p skye -- --dry-run
 
-# Opt-in live send of one raw Ethereum transaction.
-# Also requires SKYE_LIVE_CONFIRM=yes, SKYE_RPC_URL, and SKYE_RAW_TX_HEX.
+# Opt-in live send of one raw testnet transaction.
+# Requires SKYE_LIVE_CONFIRM=yes, SKYE_RPC_URL (https), SKYE_RAW_TX_HEX,
+# and SKYE_CHAIN (ethereum, bitcoin, or solana).
+# The adapter refuses chain id 1, bitcoin mainnet, and solana mainnet-beta.
 # The risk and safety checks on this command allow the fixed plan id.
 # They are not the compound safety gate.
 

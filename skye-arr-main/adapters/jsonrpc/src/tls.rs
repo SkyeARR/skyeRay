@@ -54,6 +54,8 @@ pub enum RpcMethod {
     BtcGetBestBlockHash,
     /// Bitcoin `getrawtransaction`. Receipt equivalent for a timeout.
     BtcGetRawTransaction,
+    /// Bitcoin `getblockchaininfo`. The live path reads `chain` and allows only signet.
+    BtcGetBlockchainInfo,
     /// Solana `sendTransaction`.
     SolSendTransaction,
     /// Solana `getGenesisHash`.
@@ -77,6 +79,7 @@ pub const ALLOWED_METHODS: &[RpcMethod] = &[
     RpcMethod::BtcSendRawTransaction,
     RpcMethod::BtcGetBestBlockHash,
     RpcMethod::BtcGetRawTransaction,
+    RpcMethod::BtcGetBlockchainInfo,
     RpcMethod::SolSendTransaction,
     RpcMethod::SolGetGenesisHash,
     RpcMethod::SolGetHealth,
@@ -97,6 +100,7 @@ impl RpcMethod {
             Self::BtcSendRawTransaction => "sendrawtransaction",
             Self::BtcGetBestBlockHash => "getbestblockhash",
             Self::BtcGetRawTransaction => "getrawtransaction",
+            Self::BtcGetBlockchainInfo => "getblockchaininfo",
             Self::SolSendTransaction => "sendTransaction",
             Self::SolGetGenesisHash => "getGenesisHash",
             Self::SolGetHealth => "getHealth",
@@ -871,6 +875,7 @@ mod tests {
         assert!(RpcMethod::parse("eth_getTransactionReceipt").is_ok());
         assert!(RpcMethod::parse("sendrawtransaction").is_ok());
         assert!(RpcMethod::parse("getHealth").is_ok());
+        assert!(RpcMethod::parse("getblockchaininfo").is_ok());
         for method in [
             "admin_addPeer",
             "debug_traceTransaction",

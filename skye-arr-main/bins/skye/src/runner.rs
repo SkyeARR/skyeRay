@@ -191,7 +191,9 @@ mod tests {
     }
 
     #[test]
-    fn live_mode_stays_closed_until_adr_0010_is_signed() {
+    fn live_mode_sends_only_when_the_cycle_flags_are_true() {
+        const _: () = assert!(domain_capital::ADR_0010_SIGNED);
+        const _: () = assert!(domain_capital::TESTNET_CYCLE_RECORDED);
         let dir = match tempfile::tempdir() {
             Ok(dir) => dir,
             Err(err) => fail(&err.to_string()),
@@ -205,7 +207,7 @@ mod tests {
             called.store(true, Ordering::SeqCst);
             Ok(())
         };
-        let outcome = run_plan(
+        let outcome = match run_plan(
             ExecutionMode::Live,
             signer_handle(&signer),
             &eth_fixture(),
@@ -213,9 +215,12 @@ mod tests {
             b"0xabcd",
             true,
             &mut broadcast,
-        );
-        assert!(outcome.is_err(), "live send must stay closed until ADR-0010 is signed");
-        assert!(!called.load(Ordering::SeqCst));
+        ) {
+            Ok(outcome) => outcome,
+            Err(err) => fail(&err),
+        };
+        assert!(called.load(Ordering::SeqCst));
+        assert_eq!(outcome.sent_attempts, 1);
 
         let mut denied = |_bytes: &[u8]| {
             fail("safety denial must not broadcast");

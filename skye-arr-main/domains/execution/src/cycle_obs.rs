@@ -1,8 +1,8 @@
-//! Observed testnet facts. Flags open only when all three legs are present.
+//! Observed testnet facts. Flags are open only while all three spend ids are present.
 //!
 //! This module does not open a socket and does not store a private key.
 
-/// The observation file. Sepolia and signet are `none` until a real funding exists.
+/// The observation file. Hashes are the ones the public endpoints returned.
 pub const OBSERVATION: &str = include_str!("../../../docs/work/testnet-observation.toml");
 
 /// Read one quoted field. Missing keys are `None`.
@@ -43,10 +43,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn solana_spend_is_recorded_and_flags_stay_closed() {
-        assert!(!three_chain_recorded(OBSERVATION));
-        const _: () = assert!(!domain_foundation::ADR_0010_SIGNED);
-        const _: () = assert!(!domain_foundation::TESTNET_CYCLE_RECORDED);
+    fn three_chain_spend_is_recorded_and_flags_are_open() {
+        assert!(three_chain_recorded(OBSERVATION));
+        const _: () = assert!(domain_foundation::ADR_0010_SIGNED);
+        const _: () = assert!(domain_foundation::TESTNET_CYCLE_RECORDED);
         assert_eq!(
             field(OBSERVATION, "solana_spend_tx"),
             Some("nQMmGUHXP3VhFsoMHa1B8Yw46cdVfWbPFBpG4NyzqtT9W23RuJeu1Gnh4VKMTUgZdK71GMbBqTY84y3UxUTwuxD")
@@ -55,10 +55,30 @@ mod tests {
             field(OBSERVATION, "solana_address"),
             Some("yVaskyYvgd1VKHKAYdgAQbT2UvhCxw26PBy2va97GHz")
         );
-        assert_eq!(field(OBSERVATION, "ethereum_tx"), Some("none"));
-        assert_eq!(field(OBSERVATION, "bitcoin_tx"), Some("none"));
+        assert_eq!(field(OBSERVATION, "solana_spend_commitment"), Some("finalized"));
+        assert_eq!(
+            field(OBSERVATION, "ethereum_tx"),
+            Some("0xd7fa13b8ae1336599b290de9ac96f45c94557ae60c99685263bf09014588bb81")
+        );
+        assert_eq!(
+            field(OBSERVATION, "ethereum_address"),
+            Some("0x86c66c80bebd1b8c425f9a2ec8e80e75dc4aa7e5")
+        );
+        assert_eq!(field(OBSERVATION, "ethereum_chain_id"), Some("11155111"));
+        assert_eq!(field(OBSERVATION, "ethereum_status"), Some("success"));
+        assert_eq!(
+            field(OBSERVATION, "bitcoin_tx"),
+            Some("f094e09387822ea05fcd3f78340cbc123f5cf2008e82d66d2e913726e47e6719")
+        );
+        assert_eq!(
+            field(OBSERVATION, "bitcoin_address"),
+            Some("tb1qvutt4fse2j8c765awspdt6e4sa9hzr2z5d9srx")
+        );
+        assert_eq!(field(OBSERVATION, "bitcoin_network"), Some("signet"));
+        assert_eq!(field(OBSERVATION, "bitcoin_acceptance"), Some("mempool"));
         assert!(!OBSERVATION.contains("mainnet-beta"));
         assert!(!OBSERVATION.contains("chain_id: 1"));
+        assert!(!OBSERVATION.contains("5eykt4Us"));
         let opened = "ethereum_tx = \"eth-observed\"\nbitcoin_tx = \"btc-observed\"\nsolana_spend_tx = \"sol-observed\"\n";
         assert!(three_chain_recorded(opened));
         let missing = "ethereum_tx = \"none\"\nbitcoin_tx = \"btc-observed\"\nsolana_spend_tx = \"sol-observed\"\n";

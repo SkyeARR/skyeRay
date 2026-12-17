@@ -108,7 +108,9 @@ where
         let sent = match self.mode {
             ExecutionMode::DryRun => false,
             ExecutionMode::Live => {
-                if !domain_foundation::ADR_0010_SIGNED {
+                if !std::hint::black_box(domain_foundation::ADR_0010_SIGNED)
+                    || !std::hint::black_box(domain_foundation::TESTNET_CYCLE_RECORDED)
+                {
                     return Err(PipelineError::ChainUnavailable);
                 }
                 self.executor.execute_authorized(plan)?;

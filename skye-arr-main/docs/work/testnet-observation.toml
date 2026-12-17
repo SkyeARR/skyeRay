@@ -1,8 +1,20 @@
-# Single-chain observation. Not a three-chain cycle.
-# Verified on https://api.devnet.solana.com. meta.err was null. commitment was finalized.
-# Sepolia and signet were not funded. No hash was invented. Live-send flags stay false.
-ethereum_tx = "none"
-bitcoin_tx = "none"
+# Three testnet spends accepted by public endpoints. No private key is stored here.
+# Ethereum receipt status was success in block 12357079 on chain id 11155111.
+# The signet spend was accepted by the signet API. At record time it was in the
+# mempool, so this file does not claim 6 confirmations.
+# Solana getSignatureStatuses reported finalized and a null error.
+# No hash was invented. No mainnet id is recorded.
+ethereum_chain_id = "11155111"
+ethereum_address = "0x86c66c80bebd1b8c425f9a2ec8e80e75dc4aa7e5"
+ethereum_funding_tx = "0x58c0c064a3c3509393ee0cc44795031db05ef24a2dc7968c4b429e5edecc0c5a"
+ethereum_tx = "0xd7fa13b8ae1336599b290de9ac96f45c94557ae60c99685263bf09014588bb81"
+ethereum_status = "success"
+ethereum_block = "12357079"
+bitcoin_network = "signet"
+bitcoin_address = "tb1qvutt4fse2j8c765awspdt6e4sa9hzr2z5d9srx"
+bitcoin_funding_tx = "f615c7d0ce31248c64496b986a8a620858333e57f1a3dc3be8c4fb00950e99c7"
+bitcoin_tx = "f094e09387822ea05fcd3f78340cbc123f5cf2008e82d66d2e913726e47e6719"
+bitcoin_acceptance = "mempool"
 solana_cluster = "devnet"
 solana_address = "yVaskyYvgd1VKHKAYdgAQbT2UvhCxw26PBy2va97GHz"
 solana_funding_tx = "4sSCQAViFbbn7dAuhnNVhCVKZqpEuW6C6ss1HfYSrz2TRCsP1XGA8gmJdXVDJizUisgt8UUdGbHmm8BG7yBuJLUH"

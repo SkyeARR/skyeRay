@@ -54,4 +54,4 @@ Edit budget: one write per file per card, and at most two writes to the same fil
 
 The hot files since c5eb4f7 are `plan_runner.rs`, `lifecycle.rs`, `ticket_desk.rs`, `skyear_api.rs`, `anchor.rs`, and `venue.rs`. Those are the lane sets above. `ff5791c` is the initial import and dominates the line count; it is not a signal to reopen those files.
 
-`ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` stay false. Live send stays closed.
+`ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are true. The observation file records the three spends. Mainnet stays refused. The no-argument desk still does not broadcast.

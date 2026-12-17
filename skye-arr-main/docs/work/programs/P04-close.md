@@ -36,4 +36,4 @@ This section replaces any earlier rule that treated a branch commit as the recor
 
 ## Not entered
 
-Closure is not entered. A finalized Solana devnet spend is recorded in `docs/work/testnet-observation.toml`. Sepolia and signet have no observed funding, so `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` stay false. C.2 records that one hash. O2, O4, C.3, and C.4 stay open until those two chains have a real spend. No hash was invented.
+The three-chain observation is recorded in `docs/work/testnet-observation.toml`. `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` are true. Sepolia receipt status was success. The devnet spend was finalized. The signet spend was accepted by the signet API and was still in the mempool at record time, so the file does not claim 6 confirmations. No hash was invented. The no-argument desk still does not broadcast. `skye --live` can submit on those three testnets only. Mainnet is refused.

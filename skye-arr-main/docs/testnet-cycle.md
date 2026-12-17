@@ -1,6 +1,6 @@
 # Testnet cycle (WO-7)
 
-Status: not executed. This document is the plan. It is not a record that the cycle ran. `TESTNET_CYCLE_RECORDED` stays false.
+Status: executed. The record is `docs/work/testnet-observation.toml`, not this plan. This file still stores no address and no transaction hash. `TESTNET_CYCLE_RECORDED` is true because that observation has a Sepolia spend, a signet spend, and a finalized devnet spend. No mainnet.
 
 Three chains, no mainnet. No mainnet address is stored here. The funded address on each chain is supplied by the owner at run time.
 
@@ -24,6 +24,6 @@ Steps, in order, on each chain:
 
 Negative paths are planned, not executed, two per chain: schema-refused model output, and a different-bytes retry. The same two apply to Sepolia, signet, and devnet. No mainnet identifier is in either path.
 
-`LiveCapital` and Sepolia submit stay closed until this cycle is recorded offline and ADR-0010 is signed. No mainnet.
+`LiveCapital` live mode calls its injected executor when both live flags are true. `broadcast_now` in this domain still has no socket. `skye --live` submits only after `SKYE_LIVE_CONFIRM=yes` and only after the adapter has read a Sepolia chain id, a bitcoin signet chain name, or the solana devnet genesis. Chain id 1, bitcoin mainnet, and solana mainnet-beta stay refused. No mainnet.
 
-A devnet spend is recorded in `docs/work/testnet-observation.toml`. That file is not this plan. Sepolia and signet have no observed funding. This cycle stays not executed, and the live-send flags stay false.
+The observation file is the record of the three spends. This plan still stores no address. The signet spend was accepted by the network; the observation says whether it had a block at record time.

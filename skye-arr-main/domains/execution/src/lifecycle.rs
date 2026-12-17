@@ -221,8 +221,8 @@ pub fn broadcast_decision(signed: bool, recorded: bool, adapter_present: bool) -
     }
 }
 
-/// The flags this process was built with. Both stay false until the owner flips them.
-/// Both arms refuse: this module has no socket. The gate itself is [`broadcast_decision`].
+/// Both arms refuse: this module has no socket even when [`broadcast_decision`] is open.
+/// The gate itself is [`broadcast_decision`].
 #[allow(clippy::match_same_arms)]
 pub fn broadcast_now(adapter_present: bool) -> Result<(), LifecycleError> {
     match broadcast_decision(

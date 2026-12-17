@@ -1,9 +1,9 @@
 //! Ethereum Sepolia reference adapter. Chain id is 11155111. Mainnet is refused.
 //!
-//! Submit stays closed until ADR-0010 is signed and the WO-7 testnet cycle is
-//! recorded offline. This type does not open a socket.
-
-use domain_foundation::{ADR_0010_SIGNED, TESTNET_CYCLE_RECORDED};
+//! This module does not open a socket. The live write path is
+//! `adapter_jsonrpc::guarded_broadcast`, which refuses chain id 1, Bitcoin
+//! mainnet, and Solana mainnet-beta. A non-empty Sepolia payload still returns
+//! [`SepoliaError::Closed`] here because the domain has no transport.
 
 /// Sepolia chain id. Not mainnet.
 pub const SEPOLIA_CHAIN_ID: u64 = 11_155_111;
@@ -41,21 +41,18 @@ pub enum SepoliaError {
     Chain,
     /// Empty payload.
     Empty,
-    /// The owner has not signed ADR-0010, or WO-7 is not recorded.
+    /// This module has no socket. The adapter is the write path.
     Closed,
 }
 
-/// Single-provider submit shape. Always [`SepoliaError::Closed`] in this build
-/// when the chain id is Sepolia, because the gates are false.
+/// Domain submit shape. Always [`SepoliaError::Closed`] for a non-empty
+/// Sepolia payload: this module has no socket. Mainnet is [`SepoliaError::Chain`].
 pub fn submit(chain_id: u64, raw: &[u8]) -> Result<(), SepoliaError> {
     if chain_id == 1 || chain_id == 0 || chain_id != SEPOLIA_CHAIN_ID {
         return Err(SepoliaError::Chain);
     }
     if raw.is_empty() {
         return Err(SepoliaError::Empty);
-    }
-    if !ADR_0010_SIGNED || !TESTNET_CYCLE_RECORDED {
-        return Err(SepoliaError::Closed);
     }
     Err(SepoliaError::Closed)
 }

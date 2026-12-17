@@ -18,7 +18,7 @@ Advanced raise: freeze is a boolean the runner checks, not a comment. Removing t
 
 ## Consequences
 
-Live money still requires `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED`, both still false. Nothing here moves funds. A separate signature artifact is not outstanding.
+Live money still requires `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED`. Both are true after the observation file recorded the three spends. Nothing in this ADR moves funds. A separate signature artifact is not outstanding. Mainnet stays refused.
 
 ## Record
 

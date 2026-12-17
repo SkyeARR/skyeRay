@@ -281,8 +281,112 @@ pub(crate) fn sol_send_params(raw_b64: &str) -> Result<String, RpcClientError> {
         .map_err(|_| RpcClientError::Refused("request was not encoded"))
 }
 
+/// Parse, validate, and re-encode an `https://` origin.
+///
+/// The returned string is the only form `split_origin` accepts further.
+/// A second call on that string returns the same bytes. Userinfo, paths,
+/// queries, fragments, backslashes, and encoded traversal are refused.
+pub(crate) fn canonical_https_origin(input: &str) -> Result<String, RpcClientError> {
+    if input.len() > 300 || input.bytes().any(is_ctl) {
+        return Err(RpcClientError::Refused("host rejected"));
+    }
+    let rest = strip_https(input).ok_or(RpcClientError::Refused("live rpc requires https://"))?;
+    if rest.is_empty()
+        || rest.bytes().any(|byte| matches!(byte, b'/' | b'?' | b'#' | b'@' | b'\\' | b' '))
+    {
+        return Err(RpcClientError::Refused("https endpoint must be host and port only"));
+    }
+    let folded = rest.to_ascii_lowercase();
+    if folded.contains("%252e")
+        || folded.contains("%2e%2e")
+        || folded.contains("%2f")
+        || folded.contains("%5c")
+        || folded.contains("%00")
+        || folded.contains("..")
+    {
+        return Err(RpcClientError::Refused("host rejected"));
+    }
+    let (host, port) = host_and_port(&folded)?;
+    if host.bytes().any(|byte| byte == b'%') {
+        return Err(RpcClientError::Refused("host rejected"));
+    }
+    validate_dns_or_ip(&host)?;
+    Ok(format!("https://{host}:{port}"))
+}
+
+fn strip_https(input: &str) -> Option<&str> {
+    let bytes = input.as_bytes();
+    let prefix = b"https://";
+    if bytes.len() < prefix.len() {
+        return None;
+    }
+    if !bytes[..prefix.len()].eq_ignore_ascii_case(prefix) {
+        return None;
+    }
+    Some(&input[prefix.len()..])
+}
+
+fn host_and_port(rest: &str) -> Result<(String, u16), RpcClientError> {
+    let (host, port_text) = if let Some(inner) = rest.strip_prefix('[') {
+        let (addr, tail) = inner
+            .split_once(']')
+            .ok_or(RpcClientError::Refused("host rejected"))?;
+        if !tail.starts_with(':') || addr.is_empty() {
+            return Err(RpcClientError::Refused("https endpoint needs a port"));
+        }
+        let ip: Ipv6Addr = addr.parse().map_err(|_| RpcClientError::Refused("host rejected"))?;
+        (format!("[{ip}]"), &tail[1..])
+    } else {
+        if rest.contains('[') || rest.contains(']') {
+            return Err(RpcClientError::Refused("host rejected"));
+        }
+        let (host, port) = rest
+            .rsplit_once(':')
+            .ok_or(RpcClientError::Refused("https endpoint needs a port"))?;
+        (host.to_owned(), port)
+    };
+    if port_text.is_empty() || port_text.len() > 5 || !port_text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(RpcClientError::Refused("port rejected"));
+    }
+    let port: u16 = port_text.parse().map_err(|_| RpcClientError::Refused("port rejected"))?;
+    if port == 0 {
+        return Err(RpcClientError::Refused("port rejected"));
+    }
+    Ok((host, port))
+}
+
+fn validate_dns_or_ip(host: &str) -> Result<(), RpcClientError> {
+    if let Some(inner) = host.strip_prefix('[') {
+        let inner = inner.strip_suffix(']').ok_or(RpcClientError::Refused("host rejected"))?;
+        let _ip: Ipv6Addr = inner.parse().map_err(|_| RpcClientError::Refused("host rejected"))?;
+        return Ok(());
+    }
+    if host.parse::<std::net::Ipv4Addr>().is_ok() {
+        return Ok(());
+    }
+    if host.is_empty() || host.len() > 253 || host.starts_with('.') || host.ends_with('.') {
+        return Err(RpcClientError::Refused("host rejected"));
+    }
+    for label in host.split('.') {
+        if label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        {
+            return Err(RpcClientError::Refused("host rejected"));
+        }
+    }
+    Ok(())
+}
+
 fn split_origin(endpoint: &str) -> Result<(String, u16), RpcClientError> {
-    let rest = endpoint
+    let canonical = canonical_https_origin(endpoint)?;
+    let again = canonical_https_origin(&canonical)?;
+    if again != canonical {
+        return Err(RpcClientError::Refused("host rejected"));
+    }
+    let rest = canonical
         .strip_prefix("https://")
         .ok_or(RpcClientError::Refused("live rpc requires https://"))?;
     if rest.contains('@') || rest.contains('/') || rest.contains('?') || rest.contains('#') {
@@ -728,6 +832,16 @@ mod tests {
         assert_eq!(endpoint.host, "rpc.example");
         assert_eq!(endpoint.host_header, "rpc.example");
         assert_eq!(endpoint.port, 443);
+        let once = canonical_https_origin("HTTPS://Example.COM:0443").expect("canon");
+        assert_eq!(once, "https://example.com:443");
+        assert_eq!(canonical_https_origin(&once).expect("again"), once);
+        assert!(canonical_https_origin("https://user@example.com:443").is_err());
+        assert!(canonical_https_origin("https://example.com:443/%2e%2e").is_err());
+        assert!(canonical_https_origin("https://ex%252eample.com:443").is_err());
+        assert!(canonical_https_origin("https://example.com:443/path").is_err());
+        let (host, port) = split_origin("HTTPS://Example.COM:0443").expect("split");
+        assert_eq!(host, "example.com");
+        assert_eq!(port, 443);
         assert!(endpoint
             .clone()
             .with_deadline(Duration::from_millis(500))

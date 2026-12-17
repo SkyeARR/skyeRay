@@ -519,6 +519,15 @@ There is no switch on the no-argument desk that turns broadcast on. `skye --live
 
 ## What is not implemented as a running desk
 
+Implemented in this tree, and not left as an open proxy or encoding gap:
+
+- HTTPS origins used by the live RPC path go through `canonical_https_origin`: parse, reject userinfo, path, query, fragment, backslash, and encoded traversal, re-encode a lowercase host and a canonical port, then parse that string again. The second parse must equal the first. `HTTPS://Example.COM:0443` becomes `https://example.com:443`.
+- JSON-RPC transport failures do not copy `std::io::Error` text into the error. `closed_error_text` maps every `Unavailable` value to the static word `unavailable` (CWE-209).
+- Ticket signing preimages are RFC 8785 JCS with sorted keys. `ticket_jcs` of the same fields is byte-identical on a second call.
+
+The no-argument desk still does not broadcast. `ADR_0010_SIGNED` and `TESTNET_CYCLE_RECORDED` stay false until Sepolia, signet, and devnet have each recorded a real spend. One finalized devnet spend is in `skye-arr-main/docs/work/testnet-observation.toml`.
+
+
 The link in the banner points here. These are gaps, not hidden modes. A fork that adds a transport is outside what this tree guarantees.
 
 | Gap | What the tree actually does |

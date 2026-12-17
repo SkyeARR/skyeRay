@@ -1,0 +1,10 @@
+# Single-chain observation. Not a three-chain cycle.
+# Verified on https://api.devnet.solana.com. meta.err was null. commitment was finalized.
+# Sepolia and signet were not funded. No hash was invented. Live-send flags stay false.
+ethereum_tx = "none"
+bitcoin_tx = "none"
+solana_cluster = "devnet"
+solana_address = "yVaskyYvgd1VKHKAYdgAQbT2UvhCxw26PBy2va97GHz"
+solana_funding_tx = "4sSCQAViFbbn7dAuhnNVhCVKZqpEuW6C6ss1HfYSrz2TRCsP1XGA8gmJdXVDJizUisgt8UUdGbHmm8BG7yBuJLUH"
+solana_spend_tx = "nQMmGUHXP3VhFsoMHa1B8Yw46cdVfWbPFBpG4NyzqtT9W23RuJeu1Gnh4VKMTUgZdK71GMbBqTY84y3UxUTwuxD"
+solana_spend_commitment = "finalized"

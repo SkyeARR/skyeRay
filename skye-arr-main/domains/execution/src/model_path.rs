@@ -147,6 +147,7 @@ pub const MCP_TOOLS: &[&str] = &[
     "get_position",
     "get_artifacts",
     "get_ledger_summary",
+    "get_desk_state",
     "submit_insight",
 ];
 

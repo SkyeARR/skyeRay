@@ -27,6 +27,7 @@ pub mod feedback;
 pub mod model_path;
 pub mod sepolia;
 pub mod cycle_obs;
+pub mod relay_policy;
 
 pub use plan_runner::CapitalTicket;
 pub use plan_runner::ChainRef;

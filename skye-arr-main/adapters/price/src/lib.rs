@@ -15,6 +15,13 @@ use std::time::Duration;
 use port_price::{PriceError, PriceFeed, PriceTick};
 use serde::Deserialize;
 
+mod quorum;
+
+pub use quorum::ProviderHealth;
+pub use quorum::agreed;
+pub use quorum::combine;
+pub use quorum::provider_set;
+
 const MAX_BODY: usize = 64 * 1024;
 
 /// Quote document. Unknown fields are rejected.

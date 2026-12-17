@@ -17,15 +17,104 @@ use port_signer::PortSigner;
 
 const PLAN_ID: &str = "desk-plan";
 
+#[derive(Debug)]
 pub(crate) struct DeskOutcome {
     pub sent_attempts: usize,
     pub price_atomic: u128,
     pub key_id: String,
 }
 
-enum Decision {
-    Allow,
-    Deny,
+/// Dual control and the notional cap. An empty approver is a safety denial.
+pub(crate) struct GateInput {
+    /// First operator. Must differ from [`Self::approver_b`].
+    pub approver_a: String,
+    /// Second operator.
+    pub approver_b: String,
+    /// Size the risk check compares with the cap.
+    pub notional_atomic: u128,
+    /// Maximum notional. A larger size is a risk rejection.
+    pub cap_atomic: u128,
+    /// When true, risk returns unavailable instead of a boolean.
+    pub risk_fault: bool,
+}
+
+impl GateInput {
+    /// Environment values. Missing approvers stay empty and fail closed.
+    pub(crate) fn from_env() -> Self {
+        Self {
+            approver_a: std::env::var("SKYE_APPROVER_A").unwrap_or_default(),
+            approver_b: std::env::var("SKYE_APPROVER_B").unwrap_or_default(),
+            notional_atomic: env_u128("SKYE_NOTIONAL_ATOMIC").unwrap_or(1),
+            cap_atomic: env_u128("SKYE_CAP_ATOMIC").unwrap_or(u128::MAX / 4),
+            risk_fault: false,
+        }
+    }
+
+    fn open_pair(&self) -> bool {
+        let left = self.approver_a.trim();
+        let right = self.approver_b.trim();
+        !left.is_empty()
+            && !right.is_empty()
+            && left != right
+            && left.len() <= 64
+            && right.len() <= 64
+    }
+}
+
+/// Opens after three consecutive gate failures and then refuses.
+pub(crate) struct GateBreaker {
+    consecutive: u8,
+}
+
+impl GateBreaker {
+    /// Closed breaker.
+    pub(crate) fn new() -> Self {
+        Self { consecutive: 0 }
+    }
+
+    fn open(&self) -> bool {
+        self.consecutive >= 3
+    }
+
+    fn success(&mut self) {
+        self.consecutive = 0;
+    }
+
+    fn fail(&mut self) {
+        self.consecutive = self.consecutive.saturating_add(1);
+    }
+}
+
+struct CompoundRisk {
+    price_ok: bool,
+    notional: u128,
+    cap: u128,
+    fault: bool,
+}
+
+impl RiskEvaluator for CompoundRisk {
+    fn evaluate(&self, proposal: &Proposal) -> Result<bool, PipelineError> {
+        if proposal.id != PLAN_ID {
+            return Ok(false);
+        }
+        if self.fault {
+            return Err(PipelineError::RiskUnavailable);
+        }
+        if !self.price_ok || self.notional > self.cap {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
+
+struct DualSafety {
+    approvers_ok: bool,
+}
+
+impl SafetyAuthority for DualSafety {
+    fn authorize(&self, proposal: &Proposal) -> Result<bool, PipelineError> {
+        Ok(proposal.id == PLAN_ID && self.approvers_ok)
+    }
 }
 
 struct FixedProposal;
@@ -34,20 +123,6 @@ impl ProposalSource for FixedProposal {
         Ok(Proposal {
             id: PLAN_ID.to_owned(),
         })
-    }
-}
-
-struct AllowRisk;
-impl RiskEvaluator for AllowRisk {
-    fn evaluate(&self, proposal: &Proposal) -> Result<bool, PipelineError> {
-        Ok(proposal.id == PLAN_ID)
-    }
-}
-
-struct Authority(Decision);
-impl SafetyAuthority for Authority {
-    fn authorize(&self, proposal: &Proposal) -> Result<bool, PipelineError> {
-        Ok(proposal.id == PLAN_ID && matches!(self.0, Decision::Allow))
     }
 }
 
@@ -94,9 +169,12 @@ pub(crate) fn run_plan(
     price: &impl PriceFeed,
     asset: &str,
     payload: &[u8],
-    allow: bool,
+    pass: &mut GatePass<'_>,
     broadcast: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<DeskOutcome, String> {
+    if pass.breaker.open() {
+        return Err("circuit breaker is open".into());
+    }
     let quote = price
         .quote(asset)
         .map_err(|err| format!("price feed refused: {err:?}"))?;
@@ -113,19 +191,27 @@ pub(crate) fn run_plan(
         ExecutionMode::DryRun => LiveCapital::dry_run(executor, signer),
         ExecutionMode::Live => LiveCapital::live(executor, signer),
     };
-    let decision = if allow {
-        Decision::Allow
-    } else {
-        Decision::Deny
+    let risk = CompoundRisk {
+        price_ok: price_ok(mode, &quote.source),
+        notional: pass.gate.notional_atomic,
+        cap: pass.gate.cap_atomic,
+        fault: pass.gate.risk_fault,
     };
-    execute(
+    let safety = DualSafety {
+        approvers_ok: pass.gate.open_pair(),
+    };
+    let ran = execute(
         &FixedProposal,
-        &AllowRisk,
-        &Authority(decision),
+        &risk,
+        &safety,
         &MemoryJournal(Mutex::new(Vec::new())),
         &capital,
-    )
-    .map_err(|err| format!("pipeline {err:?}"))?;
+    );
+    if ran.is_err() {
+        pass.breaker.fail();
+        return Err(format!("pipeline {ran:?}"));
+    }
+    pass.breaker.success();
     let records = capital.records();
     if records.len() != 1 || records[0].proposal_id != PLAN_ID {
         return Err("runner did not record the authorized plan".into());
@@ -140,9 +226,47 @@ pub(crate) fn run_plan(
     })
 }
 
+fn price_ok(mode: ExecutionMode, source: &str) -> bool {
+    if source.is_empty() || source == "untagged" {
+        return false;
+    }
+    if mode == ExecutionMode::Live {
+        return source != "fixture" && source != "secondary";
+    }
+    true
+}
+
+fn env_u128(name: &str) -> Option<u128> {
+    std::env::var(name).ok().and_then(|value| value.parse().ok())
+}
+
+/// Gate inputs plus the breaker. One argument so `run_plan` stays within the cap.
+pub(crate) struct GatePass<'a> {
+    /// Approvers, notional, and the fault bit.
+    pub gate: &'a GateInput,
+    /// Consecutive failures.
+    pub breaker: &'a mut GateBreaker,
+}
+
 #[cfg(test)]
 fn eth_fixture() -> FixturePriceFeed {
     FixturePriceFeed::new("ETH", 250_000, 8, "fixture")
+}
+
+#[cfg(test)]
+fn tagged_eth() -> FixturePriceFeed {
+    FixturePriceFeed::new("ETH", 250_000, 8, "chainlink")
+}
+
+#[cfg(test)]
+fn open_gate() -> GateInput {
+    GateInput {
+        approver_a: "alice".into(),
+        approver_b: "bob".into(),
+        notional_atomic: 1,
+        cap_atomic: 10,
+        risk_fault: false,
+    }
 }
 
 #[cfg(test)]
@@ -171,13 +295,19 @@ mod tests {
             called.store(true, Ordering::SeqCst);
             Err("dry-run must not broadcast".into())
         };
+        let gate = open_gate();
+        let mut breaker = GateBreaker::new();
+        let mut pass = GatePass {
+            gate: &gate,
+            breaker: &mut breaker,
+        };
         let outcome = match run_plan(
             ExecutionMode::DryRun,
             signer_handle(&signer),
             &eth_fixture(),
             "ETH",
             b"",
-            true,
+            &mut pass,
             &mut broadcast,
         ) {
             Ok(outcome) => outcome,
@@ -207,13 +337,19 @@ mod tests {
             called.store(true, Ordering::SeqCst);
             Ok(())
         };
+        let gate = open_gate();
+        let mut breaker = GateBreaker::new();
+        let mut pass = GatePass {
+            gate: &gate,
+            breaker: &mut breaker,
+        };
         let outcome = match run_plan(
             ExecutionMode::Live,
             signer_handle(&signer),
-            &eth_fixture(),
+            &tagged_eth(),
             "ETH",
             b"0xabcd",
-            true,
+            &mut pass,
             &mut broadcast,
         ) {
             Ok(outcome) => outcome,
@@ -225,16 +361,100 @@ mod tests {
         let mut denied = |_bytes: &[u8]| {
             fail("safety denial must not broadcast");
         };
+        let mut same = open_gate();
+        same.approver_b = "alice".into();
+        let mut denied_breaker = GateBreaker::new();
+        let mut denied_pass = GatePass {
+            gate: &same,
+            breaker: &mut denied_breaker,
+        };
         let denied_run = run_plan(
+            ExecutionMode::Live,
+            signer_handle(&signer),
+            &tagged_eth(),
+            "ETH",
+            b"0xabcd",
+            &mut denied_pass,
+            &mut denied,
+        );
+        assert!(denied_run.is_err());
+
+        let mut risk = |_bytes: &[u8]| {
+            fail("risk rejection must not broadcast");
+        };
+        let risk_gate = open_gate();
+        let mut risk_breaker = GateBreaker::new();
+        let mut risk_pass = GatePass {
+            gate: &risk_gate,
+            breaker: &mut risk_breaker,
+        };
+        let risk_run = run_plan(
             ExecutionMode::Live,
             signer_handle(&signer),
             &eth_fixture(),
             "ETH",
             b"0xabcd",
-            false,
-            &mut denied,
+            &mut risk_pass,
+            &mut risk,
         );
-        assert!(denied_run.is_err());
+        assert!(risk_run.is_err());
+
+        let mut fault_gate = open_gate();
+        fault_gate.risk_fault = true;
+        let mut fault_breaker = GateBreaker::new();
+        let mut fault_pass = GatePass {
+            gate: &fault_gate,
+            breaker: &mut fault_breaker,
+        };
+        let mut fault_send = |_bytes: &[u8]| {
+            fail("evaluator error must not broadcast");
+        };
+        let fault = run_plan(
+            ExecutionMode::Live,
+            signer_handle(&signer),
+            &tagged_eth(),
+            "ETH",
+            b"0xabcd",
+            &mut fault_pass,
+            &mut fault_send,
+        );
+        assert!(fault.is_err());
+
+        let loop_gate = open_gate();
+        let mut breaker = GateBreaker::new();
+        let mut ignored = |_bytes: &[u8]| {
+            fail("open breaker must not broadcast");
+        };
+        for _ in 0..3 {
+            let mut pass = GatePass {
+                gate: &loop_gate,
+                breaker: &mut breaker,
+            };
+            let _ = run_plan(
+                ExecutionMode::Live,
+                signer_handle(&signer),
+                &eth_fixture(),
+                "ETH",
+                b"0xabcd",
+                &mut pass,
+                &mut ignored,
+            );
+        }
+        let mut pass = GatePass {
+            gate: &loop_gate,
+            breaker: &mut breaker,
+        };
+        let blocked = run_plan(
+            ExecutionMode::Live,
+            signer_handle(&signer),
+            &tagged_eth(),
+            "ETH",
+            b"0xabcd",
+            &mut pass,
+            &mut ignored,
+        );
+        assert!(blocked.is_err());
+        assert!(blocked.expect_err("breaker").contains("circuit breaker"));
     }
 
     /// The software signer is not `Clone`. The runner takes the trait by value,

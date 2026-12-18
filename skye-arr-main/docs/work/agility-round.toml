@@ -1,0 +1,22 @@
+# Second testnet round. Two self-transfers on each recorded test network.
+# Sepolia receipts were status success in block 12361294. Both Solana spends
+# were finalized with a null error. Both signet spends were accepted into the
+# mempool and were not yet in a block when this file was written, so this file
+# does not claim a confirmation count. No hash was invented. No private key
+# is stored here. No mainnet spend was sent.
+ethereum_chain_id = "11155111"
+ethereum_address = "0x86c66c80bebd1b8c425f9a2ec8e80e75dc4aa7e5"
+ethereum_tx_1 = "0xec911e036090efc3fc0f6cf25d2ebf50082e32732e8d4964153951b4aca5b290"
+ethereum_tx_2 = "0x863ca2fd84576bf07cff5bec0fadede3a8bd8e208251adef39c952ee662337ab"
+ethereum_status = "success"
+ethereum_block = "12361294"
+bitcoin_network = "signet"
+bitcoin_address = "tb1qvutt4fse2j8c765awspdt6e4sa9hzr2z5d9srx"
+bitcoin_tx_1 = "8ece849df0300d23bee1c7b0bad2fda925c245b202b8f90e3d4a42d8559b88bc"
+bitcoin_tx_2 = "8de96a404f0d9e3c75f0620509da1e8a63b7145aea79de0523784cdd989bca2e"
+bitcoin_acceptance = "mempool"
+solana_cluster = "devnet"
+solana_address = "yVaskyYvgd1VKHKAYdgAQbT2UvhCxw26PBy2va97GHz"
+solana_tx_1 = "339MfhXP29L1rqkvbDiS5bsJygaJs1dKuWUXFcujHEjaaVXkFdiYLjsTY7bnJEk4BuYSyvdCwhQUfMDTWYPt6CoQ"
+solana_tx_2 = "2JACTKyhjh7k3nAUGuUYHKtoYzAYMTQtqHc2NkgKWxDGEZU5EUrYkDwSYhkETuU1hJ4DK9JmD5QpntkDKoHNvRVy"
+solana_commitment = "finalized"

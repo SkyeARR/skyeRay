@@ -1,0 +1,39 @@
+# One process, cargo run -p cross-arb -- streak. Python did not sign or send these.
+# Infura rejected this host with "project ID settings". Mainnet was not dialed.
+# Starknet height is a read from Starkscan Sepolia. Monero is a stagenet height read.
+
+signal = "STREAK_TRUE 3"
+infura = "rejected by project settings"
+mainnet = "refused"
+starknet = "starkscan:19846107"
+monero_stagenet_height = 2274938
+
+[[leg]]
+pick = 0
+lamports = 46000
+buy = "5VX74MDad2MsXxVBMgUb4P7W6T1bZmG2HcQ4bgzngFgR8BuEbNnTfGUihbvhkYrhMNjivoGzpmEniswdeRGwEuQy"
+sell = "59zfCZd28ShWJosYJzbZMtPrJniQcpW3SHRtoBuGiQHrrUubMJR7YAPsRk8QJ3HhFSwtW7X4QqFQrUeA4TwavpBJ"
+token = 10799
+signet = "ef2a5189336f6676116b9c02d3f3a2a4f7e190d6d0c8625092ddcab5477bce03"
+solana_err = "none"
+signet_tag = "present"
+
+[[leg]]
+pick = 1
+lamports = 51490
+buy = "433w3yvJ7s7qrPn2n1LR4UpjnA2ELqKyr7UZKGSUZzuzWubCVpv7uZ713XGK5Y7wuzLxCwcNEqzrUGEDjmqGCL48"
+sell = "Xuw3PZDbjmoumDq42weqwQmLtKfSCK4Yy8kQG5b4w9sKuMpmZYkKyjg2RTJohC8nUATS4a3sAFfdd3gsZG6oCtH"
+token = 351497359
+signet = "c7750db45a8c3a905d953b6cb0cf119076865bee7cc03368442cda5371ff2f6f"
+solana_err = "none"
+signet_tag = "present"
+
+[[leg]]
+pick = 0
+lamports = 41294
+buy = "4rGGDtPFoDrfyx5EmRqaTmf5cwogukEdDX5FRCs3CEAsX4muQiwFYHZFanxcfz7cW3TCGh3pv6pCcmS3WtTmEqzU"
+sell = "5VmSfr4AGBtruBkU1F4Afw3xGTjyK6gULExXbAswCkPPfZQPV6H7cXsDhCH8RHiA5NzVGTkSKH2rV1bP8dU5EBgY"
+token = 9692
+signet = "f2628bb4f766b49cdd76682f13237e38288abbfab383bde4051d129a6b301d00"
+solana_err = "none"
+signet_tag = "present"

@@ -1,6 +1,8 @@
 # Two pool-spread arbitrages. Buy and sell are Whirlpool swaps on Solana
 # devnet. Settlement is a signet transaction whose OP_RETURN is
 # SHA-256 of the buy signature concatenated with the sell signature.
+# The executor is bins/cross-arb. `cross-arb quote` and `cross-arb verify`
+# are the Rust replacements for the temporary node and python commands.
 # Amounts below were read back from the nodes. Ethereum was not used:
 # the token is not on Sepolia, and an ETH/USDC swap at the current
 # base fee costs more than this SOL edge. Signet was still in the

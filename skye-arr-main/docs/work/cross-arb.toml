@@ -1,0 +1,41 @@
+# Two pool-spread arbitrages. Buy and sell are Whirlpool swaps on Solana
+# devnet. Settlement is a signet transaction whose OP_RETURN is
+# SHA-256 of the buy signature concatenated with the sell signature.
+# Amounts below were read back from the nodes. Ethereum was not used:
+# the token is not on Sepolia, and an ETH/USDC swap at the current
+# base fee costs more than this SOL edge. Signet was still in the
+# mempool when this file was written. No private key is stored here.
+
+[arb_1]
+mint = "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt"
+buy_pool = "Dj58GQgfDz6TzNE6dA5mtVtLb5hWv714YFz53ecoxbRn"
+sell_pool = "CFiGRMCLK1RbMRqt8s14TdfpQuueQdr3oVmZHsscqBQ4"
+sol_in = 50000
+token_out = 11742
+sol_out = 405958
+buy_sig = "5StxMFd1UYs8iRjQvrmjaq2cyoZqHWs272pA4RvzsE7YxV6fgBDqkReiZi8Wp3oBv8he2ajG5xvFaXZAteMd6W8H"
+sell_sig = "2o294zw8UjrcGdey7Zkp71opU7ywmB4cYA87h16SDdDyAu8UHSt9y5Pf7f2hbbetppRraQKQSkwMACuCWfYPoNvU"
+buy_slot = 534494881
+sell_slot = 534494896
+tag = "f024f87a2aae8861f34fdde366fad6c59cbb8fe8e287f138eacb273ed77ca115"
+signet_txid = "7e9b83691b8a9498285c8c19f12be1c789c54e215e6c3b668b9a02e47e099f9f"
+signet_to = "tb1qgzy8fsusu9n48x796vzhdq7n6fk6yzeu62safs"
+signet_sats = 9500
+signet_confirmed = false
+
+[arb_2]
+mint = "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT"
+buy_pool = "Fk7LJVF5T4v5PtkcyYcF8Q4sZDeSzKTn8hXLB6Kcvs2i"
+sell_pool = "2vmHdB1qZETzvC4SPXMEXKbZGon8vjFyB8ECUwcYhtP4"
+sol_in = 50000
+token_out = 341706105
+sol_out = 388783
+buy_sig = "4t2S2ok2yZCkkstnAZFQjVZXegmVSnY2G2RTSGi7Xba4YZYgWbgoGgsMQkUmejBvfHKQTwyAGWjiNMUQxZw7nA5r"
+sell_sig = "5LK3LvspssmG1PL8keWPb7CpPUYpWNjRuNTwqdvqHgMZwk6xrFx25LWWr17UUq98sZqxuVi24h3MQAA9nhqVDu3V"
+buy_slot = 534494900
+sell_slot = 534494904
+tag = "8c4625f83afea982084d383fcbaa92c399a0ca7bf023dd3a0c4868787ab7293a"
+signet_txid = "8147d5f6d6cab08185a14a180db9dcc3f3c8ede283233fac2d1f4865853c59df"
+signet_to = "tb1qgzy8fsusu9n48x796vzhdq7n6fk6yzeu62safs"
+signet_sats = 9100
+signet_confirmed = false

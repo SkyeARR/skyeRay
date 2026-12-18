@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod adapter_registry;
 mod app;
+mod arb;
 mod bootstrap;
 mod integration_manager;
 mod memory;
@@ -33,12 +34,70 @@ fn main() {
         Some("--confine-self-test") => confine_exit(&mut args),
         Some("--best-effort") => best_effort_exit(&mut args),
         Some("--e2e-dry-run") => e2e_exit(),
+        Some("--arb") => arb::arb_exit(false),
+        Some("--arb-live") => arb::arb_exit(true),
+        Some("--usdc-quote") => usdc_quote_exit(),
+        Some("--ata-balance") => ata_balance_exit(),
+        Some("--monero-wallet") => monero_wallet_exit(),
         Some(other) => {
             eprintln!("[skye] unknown command {other}");
             2
         }
     };
     std::process::exit(code);
+}
+
+fn usdc_quote_exit() -> i32 {
+    match adapter_sdk::sepolia_usdc_quote_1000() {
+        Ok(quote) => {
+            println!("{}", quote.body);
+            println!(
+                "chain_id={} atomic={} decimals={} broadcast={}",
+                quote.chain_id, quote.amount_atomic, quote.decimals, quote.broadcast as u8
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("[skye] usdc quote refused: {err:?}");
+            2
+        }
+    }
+}
+
+fn ata_balance_exit() -> i32 {
+    let owner = std::env::var("SKYE_SOL_OWNER")
+        .unwrap_or_else(|_| "11111111111111111111111111111111".to_owned());
+    match adapter_sdk::devnet_usdc_balance(&owner) {
+        Ok(balance) => {
+            println!(
+                "cluster={} ata={} mint={} method={} dialed={}",
+                balance.cluster, balance.ata, balance.mint, balance.method, balance.dialed
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("[skye] ata refused: {err:?}");
+            2
+        }
+    }
+}
+
+fn monero_wallet_exit() -> i32 {
+    match adapter_monero::generate_mainnet() {
+        Ok(wallet) => {
+            println!("network={}", wallet.network);
+            println!("address={}", wallet.address);
+            println!("spend={}", wallet.spend_hex);
+            println!("view={}", wallet.view_hex);
+            println!("clsag_bound={}", adapter_monero::clsag_codec_is_bound());
+            println!("spend_refused=true");
+            0
+        }
+        Err(_) => {
+            eprintln!("[skye] monero wallet was not built");
+            2
+        }
+    }
 }
 
 fn compose() -> Result<(), String> {
@@ -80,10 +139,12 @@ fn lineage() -> Result<(), String> {
             refusing("solana"),
             refusing("bitcoin"),
             refusing("ethereum"),
+            refusing("monero"),
+            refusing("usdc"),
         ])
         .map_err(|error| error.0)?;
-    if !registry.status().booted || registry.keys().len() != 3 {
-        return Err("adapter registry did not boot the three memory chains".into());
+    if !registry.status().booted || registry.keys().len() != 5 {
+        return Err("adapter registry did not boot solana, bitcoin, ethereum, monero, and usdc".into());
     }
 
     let mut services = integration_manager::ServiceRegistry::new();
@@ -414,7 +475,7 @@ fn refusing(name: &'static str) -> (String, Arc<dyn adapter_registry::ManagedAda
 fn hybrid_self_check() -> Result<(), String> {
     let (public, private) = adapter_integrity::gen_keypair().map_err(|error| error.to_string())?;
     let mut message = adapter_integrity::DOMAIN_CTX.to_vec();
-    message.extend_from_slice(b"\nskye-boot/v1\nsolana\nbitcoin\nethereum\n");
+    message.extend_from_slice(b"\nskye-boot/v1\nsolana\nbitcoin\nethereum\nmonero\nusdc\n");
     let signature = adapter_integrity::sign_hybrid(&private, &message).map_err(|error| error.to_string())?;
     drop(private);
     let good = adapter_observe::CorePqVerifier::new(
@@ -552,6 +613,10 @@ fn name_adapters() {
         adapter_solana::SolanaChainAdapter::SCHEMA_VERSION,
         adapter_solana::SolanaShredAdapter::VERSION,
         adapter_utxo::utxo_rpc_adapter::VERSION,
+        adapter_monero::VERSION,
+        adapter_monero::clsag_codec_is_bound(),
+        adapter_sdk::VERSION,
+        adapter_sdk::primary_stack(),
         adapter_rpc::rpc_selector::VERSION,
         adapter_rpc::high_quality_chain_connection::VERSION,
         std::any::type_name::<adapter_model::mind_adapter::AdapterConfig>(),
@@ -858,17 +923,17 @@ fn open_signer(
     key_dir: &std::path::Path,
     passphrase: &str,
 ) -> Result<adapter_signer::ConfiguredSigner, String> {
-    let kind = std::env::var("SKYE_SIGNER_BACKEND").unwrap_or_else(|_| "software".to_owned());
-    let kind = adapter_signer::backend_kind(&kind).map_err(|err| err.to_string())?;
-    let kms = match kind {
-        adapter_signer::BackendKind::Software => None,
-        adapter_signer::BackendKind::Kms => Some(adapter_signer::KmsConfig {
-            url: std::env::var("SKYE_KMS_URL").map_err(|_| "SKYE_KMS_URL is required".to_owned())?,
-            key_id: std::env::var("SKYE_KMS_KEY_ID")
-                .map_err(|_| "SKYE_KMS_KEY_ID is required".to_owned())?,
-            public_hex: std::env::var("SKYE_KMS_PUBLIC_HEX")
-                .map_err(|_| "SKYE_KMS_PUBLIC_HEX is required".to_owned())?,
-        }),
+    let selected = std::env::var("SKYE_SIGNER_BACKEND").unwrap_or_else(|_| "software".to_owned());
+    let kind = adapter_signer::backend_kind(&selected).map_err(|err| err.to_string())?;
+    let kms_url = std::env::var("SKYE_KMS_URL").ok();
+    let kms_key = std::env::var("SKYE_KMS_KEY_ID").ok();
+    let kms_pub = std::env::var("SKYE_KMS_PUBLIC_HEX").ok();
+    let kms = match (kms_url, kms_key, kms_pub) {
+        (Some(url), Some(key_id), Some(public_hex)) => Some(adapter_signer::KmsConfig { url, key_id, public_hex }),
+        _ if matches!(kind, adapter_signer::BackendKind::Kms) => {
+            return Err("kms or hsm requires SKYE_KMS_URL, SKYE_KMS_KEY_ID, and SKYE_KMS_PUBLIC_HEX".into());
+        }
+        _ => None,
     };
     adapter_signer::open_backend(kind, key_dir, passphrase, kms.as_ref()).map_err(|err| err.to_string())
 }

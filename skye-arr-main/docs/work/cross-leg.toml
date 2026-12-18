@@ -1,0 +1,53 @@
+# Fresh payments to a different address on each test network.
+# Read back from the public node after broadcast. Not a self-transfer.
+# The first Sepolia attempt was mined and reverted. It is not a success.
+# Signet was accepted by the mempool and was not in a block at this write.
+# No private key is stored here. No mainnet spend was sent.
+# skye-arr-main(1).zip was not in the workspace, so the record-review
+# gate is not closed.
+
+[sepolia_reverted]
+hash = "0x2b6ae87ebe66d1d39ca8352853d8f91f1ab6aab5440ba23f56d7dd68730a4e2b"
+from = "0x86c66c80bebd1b8c425f9a2ec8e80e75dc4aa7e5"
+to = "0xb1d6dff9c3a8aedfd411aeb9de0cea13b796412d"
+value_wei = "1000000000000"
+gas = 21000
+status = "0x0"
+block = 12364084
+note = "gas 21000 is not enough on this endpoint for a payment to another address. estimateGas returned 207391. Value was not delivered."
+
+[sepolia]
+hash = "0x87677ed7971bb08626f2e1ea0fbc4ac4071eeca1709d95719981ab34b214fc5a"
+from = "0x86c66c80bebd1b8c425f9a2ec8e80e75dc4aa7e5"
+to = "0xb1d6dff9c3a8aedfd411aeb9de0cea13b796412d"
+value_wei = "1000000000000"
+nonce = 4
+gas = 248869
+gas_used = 204600
+status = "0x1"
+block = 12364094
+
+[solana]
+signature = "2FHR37y2DCazArUkF8zqHucMgQ6qzThQT7fq4mXqvvaAmpzSFvSAcQft3RzLmXJrwC4My4oystJyAD6M5vZzcexW"
+cluster = "devnet"
+from = "yVaskyYvgd1VKHKAYdgAQbT2UvhCxw26PBy2va97GHz"
+to = "7dzRnmfyrxGh7NR4b3k54MgZrTNXu6frXktTXhsEaxC"
+lamports = 1000000
+fee = 5000
+slot = 534490700
+err = "null"
+sender_before = 99985000
+sender_after = 98980000
+recipient_before = 0
+recipient_after = 1000000
+
+[signet]
+txid = "982cab1999b764eb5bd76686f52379d7b976569eea5e818f46e26d7203ecd5e7"
+from = "tb1qvutt4fse2j8c765awspdt6e4sa9hzr2z5d9srx"
+to = "tb1qgzy8fsusu9n48x796vzhdq7n6fk6yzeu62safs"
+spent_txid = "8ece849df0300d23bee1c7b0bad2fda925c245b202b8f90e3d4a42d8559b88bc"
+spent_vout = 0
+spent_sats = 9200
+paid_sats = 8800
+fee_sats = 400
+confirmed = false

@@ -1,0 +1,46 @@
+# Tri-leg gate. Buy Solana, sell Ethereum, settle a Bitcoin PSBT cost.
+# This is not an HTLC and not a sandwich. The legs are not atomic.
+# A loss does not reach the software signer. No private key is stored here.
+# No mainnet spend was sent. The PSBT skeleton has no inputs, so this round
+# does not publish a settlement transaction.
+scenario = "solana-buy ethereum-sell bitcoin-psbt-cost"
+origin = "direct-chain"
+model_can_approve = false
+broadcast = "none"
+
+# Dry-run of a loss. Probe was on. The earlier profit hold was kept.
+# signer stays 0. broadcast stays 0.
+loss_gate = "held"
+loss_reason = "profit"
+loss_gross = 500
+loss_all_in = 1031
+loss_net = 0
+loss_signer_bytes = 0
+loss_exit = 0
+
+# Dry-run of a 10% clearing plan. Direct reads matched:
+# Solana devnet genesis EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG,
+# Sepolia eth_chainId 0xaa36a7, signet tip height.
+# The software signer sealed the decision hash. It did not seal a transaction.
+clear_gate = "clear"
+clear_gross = 1200
+clear_all_in = 1031
+clear_net = 169
+clear_signer_bytes = 64
+clear_broadcast = 0
+clear_exit = 0
+
+# --arb-live on the loss still does not sign or broadcast.
+live_loss_exit = 0
+# --arb-live without SKYE_LIVE_CONFIRM=yes exits 2 and does not sign.
+live_unconfirmed_exit = 2
+# A clearing mainnet-beta / mainnet / mainnet plan exits 2.
+# The economic gate can be clear. The spend stays refused.
+mainnet_live_exit = 2
+
+command_loss = "SKYE_APPROVER_A=alice SKYE_APPROVER_B=bob SKYE_NOTIONAL_ATOMIC=1000 SKYE_CAP_ATOMIC=5000 SKYE_GROSS_ATOMIC=500 SKYE_BUY_FEE=10 SKYE_SELL_FEE=10 SKYE_SETTLE_FEE=10 SKYE_SOLANA_NET=devnet SKYE_ETHEREUM_NET=sepolia SKYE_BITCOIN_NET=signet SKYE_ARB_PROBE=yes cargo run -p skye -- --arb"
+command_clear = "SKYE_APPROVER_A=alice SKYE_APPROVER_B=bob SKYE_NOTIONAL_ATOMIC=1000 SKYE_CAP_ATOMIC=1000 SKYE_GROSS_ATOMIC=1200 SKYE_BUY_FEE=10 SKYE_SELL_FEE=10 SKYE_SETTLE_FEE=10 SKYE_SOLANA_NET=devnet SKYE_ETHEREUM_NET=sepolia SKYE_BITCOIN_NET=signet SKYE_ARB_PROBE=yes SKYE_ARB_SIGN=yes SKYE_SIGNER_PASSPHRASE=desk-pass cargo run -p skye -- --arb"
+api_route = "POST /api/arb/preview"
+api_operator_grant = true
+api_signs = false
+monero = "view-only; ChainRef::parse refuses spend"

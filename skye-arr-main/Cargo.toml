@@ -26,6 +26,8 @@ members = [
     "adapters/ethereum",
     "adapters/solana",
     "adapters/utxo",
+    "adapters/monero",
+    "adapters/sdk",
     "adapters/rpc",
     "adapters/jsonrpc",
     "adapters/integrity",
@@ -70,6 +72,8 @@ chain-adapters = { path = "adapters/chain", version = "0.1.0" }
 adapter-ethereum = { path = "adapters/ethereum", version = "0.1.0" }
 adapter-solana = { path = "adapters/solana", version = "0.1.0" }
 adapter-utxo = { path = "adapters/utxo", version = "0.1.0" }
+adapter-monero = { path = "adapters/monero", version = "0.1.0" }
+adapter-sdk = { path = "adapters/sdk", version = "0.1.0" }
 adapter-rpc = { path = "adapters/rpc", version = "0.1.0" }
 adapter-jsonrpc = { path = "adapters/jsonrpc", version = "0.1.0" }
 adapter-integrity = { path = "adapters/integrity", version = "0.1.0" }

@@ -289,7 +289,11 @@ fn lane_score(net: u128, compute_units: u64) -> Option<u128> {
         .checked_div(u128::from(compute_units))
 }
 
-fn model_note_clean(note: &str) -> bool {
+/// True when the note has no control bytes and no instruction override.
+///
+/// An empty note is clean. A clean note cannot authorize a send. A dirty note
+/// can only veto.
+pub(crate) fn model_note_clean(note: &str) -> bool {
     if note
         .bytes()
         .any(|byte| byte == 0 || byte == 0x7f || (byte < 0x20 && byte != b'\n' && byte != b'\t'))

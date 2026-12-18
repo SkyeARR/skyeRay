@@ -97,6 +97,55 @@ pub fn clears_ten_percent(proceeds: u128, all_in: u128) -> bool {
     }
 }
 
+/// Which eligible pair this tick uses.
+///
+/// The index is the first 8 bytes of `keccak256(entropy)`, not a rotating
+/// counter. A searcher that only watches the last pair cannot step to the next
+/// one without the same entropy.
+#[must_use]
+pub fn naur_index(entropy: &[u8], eligible: usize) -> usize {
+    if eligible == 0 {
+        return 0;
+    }
+    let hash = naur_hash(entropy);
+    let word = u64::from_be_bytes(hash[..8].try_into().unwrap_or([0; 8]));
+    usize::try_from(word % u64::try_from(eligible).unwrap_or(1)).unwrap_or(0)
+}
+
+/// Stake inside `[lo, hi]`, from the next hash byte. A fixed size is a clock.
+#[must_use]
+pub fn naur_size(entropy: &[u8], lo: u64, hi: u64) -> u64 {
+    let (lo, hi) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+    let span = hi - lo;
+    let hash = naur_hash(entropy);
+    lo + span * u64::from(hash[8]) / 255
+}
+
+/// Milliseconds to wait, from a 16-bucket exponential table.
+///
+/// The bucket is hash byte 16. The weights are `-ln(u) / ln(2)` in
+/// thousandths for the midpoint of each bucket, so the median bucket waits
+/// about `median_ms` and no bucket is a fixed step from the last trade.
+/// The result is clamped to 200..=5000.
+#[must_use]
+pub fn naur_delay_ms(entropy: &[u8], median_ms: u64) -> u64 {
+    const WEIGHTS: [u64; 16] = [
+        5_000, 3_416, 2_678, 2_193, 1_831, 1_541, 1_300, 1_094, 913, 752, 608, 476, 356, 245, 142, 46,
+    ];
+    let hash = naur_hash(entropy);
+    let bucket = usize::from(hash[16] & 0x0f);
+    let median = median_ms.clamp(1, 5_000);
+    let delay = median.saturating_mul(WEIGHTS[bucket]) / 1_000;
+    delay.clamp(200, 5_000)
+}
+
+fn naur_hash(entropy: &[u8]) -> [u8; 32] {
+    let digest = Keccak256::digest(entropy);
+    let mut out = [0_u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
 /// Token B out for an exact SOL input, before price impact.
 #[must_use]
 pub fn quote_token_out(sol_in: u128, sqrt_price: u128, fee_rate: u128) -> Option<u128> {
@@ -678,10 +727,22 @@ fn b58_decode(text: &str) -> Result<Vec<u8>, ArbError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        clears_ten_percent, decode_pool, program_address, pubkey, quote_sol_out, quote_token_out,
+        clears_ten_percent, decode_pool, naur_delay_ms, naur_index, naur_size, program_address, pubkey, quote_sol_out, quote_token_out,
         sepolia_quote_call, settlement_tag, spread_bps, swap_data, ten_percent_floor, tick_array_start, RECORDED_SOL_OUT,
         SWAP_DISCRIMINATOR,
     };
+
+    #[test]
+    fn naur_pick_is_not_a_counter() {
+        let left = naur_index(b"slot-a", 2);
+        let right = naur_index(b"slot-b", 2);
+        assert!(left < 2 && right < 2);
+        assert_ne!(naur_size(b"slot-a", 30_000, 70_000), naur_size(b"slot-b", 30_000, 70_000));
+        let delay = naur_delay_ms(b"slot-a", 800);
+        assert!((200..=5_000).contains(&delay));
+        assert_eq!(naur_index(b"slot-a", 0), 0);
+        assert_eq!(naur_size(b"slot-a", 70_000, 30_000), naur_size(b"slot-a", 30_000, 70_000));
+    }
 
     #[test]
     fn recorded_fills_clear_ten_percent() -> Result<(), String> {

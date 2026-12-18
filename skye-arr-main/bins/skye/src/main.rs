@@ -629,17 +629,23 @@ fn name_adapters() {
 }
 
 fn resident_exit() -> i32 {
-    let ticks = std::env::var("SKYE_TICKS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(1)
-        .clamp(1, 64);
+    let hold = std::env::var("SKYE_HOLD_SECS").ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(0).min(600);
+    let ticks = if hold > 0 {
+        hold
+    } else {
+        std::env::var("SKYE_TICKS").ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(1).clamp(1, 64)
+    };
     let mut desk = resident::DeskLoop::new();
-    let mut index = 0;
+    let mut index = 0_u64;
     while index < ticks {
         if desk.tick("desk", false).is_err() {
             eprintln!("[skye] resident tick refused");
             return 2;
+        }
+        if hold > 0 {
+            println!("{}", desk.health());
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+            std::thread::sleep(Duration::from_secs(1));
         }
         index = index.saturating_add(1);
     }

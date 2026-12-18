@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use cross_arb::{
     b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool,
-    exact_input_single, pubkey, quote_round_trip, quote_token_out, sell_instructions,
+    exact_input_single, naur_delay_ms, naur_index, naur_size, pubkey, quote_round_trip, quote_token_out, sell_instructions,
     sepolia_quote_call, settlement_tag, signed_transaction, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
@@ -26,12 +26,13 @@ fn main() {
         "quote" => quote(),
         "verify" => verify(),
         "run" => run(),
+        "streak" => streak(),
         "pair" => pair(),
         "usdc" => usdc(),
         "xmr" => xmr(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
-        _ => Err("use quote, verify, run, build-buy, or build-sell".into()),
+        _ => Err("use quote, verify, run, streak, pair, usdc, xmr, build-buy, or build-sell".into()),
     };
     if let Err(err) = result {
         eprintln!("{err}");
@@ -165,6 +166,130 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
+fn streak() -> Result<(), String> {
+    let key = std::env::var("SKYE_INFURA_KEY").unwrap_or_default();
+    let infura = lane_infura(&key);
+    let stark = stark_height(&key)?;
+    let xmr_tip = xmr_height()?;
+    println!("lane {infura} starknet={stark} xmr={xmr_tip}");
+    let want = std::env::var("SKYE_STREAK").ok().and_then(|value| value.parse::<u32>().ok()).unwrap_or(3).clamp(1, 6);
+    let owner = sol_owner()?;
+    let signer = SolanaSigner::from_seed(sol_secret()?);
+    let mut streak = 0_u32;
+    let mut spins = 0_u32;
+    while streak < want {
+        spins = spins.saturating_add(1);
+        if spins > 8 {
+            return Err(format!("streak stopped at {streak}"));
+        }
+        let mut entropy = latest_blockhash()?.to_vec();
+        entropy.extend(spins.to_le_bytes());
+        entropy.extend(stark.as_bytes());
+        let size = naur_size(&entropy, 30_000, 70_000);
+        let mut eligible = Vec::new();
+        for (index, route) in RECORDED_ROUTES.iter().enumerate() {
+            let buy = fetch_pool(route.buy_pool)?;
+            let sell = fetch_pool(route.sell_pool)?;
+            let back = quote_round_trip(u128::from(size), &buy, &sell).ok_or("quote overflow")?;
+            if clears_ten_percent(back, u128::from(size) + 10_000) {
+                eligible.push(index);
+            }
+        }
+        let delay = naur_delay_ms(&entropy, 800);
+        if eligible.is_empty() {
+            println!("streak hold size={size} delay={delay} reason=gate");
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            continue;
+        }
+        let pick = eligible[naur_index(&entropy, eligible.len())];
+        let route = &RECORDED_ROUTES[pick];
+        println!("streak pick={pick} size={size} delay={delay}");
+        match trade(&signer, &owner, route.buy_pool, route.sell_pool, size) {
+            Ok(()) => {
+                streak = streak.saturating_add(1);
+                println!("STREAK {streak}");
+            }
+            Err(err) => {
+                streak = 0;
+                println!("STREAK reset {err}");
+            }
+        }
+        if streak < want {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+    }
+    println!("STREAK_TRUE {streak}");
+    Ok(())
+}
+
+fn lane_infura(key: &str) -> String {
+    if dial("mainnet", key).is_ok() {
+        return "mainnet=constructed".to_string();
+    }
+    if key.len() < 16 {
+        return "infura=absent mainnet=refused".to_string();
+    }
+    match infura_call(key, "sepolia.infura.io", "eth_chainId", "[]") {
+        Ok(chain) if chain == "0xaa36a7" => "infura=sepolia mainnet=refused".to_string(),
+        Ok(other) => format!("infura=unexpected-{other} mainnet=refused"),
+        Err(err) => format!("infura={err} mainnet=refused"),
+    }
+}
+
+fn dial(network: &str, key: &str) -> Result<String, String> {
+    match network {
+        "sepolia" => Ok(format!("https://sepolia.infura.io/v3/{key}")),
+        "starknet-sepolia" => Ok(format!("https://starknet-sepolia.infura.io/v3/{key}")),
+        "mainnet" => Err("mainnet dial refused".into()),
+        other => Err(format!("unknown network {other}")),
+    }
+}
+
+fn infura_call(key: &str, host: &str, method: &str, params: &str) -> Result<String, String> {
+    let url = format!("https://{host}/v3/{key}");
+    let body = curl_json(&url, &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#))
+        .map_err(|err| scrub(key, err))?;
+    let clean = scrub(key, body);
+    if clean.contains("project ID") || clean.contains("Forbidden") {
+        return Err("rejected by project settings".into());
+    }
+    let value: Value = serde_json::from_str(&clean).map_err(|_| "infura json".to_string())?;
+    if let Some(message) = value["error"]["message"].as_str() {
+        return Err(scrub(key, message.to_string()));
+    }
+    value["result"].as_str().map(str::to_string).ok_or_else(|| "infura result".into())
+}
+
+fn stark_height(key: &str) -> Result<String, String> {
+    if !key.is_empty() {
+        if let Ok(height) = infura_call(key, "starknet-sepolia.infura.io", "starknet_blockNumber", "[]") {
+            return Ok(format!("infura:{height}"));
+        }
+    }
+    let body = curl_json(
+        "https://sepolia.starkscan.co/rpc/v0_10/SN_SEPOLIA",
+        r#"{"jsonrpc":"2.0","id":1,"method":"starknet_blockNumber","params":[]}"#,
+    )?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "stark json")?;
+    let chain = curl_json(
+        "https://sepolia.starkscan.co/rpc/v0_10/SN_SEPOLIA",
+        r#"{"jsonrpc":"2.0","id":1,"method":"starknet_chainId","params":[]}"#,
+    )?;
+    if !chain.contains("534e5f5345504f4c4941") {
+        return Err("starknet chain was not SN_SEPOLIA".into());
+    }
+    let height = value["result"].as_u64().ok_or("stark height")?;
+    Ok(format!("starkscan:{height}"))
+}
+
+fn scrub(secret: &str, text: String) -> String {
+    if secret.is_empty() {
+        text
+    } else {
+        text.replace(secret, "[key]")
+    }
+}
+
 fn pair() -> Result<(), String> {
     let buy = std::env::args().nth(2).ok_or("pair needs the buy pool")?;
     let sell = std::env::args().nth(3).ok_or("pair needs the sell pool")?;
@@ -239,6 +364,12 @@ fn usdc() -> Result<(), String> {
 }
 
 fn xmr() -> Result<(), String> {
+    let height = xmr_height()?;
+    println!("xmr net=stagenet height={height} broadcast=0 reason=no funded stagenet wallet and mainnet spend is refused");
+    Ok(())
+}
+
+fn xmr_height() -> Result<u64, String> {
     let body = curl_post("http://stagenet.xmr-tw.org:38081/json_rpc", r#"{"jsonrpc":"2.0","id":"0","method":"get_info"}"#)?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "xmr json")?;
     let height = value["result"]["height"].as_u64().ok_or("xmr height")?;
@@ -246,8 +377,7 @@ fn xmr() -> Result<(), String> {
     if net != "stagenet" {
         return Err(format!("refusing monero nettype {net}"));
     }
-    println!("xmr net=stagenet height={height} broadcast=0 reason=no funded stagenet wallet and mainnet spend is refused");
-    Ok(())
+    Ok(height)
 }
 
 fn send_evm(signer: &EvmSigner, tx: &Eip1559<'_>) -> Result<String, String> {
@@ -504,6 +634,10 @@ fn hex(bytes: &[u8]) -> String {
 
 fn curl_post(url: &str, body: &str) -> Result<String, String> {
     curl(["-sS", "--max-time", "25", "-H", "content-type: text/plain", "--data-binary", body, url])
+}
+
+fn curl_json(url: &str, body: &str) -> Result<String, String> {
+    curl(["-sS", "--max-time", "25", "-H", "content-type: application/json", "--data-binary", body, url])
 }
 
 fn fetch_pool(address: &str) -> Result<cross_arb::Pool, String> {

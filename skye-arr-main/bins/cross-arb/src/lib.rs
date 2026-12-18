@@ -4,9 +4,11 @@
 //! the swap back on the cheaper pool. The signet settlement is SHA-256 of the
 //! two signatures, not a second copy of the same-chain payment.
 
+mod evm;
 mod signet;
 mod sol_signer;
 
+pub use evm::{erc20_approve, exact_input_single, permit2_approve, Eip1559, EvmSigner};
 pub use signet::{signet_address, SignetSigner};
 pub use sol_signer::SolanaSigner;
 use ed25519_dalek::VerifyingKey;

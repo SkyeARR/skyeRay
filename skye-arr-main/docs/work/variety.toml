@@ -1,0 +1,42 @@
+# Different pairs and protocols. Amounts were read back from the nodes.
+# Monero stagenet answered and no transfer was broadcast.
+
+[sol_usdc]
+protocol = "orca-whirlpool"
+buy_pool = "9thagCn6H4nCmrFanPLcxeNvaAUwM3iHn5w93kh7PBUB"
+sell_pool = "5GPCnpWwoDayCP5FVCJT1cS7dePufC5FrjPTVvPoUYnm"
+mint = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+sol_in = 50000
+usdc_out = 479
+sol_out = 79964
+buy_sig = "5K3UjhsQqeEjmFe4J8RZeuVmV8R4JttstWgmENMp3AMEL2SHrjBLwVMfHzWjZmjZAXVEjp5MDk373J3L7YELpbX7"
+sell_sig = "4yfnFkrcQbfrJxjoaQDcTd7zEmM4v4WDJdnmHcNTNJki4Cz2aoAHBLTA1gFPU3TtV7hFQuqGq1ZqayvnMJkjH7qB"
+buy_slot = 534507773
+sell_slot = 534507779
+tag = "39721c0a3e8c9c7875cad1a7a36457aeb4564cc259a68a3f56f2c4f053699aa5"
+signet_txid = "247dbe79f7b8b87667499a1abddd8d8e886cf361dd7b0d91b8832985bd1cbe12"
+signet_sats = 9500
+signet_confirmed = false
+
+[eth_usdc]
+protocol = "uniswap-v3"
+pool_fee = 500
+router = "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E"
+usdc = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+eth_in_wei = 50000000000000
+usdc_out = 2413470
+swap = "0xa1c20ac69961731a0e6ee7d171fa999a7fd0d2585c871d817c1106531f49fdc0"
+block = 12364434
+status = "0x1"
+round_trip = false
+tag = "6bda1979e7f61744d4d5b3847be0afb1285b8a1e5cb3bd441fb007209d6d6a9d"
+signet_txid = "20ae4a5cd4ce5c5d6c965cfed67bf187134ebde81160a4c1a4277ac06fcc0fde"
+signet_sats = 9500
+signet_confirmed = false
+
+[monero]
+net = "stagenet"
+node = "stagenet.xmr-tw.org:38081"
+height = 2274847
+broadcast = 0
+reason = "no funded stagenet wallet; mainnet spend refused"

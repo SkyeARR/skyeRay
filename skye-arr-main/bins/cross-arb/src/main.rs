@@ -10,9 +10,10 @@ use std::process::Command;
 use serde_json::Value;
 
 use cross_arb::{
-    b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool, pubkey,
-    quote_round_trip, quote_token_out, sell_instructions, settlement_tag, signed_transaction, ten_percent_floor,
-    SignetSigner, SolanaSigner, RECORDED_ROUTES, RECORDED_SOL_OUT,
+    b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool, erc20_approve,
+    exact_input_single, pubkey, quote_round_trip, quote_token_out, sell_instructions,
+    sepolia_quote_call, settlement_tag, signed_transaction, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner,
+    RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
 
 const DEVNET: &str = "https://api.devnet.solana.com";
@@ -25,6 +26,9 @@ fn main() {
         "quote" => quote(),
         "verify" => verify(),
         "run" => run(),
+        "pair" => pair(),
+        "usdc" => usdc(),
+        "xmr" => xmr(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
         _ => Err("use quote, verify, run, build-buy, or build-sell".into()),
@@ -159,6 +163,144 @@ fn run() -> Result<(), String> {
         println!("arb buy={buy_sig} sell={sell_sig} token={got} min_sol={min_sol} signet={signet}");
     }
     Ok(())
+}
+
+fn pair() -> Result<(), String> {
+    let buy = std::env::args().nth(2).ok_or("pair needs the buy pool")?;
+    let sell = std::env::args().nth(3).ok_or("pair needs the sell pool")?;
+    let lamports = std::env::args().nth(4).ok_or("pair needs lamports")?.parse::<u64>().map_err(|_| "lamports")?;
+    let owner = sol_owner()?;
+    trade(&SolanaSigner::from_seed(sol_secret()?), &owner, &buy, &sell, lamports)
+}
+
+fn trade(signer: &SolanaSigner, owner: &[u8; 32], buy_pool: &str, sell_pool: &str, lamports: u64) -> Result<(), String> {
+    let buy = fetch_pool(buy_pool)?;
+    let sell = fetch_pool(sell_pool)?;
+    let sol_back = quote_round_trip(u128::from(lamports), &buy, &sell).ok_or("quote overflow")?;
+    let all_in = u128::from(lamports) + 10_000;
+    if !clears_ten_percent(sol_back, all_in) {
+        return Err(format!("gate held quote={sol_back}"));
+    }
+    let token = quote_token_out(u128::from(lamports), buy.sqrt_price, u128::from(buy.fee_rate)).ok_or("quote overflow")?;
+    let min_token = u64::try_from(buy_floor(token).ok_or("floor")?).map_err(|_| "floor")?;
+    let min_sol = u64::try_from(ten_percent_floor(all_in).ok_or("floor")?).map_err(|_| "floor")?;
+    let before = token_amount(owner, &buy.mint_b)?;
+    let buy_sig = submit(signer, &buy_instructions(owner, &buy, lamports, min_token, sell_pool).map_err(|err| err.0.to_string())?)?;
+    let got = token_amount(owner, &buy.mint_b)?.checked_sub(before).ok_or("buy balance")?;
+    if got == 0 {
+        return Err(format!("{buy_sig} bought nothing"));
+    }
+    let sell_sig = submit(signer, &sell_instructions(owner, &sell, got, min_sol, buy_pool).map_err(|err| err.0.to_string())?)?;
+    let signet = settle_tag(&settlement_tag(&buy_sig, &sell_sig))?;
+    println!("pair buy={buy_sig} sell={sell_sig} token={got} min_sol={min_sol} signet={signet}");
+    Ok(())
+}
+
+fn usdc() -> Result<(), String> {
+    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/testnets/evm.pem")?).map_err(|err| err.0.to_string())?;
+    let from = signer.address();
+    if from != "0x86c66c80bebd1b8c425f9a2ec8e80e75dc4aa7e5" {
+        return Err(format!("unexpected sepolia account {from}"));
+    }
+    const WETH: &str = "0xfff9976782d46cc05630d1f6ebab18b2324d6b14";
+    const USDC: &str = "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+    const ROUTER: &str = "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E";
+    let amount = 50_000_000_000_000_u128;
+    let quoted = eth_quote(&sepolia_quote_call(amount, 500).map_err(|err| err.0.to_string())?)?;
+    let min_out = quoted * 90 / 100;
+    if min_out == 0 {
+        return Err("sepolia quote was zero".into());
+    }
+    let mut nonce = eth_nonce(&from)?;
+    let weth_balance = eth_uint_call(WETH, &format!("0x70a08231{:0>64}", from.trim_start_matches("0x")))?;
+    let wrap = if weth_balance >= amount {
+        "already-wrapped".to_string()
+    } else {
+        let hash = send_evm(&signer, nonce, WETH, amount, &[0xd0, 0xe3, 0x0d, 0xb0], 200_000)?;
+        nonce += 1;
+        hash
+    };
+    let approve = send_evm(&signer, nonce, WETH, 0, &erc20_approve(ROUTER, amount), 250_000)?;
+    nonce += 1;
+    let permit = "router-approved".to_string();
+    let swap = send_evm(&signer, nonce, ROUTER, 0, &exact_input_single(WETH, USDC, 500, &from, amount, min_out), 500_000)?;
+    let balance = eth_uint_call(USDC, &format!("0x70a08231{:0>64}", from.trim_start_matches("0x")))?;
+    let signet = settle_tag(&settlement_tag(&swap, "sepolia-usdc"))?;
+    println!("usdc wrap={wrap} approve={approve} permit={permit} swap={swap} quoted={quoted} balance={balance} signet={signet}");
+    if balance == 0 {
+        return Err("swap mined but the USDC balance is still zero".into());
+    }
+    Ok(())
+}
+
+fn xmr() -> Result<(), String> {
+    let body = curl_post("http://stagenet.xmr-tw.org:38081/json_rpc", r#"{"jsonrpc":"2.0","id":"0","method":"get_info"}"#)?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "xmr json")?;
+    let height = value["result"]["height"].as_u64().ok_or("xmr height")?;
+    let net = value["result"]["nettype"].as_str().unwrap_or("");
+    if net != "stagenet" {
+        return Err(format!("refusing monero nettype {net}"));
+    }
+    println!("xmr net=stagenet height={height} broadcast=0 reason=no funded stagenet wallet and mainnet spend is refused");
+    Ok(())
+}
+
+fn send_evm(signer: &EvmSigner, nonce: u128, to: &str, value: u128, data: &[u8], gas: u128) -> Result<String, String> {
+    let raw = signer.sign(Eip1559 { nonce, tip: 1_000_000_000, max_fee: 2_000_000_000, gas, to, value, data }).map_err(|err| err.0.to_string())?;
+    let body = rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
+        hex(&raw)
+    ))?;
+    let parsed: Value = serde_json::from_str(&body).map_err(|_| "eth send json")?;
+    if let Some(message) = parsed["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    let hash = parsed["result"].as_str().ok_or("no eth hash")?.to_string();
+    for _ in 0..25 {
+        let receipt = rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionReceipt","params":["{hash}"]}}"#
+        ))?;
+        let value: Value = serde_json::from_str(&receipt).map_err(|_| "receipt json")?;
+        if value["result"].is_null() {
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            continue;
+        }
+        if value["result"]["status"].as_str() != Some("0x1") {
+            return Err(format!("{hash} reverted"));
+        }
+        return Ok(hash);
+    }
+    Err(format!("{hash} was not mined"))
+}
+
+fn eth_nonce(address: &str) -> Result<u128, String> {
+    let body = rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionCount","params":["{address}","latest"]}}"#
+    ))?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "nonce json")?;
+    let text = value["result"].as_str().ok_or("nonce")?;
+    u128::from_str_radix(text.trim_start_matches("0x"), 16).map_err(|_| "nonce".into())
+}
+
+fn eth_quote(data: &str) -> Result<u128, String> {
+    eth_uint_call("0xEd1f6473345F45b75F8179591dd5bA1888cf2FB3", data)
+}
+
+fn eth_uint_call(to: &str, data: &str) -> Result<u128, String> {
+    let body = rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{to}","data":"{data}"}},"latest"]}}"#
+    ))?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "call json")?;
+    if let Some(message) = value["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    let text = value["result"].as_str().ok_or("call")?;
+    let word = text.trim_start_matches("0x");
+    let first = word.get(..64).unwrap_or(word);
+    if first.is_empty() {
+        return Ok(0);
+    }
+    u128::from_str_radix(first, 16).map_err(|_| "call word".into())
 }
 
 fn submit(signer: &SolanaSigner, instructions: &[cross_arb::Instruction]) -> Result<String, String> {

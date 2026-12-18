@@ -36,12 +36,31 @@ fn main() {
         Some("--e2e-dry-run") => e2e_exit(),
         Some("--arb") => arb::arb_exit(false),
         Some("--arb-live") => arb::arb_exit(true),
+        Some("--monero-wallet") => monero_wallet_exit(),
         Some(other) => {
             eprintln!("[skye] unknown command {other}");
             2
         }
     };
     std::process::exit(code);
+}
+
+fn monero_wallet_exit() -> i32 {
+    match adapter_monero::generate_mainnet() {
+        Ok(wallet) => {
+            println!("network={}", wallet.network);
+            println!("address={}", wallet.address);
+            println!("spend={}", wallet.spend_hex);
+            println!("view={}", wallet.view_hex);
+            println!("clsag_bound={}", adapter_monero::clsag_codec_is_bound());
+            println!("spend_refused=true");
+            0
+        }
+        Err(_) => {
+            eprintln!("[skye] monero wallet was not built");
+            2
+        }
+    }
 }
 
 fn compose() -> Result<(), String> {
@@ -84,10 +103,11 @@ fn lineage() -> Result<(), String> {
             refusing("bitcoin"),
             refusing("ethereum"),
             refusing("monero"),
+            refusing("usdc"),
         ])
         .map_err(|error| error.0)?;
-    if !registry.status().booted || registry.keys().len() != 4 {
-        return Err("adapter registry did not boot solana, bitcoin, ethereum, and monero".into());
+    if !registry.status().booted || registry.keys().len() != 5 {
+        return Err("adapter registry did not boot solana, bitcoin, ethereum, monero, and usdc".into());
     }
 
     let mut services = integration_manager::ServiceRegistry::new();
@@ -418,7 +438,7 @@ fn refusing(name: &'static str) -> (String, Arc<dyn adapter_registry::ManagedAda
 fn hybrid_self_check() -> Result<(), String> {
     let (public, private) = adapter_integrity::gen_keypair().map_err(|error| error.to_string())?;
     let mut message = adapter_integrity::DOMAIN_CTX.to_vec();
-    message.extend_from_slice(b"\nskye-boot/v1\nsolana\nbitcoin\nethereum\nmonero\n");
+    message.extend_from_slice(b"\nskye-boot/v1\nsolana\nbitcoin\nethereum\nmonero\nusdc\n");
     let signature = adapter_integrity::sign_hybrid(&private, &message).map_err(|error| error.to_string())?;
     drop(private);
     let good = adapter_observe::CorePqVerifier::new(
@@ -557,6 +577,9 @@ fn name_adapters() {
         adapter_solana::SolanaShredAdapter::VERSION,
         adapter_utxo::utxo_rpc_adapter::VERSION,
         adapter_monero::VERSION,
+        adapter_monero::clsag_codec_is_bound(),
+        adapter_sdk::VERSION,
+        adapter_sdk::primary_stack(),
         adapter_rpc::rpc_selector::VERSION,
         adapter_rpc::high_quality_chain_connection::VERSION,
         std::any::type_name::<adapter_model::mind_adapter::AdapterConfig>(),

@@ -1,6 +1,9 @@
-//! JSON-RPC adapters.
+//! JSON-RPC adapters. Auxiliary raw JSON.
 //!
-//! [`HttpJsonRpc`] speaks plaintext `http://` and is the loopback unit-test
+//! The typed lane is `adapter-sdk`: Alloy, `solana-rpc-client`, and
+//! `rust-bitcoin` / `bitcoincore-rpc`, behind `Provider::new(lane).send`.
+//! This crate stays for the desk and the order book when they need the
+//! raw body. [`HttpJsonRpc`] speaks plaintext `http://` and is the loopback unit-test
 //! client. The live path is [`live_broadcast`], which accepts only `https://`
 //! and uses rustls. Sends retry the same bytes on one provider. Reads use the
 //! per-chain check in `consensus`.

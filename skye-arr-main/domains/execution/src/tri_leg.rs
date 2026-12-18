@@ -15,6 +15,7 @@
 use domain_foundation::WelfordAccumulator;
 use sha2::{Digest, Sha256};
 
+use crate::gate_law::Clearance;
 use crate::session_cast::{Costs, clears_ten_percent, model_note_clean};
 
 /// Empty BIP-174 packet: magic `psbt` + 0xff, then the global-map terminator.
@@ -175,6 +176,8 @@ pub struct TriLegDecision {
     pub psbt_skeleton: &'static [u8],
     /// True only when the hold is clear and every leg is a test network.
     pub live_spend_allowed: bool,
+    /// Buy notional the law re-checks before a signature.
+    pub notional_atomic: u128,
 }
 
 /// Price the trio. Does not sign. Does not send.
@@ -188,7 +191,10 @@ pub fn evaluate(plan: &TriLegPlan) -> TriLegDecision {
         None => Some(HoldReason::Shape),
         Some(_) if !shape_ok(plan) => Some(HoldReason::Shape),
         Some(_) if !approvers_ok(&plan.approver_a, &plan.approver_b) => Some(HoldReason::Approver),
-        Some(_) if plan.buy.notional_atomic == 0 || plan.buy.notional_atomic > plan.cap_atomic => {
+        Some(_) if plan.buy.notional_atomic == 0
+            || plan.buy.notional_atomic > plan.cap_atomic
+            || plan.buy.notional_atomic > crate::gate_law::NOTIONAL_CAP =>
+        {
             Some(HoldReason::Notional)
         }
         Some(_) if band_blocks(&plan.spread_samples_ppm, plan.band_ceiling_ppm) => {
@@ -210,6 +216,7 @@ pub fn evaluate(plan: &TriLegPlan) -> TriLegDecision {
         decision_hash: decision_hash(plan, hold, gross, all_in, net),
         psbt_skeleton: PSBT_SKELETON,
         live_spend_allowed: live,
+        notional_atomic: plan.buy.notional_atomic,
     }
 }
 
@@ -281,7 +288,7 @@ pub fn sign_if_clear(
     decision: &TriLegDecision,
     sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, &'static str>,
 ) -> Result<Option<Vec<u8>>, &'static str> {
-    if decision.hold.is_some() {
+    if decision.hold.is_some() || Clearance::admit(decision.gross, decision.all_in, decision.notional_atomic, 0).is_none() {
         return Ok(None);
     }
     let signature = sign(&decision.decision_hash)?;
@@ -301,7 +308,9 @@ pub fn broadcast_if_cleared(
     confirm: &str,
     broadcast: impl FnOnce() -> Result<(), &'static str>,
 ) -> Result<bool, &'static str> {
-    if decision.hold.is_some() {
+    if decision.hold.is_some()
+        || Clearance::admit(decision.gross, decision.all_in, decision.notional_atomic, 0).is_none()
+    {
         return Ok(false);
     }
     match signature {
@@ -555,6 +564,14 @@ mod tests {
         assert_eq!(signs_of(&decision), 0);
         assert_eq!(sends_of(&decision, Some(&[1]), "yes").expect("hold"), 0);
         assert_eq!(&decision.psbt_skeleton[..5], b"psbt\xff");
+
+        let mut forged = evaluate(&clearing());
+        forged.hold = None;
+        forged.gross = 500;
+        forged.net = 0;
+        forged.live_spend_allowed = true;
+        assert_eq!(signs_of(&forged), 0);
+        assert_eq!(sends_of(&forged, Some(&[1]), "yes").expect("forged loss"), 0);
     }
 
     #[test]

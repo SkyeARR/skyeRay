@@ -1,0 +1,16 @@
+# Recorded after the typed-lane quote pass. Not a send.
+
+quote = "eth_call"
+chain_id = 11155111
+contract = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+atomic = 1000000000
+data = "0x70a082310000000000000000000000000000000000000000000000000000000000000000"
+broadcast = 0
+approval = "encoded, not submitted"
+solana_client = "solana-rpc-client 4.4.2 RpcClient"
+bitcoin_auth = "Auth::None signet only"
+ata_method = "getTokenAccountBalance"
+ata_dialed = false
+signer = "kms|hsm sidecar, auto falls back only when config is absent"
+mcp = "sign_ticket absent, insight does not arm"
+source = "https://developers.circle.com/stablecoins/usdc-contract-addresses"

@@ -85,16 +85,24 @@ pub use kms::{KmsConfig, KmsSigner};
 pub enum BackendKind {
     /// Sealed file under the directory the caller passes.
     Software,
-    /// Sidecar. The private key stays in KMS or PKCS#11.
+    /// Sidecar. The private key stays in KMS or a PKCS#11 HSM.
     Kms,
+    /// KMS or HSM when a config is present. Software only when it is absent.
+    /// A present config that fails to open does not fall back.
+    Auto,
 }
 
-/// Parse `software` or `kms`. Anything else fails.
+/// Parse `software`, `kms`, `hsm`, or `auto`. Anything else fails.
+///
+/// `hsm` is the same sidecar as `kms`. This process does not open PKCS#11.
 pub fn backend_kind(value: &str) -> Result<BackendKind, SignerError> {
     match value {
         "software" => Ok(BackendKind::Software),
-        "kms" => Ok(BackendKind::Kms),
-        _ => Err(SignerError::Refused("signer backend must be software or kms")),
+        "kms" | "hsm" => Ok(BackendKind::Kms),
+        "auto" => Ok(BackendKind::Auto),
+        _ => Err(SignerError::Refused(
+            "signer backend must be software, kms, hsm, or auto",
+        )),
     }
 }
 
@@ -150,7 +158,11 @@ impl PortSigner for ConfiguredSigner {
     }
 }
 
-/// Open the backend the operator named. `dir` is used only for `software`.
+/// Open the backend the operator named. `dir` is used only for `software` and for `auto` without a sidecar.
+///
+/// [`BackendKind::Auto`] uses the sidecar when `kms` is `Some`, and does not
+/// fall back to software if that config is rejected. Software is the fallback
+/// only when no sidecar config was supplied.
 pub fn open_backend(
     kind: BackendKind,
     dir: &Path,
@@ -158,18 +170,33 @@ pub fn open_backend(
     kms: Option<&KmsConfig>,
 ) -> Result<ConfiguredSigner, SignerError> {
     match kind {
-        BackendKind::Software => {
-            match SoftwareSigner::open(dir, passphrase) {
-                Ok(signer) => Ok(ConfiguredSigner::Software(Box::new(signer))),
-                Err(_) => Ok(ConfiguredSigner::Software(Box::new(SoftwareSigner::generate(
-                    dir, passphrase,
-                )?))),
-            }
-        }
+        BackendKind::Software => open_software(dir, passphrase),
         BackendKind::Kms => {
             let config = kms.ok_or(SignerError::Refused("kms config is required"))?;
             Ok(ConfiguredSigner::Kms(KmsSigner::open(config)?))
         }
+        BackendKind::Auto => match kms {
+            Some(config) => Ok(ConfiguredSigner::Kms(KmsSigner::open(config)?)),
+            None => open_software(dir, passphrase),
+        },
+    }
+}
+
+/// Production opener. Same rule as [`open_backend`] with [`BackendKind::Auto`].
+pub fn open_production(
+    dir: &Path,
+    passphrase: &str,
+    kms: Option<&KmsConfig>,
+) -> Result<ConfiguredSigner, SignerError> {
+    open_backend(BackendKind::Auto, dir, passphrase, kms)
+}
+
+fn open_software(dir: &Path, passphrase: &str) -> Result<ConfiguredSigner, SignerError> {
+    match SoftwareSigner::open(dir, passphrase) {
+        Ok(signer) => Ok(ConfiguredSigner::Software(Box::new(signer))),
+        Err(_) => Ok(ConfiguredSigner::Software(Box::new(SoftwareSigner::generate(
+            dir, passphrase,
+        )?))),
     }
 }
 
@@ -582,5 +609,21 @@ mod tests {
         assert!(reopened.sign(TRADING_DOMAIN, b"plan-3").is_err());
         assert!(!seal_path(dir.path()).exists());
         assert!(SoftwareSigner::generate(dir.path(), "short").is_err());
+    }
+
+    #[test]
+    fn auto_uses_software_only_when_no_sidecar_is_configured() {
+        let dir = ok(tempfile::tempdir());
+        let software = ok(open_production(dir.path(), "passphrase-1", None));
+        assert!(matches!(software, ConfiguredSigner::Software(_)));
+        assert_eq!(backend_kind("hsm"), Ok(BackendKind::Kms));
+        assert_eq!(backend_kind("auto"), Ok(BackendKind::Auto));
+        let bad = KmsConfig {
+            url: "http://127.0.0.1:9".into(),
+            key_id: "desk-key".into(),
+            public_hex: "abcd".into(),
+        };
+        assert!(open_production(dir.path(), "passphrase-1", Some(&bad)).is_err());
+        assert!(open_backend(BackendKind::Kms, dir.path(), "passphrase-1", None).is_err());
     }
 }

@@ -1,0 +1,31 @@
+# Typed SDK lane. Journal only. Not a policy file.
+
+[stack]
+ethereum = "alloy 2.9 (ProviderBuilder::connect_http). Mainnet dial refused."
+solana = "solana-rpc-client 4.4.2. 4.5.1 needs rustc 1.99.1; toolchain is 1.99.0."
+bitcoin = "rust-bitcoin Network + bitcoincore-rpc::Client type. No socket."
+auxiliary = "adapter-jsonrpc post() stays for raw JSON."
+
+[usdc]
+variant = "one: UsdcBaseAptos / Lane::UsdcBaseAptos"
+base_mainnet = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+base_sepolia = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+aptos_mainnet = "0xbae207659db88bea0cbead6da0ed00aac12edcdda169e591cd41c94180b46f3b"
+source = "Circle USDC contract addresses, 2026-12-17"
+spend = "refused. send(quote) only."
+
+[monero]
+clsag = "monero-clsag 0.1.0. Clsag::read(16) linked. Clsag::sign not called."
+address = "monero 0.22.1. standard = network byte + spend pub + view pub + keccak checksum."
+view = "sc_reduce32(Keccak-256(spend secret))"
+spend = "refused"
+
+[law]
+profit = "const admit. net * 100 >= all_in * 10. A loss is None and sign_cleared cannot take it."
+notional = "1_000_000_000_000 atomic. Over the cap is None."
+welford = "integer ceiling 1_000_000 ppm is const. Sample variance stays runtime f64."
+signer = "sign_if_clear re-checks admit. A forged hold=None loss does not sign."
+
+[github]
+device = "https://github.com/login/device"
+note = "Push waits on the device grant. Token is not stored in the repo."

@@ -14,6 +14,7 @@
 
 - [What is SkyeAR?](#what-is-skyear)
 - [Status at a glance](#status-at-a-glance)
+- [Typed lane](#typed-lane)
 - [Closed in this pass](#closed-in-this-pass)
 - [What is not implemented as a running desk](#what-is-not-implemented-as-a-running-desk)
 - [Why SkyeAR?](#why-skyear)
@@ -33,7 +34,7 @@
 
 ## What is SkyeAR?
 
-SkyeAR is a Rust workspace split into `domains/`, `ports/`, `adapters/`, and `bins/`. The domains hold the trading logic; the ports are the contracts; the adapters are the outside world. A domain crate cannot depend on an adapter, so the order of operations is enforced by the dependency graph rather than by convention.
+SkyeAR is a Rust workspace split into `domains/`, `ports/`, `adapters/`, and `bins/`. The domains hold the trading logic; the ports are the contracts; the adapters are the outside world. `adapter-sdk` is the typed lane (Alloy, `alloy-contract`, Solana `RpcClient` 4.4.2, Bitcoin Core types). `ChainRpc` selects that lane or a non-dialing auxiliary ticket. A domain crate cannot depend on an adapter.
 
 Three rules run through the tree. Advisory modules propose. Risk constrains. Safety authorizes. A chain adapter runs only a plan that safety has already accepted, and the signer is the only place a key is supposed to live. When a check cannot complete, the desk stops or asks a person — it does not guess.
 
@@ -83,6 +84,14 @@ Research prototype. Crates are publish = false. Three of the five rows are inten
 
 A binary that builds is not a live venue. No-argument `skye` exits 0 after one closed pass and does not broadcast. `mission` exits 2 unless the dry-run files are present. `skye --live` is not implied by that exit 0.
 
+## Typed lane
+
+`skye --usdc-quote` prints one JSON-RPC `eth_call` for 1000 USDC on Sepolia (`chain_id` 11155111, atomic `1000000000`) against Circle's contract `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`. The calldata is `balanceOf(address(0))`, built with `alloy-contract`. It is a read. `broadcast` is 0. `encode_usdc_approval` builds `approve` calldata and `broadcast_usdc_approval` refuses it. USDC on Base and Aptos stays one `Lane::UsdcBaseAptos` variant and is quote-only.
+
+`skye --ata-balance` prints the SPL associated-token account for devnet USDC and the method `getTokenAccountBalance`. It does not dial. Mainnet-beta is refused. Solana's client import is `solana_rpc_client::rpc_client::RpcClient` at 4.4.2. Bitcoin Core auth is `Auth::None` for signet only: no cookie file and no socket. Alloy refuses a mainnet dial.
+
+`poll` routes `ChainRpc::Official` through `Provider::send` and `ChainRpc::Auxiliary` to a ticket that does not post and does not send. `POST /api/usdc/quote` on `skyear_api` requires the operator grant and returns those integers. `POST /mcp` lists tools and refuses `sign_ticket`. `submit_insight` returns `armed=false`. The Grok Bot policy is `skye-arr-main/policy/grok-bot.yaml`; `skye_bot` will not call a tool that file does not list. `SKYE_SIGNER_BACKEND` is `software`, `kms`, `hsm`, or `auto`. `auto` uses the KMS/HSM sidecar when the three `SKYE_KMS_*` variables are set, and does not fall back to software if that config is rejected. Live mode also requires `SKYE_OWNER_SIG` (hex, at least 32 bytes) and a journal credit that matches the funded notional. A frozen reconciliation does not broadcast.
+
 ---
 
 ## Closed in this pass
@@ -131,7 +140,7 @@ The claim is not that SkyeAR is a safe trading desk today. The claim is that its
 
 The intended order of operations is fixed. A later step never runs if an earlier step fails.
 
-**Step 1 — Collect.** Market and venue data come in through injected ports. No adapter is bundled.
+**Step 1 — Collect.** Market and venue data come in through injected ports. The typed lane (`ChainRpc`) can name an official client or refuse an auxiliary send. No adapter is bundled into a domain.
 
 **Step 2 — Analyze.** Market and advisory analysis run. Advisory modules produce a proposal. They do not execute.
 
@@ -265,7 +274,7 @@ The link in the banner points here. These are gaps, not hidden modes. A fork tha
 |---|---|
 | Live chain send | No-argument `skye` boots in-memory factories, runs one safety pass, and exits 0. `send_transaction` and `execute` on those factories return an error. `DeskEvent::LiveCapital` returns `broadcast_refused` even after two control votes store a `CapitalTicket`. `skye --live` is the operating send. It submits one caller-supplied raw transaction over rustls (`https://` only) after `SKYE_LIVE_CONFIRM=yes`, the trading Landlock lane, a known-network identity check (mainnet or the recorded test networks), the vault rate budget, a net profit of at least 10% over all-in cost, and `SKYE_DECISION` equal to `SKYE_OBSERVED`. An unknown chain is refused. `skye --session` scouts for 60–480 seconds and does not broadcast. Ethereum and Bitcoin reads, when configured, error on disagreement instead of serving a silent majority. |
 | Runner and transports | The no-argument desk still exits after one closed pass. It does not stay up and it does not take a price vendor. `--dry-run` reads a fixture quote from `adapters/price` and does not send. `--live` runs one authorized plan and then submits through `adapters/jsonrpc` (`HttpsEndpoint`, circuit breaker, idempotent retry of the same bytes, testnet identity check). That is one operating send, not a resident production venue. `run_verified_model` runs a local hash-checked bundle only. Remote inscription import is blocked. |
-| Signer | Ed25519 + ML-DSA-65 verify lives in `adapters/integrity` and is what the closed boot uses on the desk digest. `adapters/signer` is a separate software Ed25519 key for `--dry-run` and `--live`, sealed with Argon2id and XChaCha20-Poly1305 and zeroized on rotate and destroy. The KMS backend is an HTTP sidecar and does not hold the private key. There is no enclave in this process. Do not put a live key in this repository. |
+| Signer | Ed25519 + ML-DSA-65 verify lives in `adapters/integrity` and is what the closed boot uses on the desk digest. `adapters/signer` is a separate software Ed25519 key for `--dry-run` and `--live`, sealed with Argon2id and XChaCha20-Poly1305 and zeroized on rotate and destroy. `SKYE_SIGNER_BACKEND=kms` or `hsm` is the sidecar. `auto` falls back to software only when that config is absent. A rejected sidecar config does not fall back. Live also requires `SKYE_OWNER_SIG` and a journal that reconciles. There is no PKCS#11 module in this process. Do not put a live key in this repository. |
 | Sandbox of the desk | Landlock and seccomp run on `codebase-watchdog` `check` and `watch`. The no-argument `skye` process is not sandboxed. `--dry-run`, `--live`, and `--confine-self-test` call `trading_sandbox::confine_trading` and exit if the ruleset is not fully enforced. `bins/sandbox-exec` is a separate seccomp allowlist plus a cgroup v2 `memory.max` limit (and `memory.swap.max = 0`) when a private child cgroup can be created. Otherwise it falls back to `RLIMIT_AS` (64 MiB–2 GiB). `RLIMIT_AS` counts virtual address space and can fail under a dynamic linker when `memory.max` would not; a static runner is a future improvement, not this build. `RLIMIT_CPU` is 1–60s, `RLIMIT_NPROC` is 1–1024, and `RLIMIT_NOFILE` is the measured peak of `/proc/self/fd` while the model and tokenizer are opened, plus 16 for the dynamic linker, clamped to 8–64. `--nofile` overrides that measurement. Overshoot of the address space is `SIGKILL` or the cgroup killer; CPU overshoot is `SIGXCPU`; too many processes is `EAGAIN`. The parent also kills the child at 20 seconds. Allowed syscalls: `read`, `write`, `close`, `fstat`, `lseek`, `mmap`, `mprotect`, `munmap`, `brk`, `rt_sigaction`, `rt_sigprocmask`, `rt_sigreturn`, `ioctl`, `pread64`, `pwrite64`, `readv`, `writev`, `access`, `pipe`, `dup`, `dup2`, `nanosleep`, `getpid`, `exit`, `fcntl`, `getcwd`, `readlink`, `execve`, `arch_prctl`, `gettid`, `futex`, `set_tid_address`, `clock_gettime`, `exit_group`, `openat`, `newfstatat`, `set_robust_list`, `getrandom`, `rseq`, `prlimit64`, `statx`, `clone` (thread flags `CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD` with exit signal 0, or fork flags with `SIGCHLD`), `madvise`, `mremap`, `getuid`, `geteuid`, `getgid`, `getegid`, `readlinkat`, `faccessat`, `faccessat2`, `ppoll`, `pselect6`, `prctl` (`PR_SET_NO_NEW_PRIVS` only, required for unprivileged `landlock_restrict_self`), `sigaltstack`, `sched_getaffinity`, `sched_yield`, `uname`, `sysinfo`, `getdents64`, `dup3`, `pipe2`, `clock_nanosleep`, `close_range`. `clone3` returns `ENOSYS` so glibc falls back to `clone`. Not allowed, and killed in production (`SECCOMP_RET_KILL_PROCESS`): `socket`, `connect`, `bind`, `accept`, `accept4`, `kill`, `tkill`, `tgkill`, `ptrace`, `bpf`, `mount`, `umount2`, `io_uring_setup`, `io_uring_enter`, `io_uring_register`. `--prove` uses `EPERM` for that set so the errno is observable. `execve` remains allowed so the filter survives exec; Landlock then grants execute only on the runner, its interpreter, and the loader directories, and read-only access to the model and tokenizer. No path is writable. `execveat` is not on the allowlist. |
 | Dependency audit | `Cargo.lock` is committed. `cargo vet` is the supply-chain gate (`safe-to-deploy`; see `skye-arr-main/supply-chain/AUDIT.md`). Baseline exemptions are not audits. The SBOM is best-effort and is not a CI failure. |
 | Clippy | `cargo clippy --workspace --all-targets --locked -- -D warnings` is the shipping gate, including `missing_docs`. |
@@ -284,7 +293,7 @@ Shipping a desk that moves capital still wants a signer that is not this process
 
 · Rust 1.85 or newer (rust-version in the workspace manifest). Edition 2024.
 · Cargo.
-· Linux kernel with Landlock ABI v6 (Linux 6.12) if you intend to run `codebase-watchdog` `check` or `watch`, or `skye --dry-run`, `--live`, or `--confine-self-test`. `keygen`, `trap`, and `baseline` are not sandboxed. A kernel that cannot enforce the ruleset exits; it does not run the check or the trading path unconfined. Those commands probe the ABI at startup and write `landlock-boot.json` in the journal directory with the ABI version and the rights that were enforced. They do not downgrade to a lower ABI. `skye --best-effort <dir>` only records the probe and does not trade.
+· Linux kernel with Landlock ABI v6 (Linux 6.12) if you intend to run `codebase-watchdog` `check` or `watch`, or `skye --dry-run`, `--live`, or `--confine-self-test`. `keygen`, `trap`, and `baseline` are not sandboxed. A kernel that cannot enforce the ruleset exits; it does not run the check or the trading path unconfined. Those commands probe the ABI at startup and write `landlock-boot.json` in the journal directory with the ABI version and the rights that were enforced. They do not downgrade to a lower ABI. `skye --best-effort <dir>` only records the probe and does not trade. `skye --usdc-quote` and `skye --ata-balance` do not dial and do not need Landlock.
 
 No market-data vendor is bundled. No-argument `skye` does not stay up, and it does not broadcast. `--dry-run` uses a fixture price, not a vendor. `--live` can send one raw testnet transaction under the conditions in the live-order row above. It does not send on mainnet.
 
@@ -315,6 +324,12 @@ Build environment for the reproducibility check: Linux x86_64, rustc 1.99.0 from
 ```sh
 # Closed desk pass. Exits 0. Does not broadcast.
 cargo run -p skye
+
+# Sepolia 1000 USDC eth_call. Does not broadcast. Prints atomic=1000000000.
+cargo run -p skye -- --usdc-quote
+
+# Devnet USDC associated-token account. Does not dial.
+cargo run -p skye -- --ata-balance
 
 # Opt-in dry run. Signs one fixed plan and does not send.
 # Two different approvers are required. One name, or a missing name, is a denial.
@@ -486,7 +501,9 @@ Commands below are run from `skye-arr-main/`.
 
 Values are loaded into Zeroizing and nothing is hardcoded. They are still visible to anything that can read the process environment (/proc/<pid>/environ). Prefer a sealed store before any real key lives here. The sensory adapter does not call a chain method; loading these variables does not start a trade.
 
-The API dispatch core (domains/gateway) takes its key and operator grant as ApiPolicy fields, not environment variables. A normal API key is not enough for `POST /assess`, `/oracle/lock`, `/oracle/unlock`, `/gate/halt`, `/gate/resume`, `/sensory/alert`, `/sensory/halt`, `/ssf/step`, `/api/backtest/run`, `/api/agent/mission`, `/api/agent/explore`, or `/api/evolution/propose`. Classification is exhaustive: `route_requires_operator` has an arm for every route, and an unknown path is 404. POST bodies are refused when `untrusted_reason` matches. That filter is not a shell boundary.
+The API dispatch core (domains/gateway) takes its key and operator grant as ApiPolicy fields, not environment variables. A normal API key is not enough for `POST /assess`, `/oracle/lock`, `/oracle/unlock`, `/gate/halt`, `/gate/resume`, `/sensory/alert`, `/sensory/halt`, `/ssf/step`, `/api/backtest/run`, `/api/agent/mission`, `/api/agent/explore`, `/api/evolution/propose`, `/api/arb/preview`, or `/api/usdc/quote`. `POST /mcp` is authenticated and is not an operator route. Its tool list has no `sign_ticket`. `submit_insight` does not arm. Classification is exhaustive: `route_requires_operator` has an arm for every route, and an unknown path is 404. POST bodies are refused when `untrusted_reason` matches. That filter is not a shell boundary.
+
+`SKYE_SIGNER_BACKEND` selects `software`, `kms`, `hsm`, or `auto`. The sidecar variables are `SKYE_KMS_URL`, `SKYE_KMS_KEY_ID`, and `SKYE_KMS_PUBLIC_HEX`. Live funding uses `SKYE_OWNER_SIG` and optional `SKYE_JOURNAL_CREDIT`. `scripts/tri-leg-dry-run.sh` prints the USDC quote and the ATA line, then a held loss and a clear plan. Neither pass broadcasts.
 
 Risk limits, venue allowlists, and model routing are types in the domain crates (RiskPolicy, RunnerPolicy, AgentPolicy, GatePolicy). They are not a documented operator file yet.
 
@@ -504,7 +521,7 @@ Useful places to work: safety-gate failure tests, venue adapters behind the exis
 
 > ## Security
 
-Read [SECURITY.md](SECURITY.md). Assume the adversary can read this repository. Security must not depend on them not reading it.
+Read [SECURITY.md](SECURITY.md). Assume the adversary can read this repository. Security must not depend on them not reading it. The Grok Bot policy artifact is `skye-arr-main/policy/grok-bot.yaml`. The bot is not a signer.
 
 Private vulnerability reports go through GitHub Security Advisories on this repository. Do not open a public issue for a vulnerability. There is no separate email in this tree.
 

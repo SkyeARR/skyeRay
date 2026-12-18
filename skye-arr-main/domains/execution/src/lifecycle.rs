@@ -122,6 +122,12 @@ pub fn signing_digest(chain: &ChainRef, preimage: &[u8]) -> ([u8; 32], SigningDi
         ChainRef::Evm { .. } => (keccak256(preimage), SigningDigestKind::Keccak256),
         ChainRef::Solana { .. } | ChainRef::Mock => (sha256(preimage), SigningDigestKind::Sha256),
         ChainRef::Bitcoin { .. } => (sha256(&sha256(preimage)), SigningDigestKind::DoubleSha256),
+        ChainRef::UsdcBaseAptos { rail } => match rail {
+            crate::plan_runner::UsdcRail::Base { .. } => {
+                (keccak256(preimage), SigningDigestKind::Keccak256)
+            }
+            crate::plan_runner::UsdcRail::Aptos { .. } => (sha256(preimage), SigningDigestKind::Sha256),
+        },
     }
 }
 
@@ -170,6 +176,7 @@ pub fn verify_chain_signature(
             verify_secp256k1_digest(&digest, raw, pubkey)?;
         }
         ChainRef::Mock => return Err(LifecycleError::Signature),
+        ChainRef::UsdcBaseAptos { .. } => return Err(LifecycleError::LiveClosed),
     }
     Ok(SignedTx { signing_digest: digest, kind })
 }

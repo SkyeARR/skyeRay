@@ -29,6 +29,8 @@ pub mod sepolia;
 pub mod cycle_obs;
 pub mod relay_policy;
 pub mod session_cast;
+pub mod tri_leg;
+pub mod gate_law;
 
 pub use plan_runner::CapitalTicket;
 pub use plan_runner::ChainRef;

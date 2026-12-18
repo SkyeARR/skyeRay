@@ -38,6 +38,33 @@ pub enum BitcoinNet {
     Testnet4,
 }
 
+/// Aptos network named by the USDC rail. Not a spend chain.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AptosNet {
+    /// Aptos mainnet.
+    Mainnet,
+    /// Aptos testnet.
+    Testnet,
+    /// Aptos devnet.
+    Devnet,
+}
+
+/// One plug for USDC. Base is an EVM chain id. Aptos is a named network.
+/// Neither arm is a broadcast path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UsdcRail {
+    /// Base mainnet is 8453. Base Sepolia is 84532.
+    Base {
+        /// EIP-155 id.
+        chain_id: u64,
+    },
+    /// Aptos. The contract address lives in the SDK crate, not here.
+    Aptos {
+        /// Which Aptos network.
+        network: AptosNet,
+    },
+}
+
 /// Chain identity. Mainnet and the recorded test networks are both known.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ChainRef {
@@ -62,6 +89,11 @@ pub enum ChainRef {
         /// Which network.
         network: BitcoinNet,
     },
+    /// USDC on Base or Aptos. One variant. Quote only.
+    UsdcBaseAptos {
+        /// Which rail inside the one plug.
+        rail: UsdcRail,
+    },
 }
 
 impl ChainRef {
@@ -72,6 +104,7 @@ impl ChainRef {
             Self::Evm { .. } => "ethereum",
             Self::Solana { .. } => "solana",
             Self::Bitcoin { .. } => "bitcoin",
+            Self::UsdcBaseAptos { .. } => "usdc",
         }
     }
 
@@ -105,9 +138,52 @@ impl ChainRef {
                     _ => return Err(RunError::Invalid("bitcoin network")),
                 },
             }),
+            // CLSAG is linked in the adapter. Spend stays refused.
+            "monero" => Err(RunError::Invalid(
+                "monero spend is refused; the adapter is view-only",
+            )),
+            "base" | "aptos" | "usdc" => parse_usdc_rail(chain, detail),
             _ => Err(RunError::Invalid("chain is not in the plan set")),
         }
     }
+}
+
+fn parse_usdc_rail(chain: &str, detail: &str) -> Result<ChainRef, RunError> {
+    let rail = match chain {
+        "base" => {
+            let chain_id: u64 = detail
+                .parse()
+                .map_err(|_| RunError::Invalid("base chain id"))?;
+            if chain_id != 8453 && chain_id != 84532 {
+                return Err(RunError::Invalid("base chain id is not a known network"));
+            }
+            UsdcRail::Base { chain_id }
+        }
+        "aptos" => UsdcRail::Aptos {
+            network: match detail {
+                "mainnet" => AptosNet::Mainnet,
+                "testnet" => AptosNet::Testnet,
+                "devnet" => AptosNet::Devnet,
+                _ => return Err(RunError::Invalid("aptos network")),
+            },
+        },
+        "usdc" => match detail {
+            "base" => UsdcRail::Base { chain_id: 8453 },
+            "base-sepolia" => UsdcRail::Base { chain_id: 84532 },
+            "aptos" => UsdcRail::Aptos {
+                network: AptosNet::Mainnet,
+            },
+            "aptos-testnet" => UsdcRail::Aptos {
+                network: AptosNet::Testnet,
+            },
+            "aptos-devnet" => UsdcRail::Aptos {
+                network: AptosNet::Devnet,
+            },
+            _ => return Err(RunError::Invalid("usdc rail is base or aptos")),
+        },
+        _ => return Err(RunError::Invalid("usdc rail is base or aptos")),
+    };
+    Ok(ChainRef::UsdcBaseAptos { rail })
 }
 
 /// Intent. Not bytes a venue will accept.
@@ -164,6 +240,13 @@ impl Plan {
                 }
             }
             ChainRef::Bitcoin { .. } => {}
+            ChainRef::UsdcBaseAptos { rail } => match rail {
+                UsdcRail::Base { chain_id } if *chain_id == 8453 || *chain_id == 84532 => {}
+                UsdcRail::Aptos { .. } => {}
+                UsdcRail::Base { .. } => {
+                    return Err(RunError::Invalid("base chain id is not a known network"));
+                }
+            },
         }
         Ok(())
     }
@@ -208,6 +291,17 @@ impl Plan {
                 BitcoinNet::Mainnet => "bitcoin|mainnet".into(),
                 BitcoinNet::Signet => "bitcoin|signet".into(),
                 BitcoinNet::Testnet4 => "bitcoin|testnet4".into(),
+            },
+            ChainRef::UsdcBaseAptos { rail } => match rail {
+                UsdcRail::Base { chain_id } => format!("usdc|base|{chain_id}"),
+                UsdcRail::Aptos { network } => {
+                    let name = match network {
+                        AptosNet::Mainnet => "mainnet",
+                        AptosNet::Testnet => "testnet",
+                        AptosNet::Devnet => "devnet",
+                    };
+                    format!("usdc|aptos|{name}")
+                }
             },
         }
     }
@@ -733,6 +827,23 @@ mod tests {
         assert!(ChainRef::parse("bitcoin", "signet").is_ok());
         assert!(ChainRef::parse("ethereum", "5").is_err());
         assert!(ChainRef::parse("solana", "0").is_err());
+        assert!(ChainRef::parse("base", "8453").is_ok());
+        assert!(ChainRef::parse("base", "84532").is_ok());
+        assert!(ChainRef::parse("base", "1").is_err());
+        assert!(matches!(
+            ChainRef::parse("usdc", "aptos"),
+            Ok(ChainRef::UsdcBaseAptos {
+                rail: UsdcRail::Aptos { network: AptosNet::Mainnet }
+            })
+        ));
+        assert!(ChainRef::parse("aptos", "devnet").is_ok());
+        assert!(ChainRef::parse("usdc", "solana").is_err());
+        assert_eq!(
+            ChainRef::parse("monero", "mainnet"),
+            Err(RunError::Invalid(
+                "monero spend is refused; the adapter is view-only"
+            ))
+        );
         let mut plan = mock_plan(1_900_000_000);
         plan.chain = ChainRef::Solana {
             genesis_hash_prefix: SOLANA_MAINNET_GENESIS_PREFIX,

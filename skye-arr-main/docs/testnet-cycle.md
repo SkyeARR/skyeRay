@@ -7,10 +7,10 @@ Three chains, no mainnet. No mainnet address is stored here. The funded address 
 | Chain | Identity | Finality |
 |---|---|---|
 | Ethereum | Sepolia, chain id 11155111 | 12 confirmations |
-| Bitcoin | signet. testnet4 is not selected. mainnet is refused | 6 confirmations |
+| Bitcoin | signet. testnet4 is not selected. This cycle did not use mainnet | 6 confirmations |
 | Solana | devnet | finalized |
 
-`TestnetCycleRecord` is those three `ChainRef` values. Chain id 1, Bitcoin mainnet, and the Solana mainnet-beta genesis prefix are refused by `ChainRef::parse`. The prefix itself is not copied into this file.
+`TestnetCycleRecord` is those three `ChainRef` values. Chain id 1, Bitcoin mainnet, and the Solana mainnet-beta genesis are known networks on the live pathway. They are not this cycle. The prefix itself is not copied into this file.
 
 Steps, in order, on each chain:
 

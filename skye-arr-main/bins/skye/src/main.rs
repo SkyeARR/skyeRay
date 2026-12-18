@@ -611,10 +611,40 @@ fn session_exit() -> i32 {
         eprintln!("[skye] {err}");
         return 2;
     }
+    if let Err(err) = session_token_gate() {
+        eprintln!("[skye] {err}");
+        return 2;
+    }
+    let pathway = match adapter_jsonrpc::default_pathway() {
+        Ok(pathway) => pathway,
+        Err(err) => {
+            eprintln!("[skye] {err}");
+            return 2;
+        }
+    };
     let gate = runner::GateInput::from_env();
     let signer = if gate.profit_ready { "ready" } else { "held" };
-    println!("[skye] session_secs={bound} signer={signer} broadcast=no");
+    println!(
+        "[skye] session_secs={bound} signer={signer} network={} pathway={} hsm_token={} broadcast=no",
+        pathway.network, pathway.signer, pathway.hsm_token
+    );
     0
+}
+
+fn session_token_gate() -> Result<(), &'static str> {
+    let Ok(raw) = std::env::var("SKYE_EXPECTED_VALUE") else {
+        return Ok(());
+    };
+    let expected = raw
+        .parse::<u128>()
+        .map_err(|_| "SKYE_EXPECTED_VALUE is not a number")?;
+    let cost = match std::env::var("SKYE_TOKEN_COST") {
+        Err(_) => 0,
+        Ok(value) => value
+            .parse::<u128>()
+            .map_err(|_| "SKYE_TOKEN_COST is not a number")?,
+    };
+    domain_execution::session_cast::authorize_provider_call(expected, cost)
 }
 
 fn session_budget() -> Result<(), &'static str> {
@@ -683,10 +713,21 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     } else {
         Vec::new()
     };
-    if mode == domain_capital::ExecutionMode::Live && std::env::var("SKYE_RPC_URL").is_err() {
-        eprintln!("[skye] live mode requires SKYE_RPC_URL");
-        return 2;
-    }
+    let chain_name = std::env::var("SKYE_CHAIN").unwrap_or_else(|_| "ethereum".to_owned());
+    let rpc_url = if mode == domain_capital::ExecutionMode::Live {
+        match std::env::var("SKYE_RPC_URL") {
+            Ok(value) => value,
+            Err(_) => match adapter_jsonrpc::default_dial_url(&chain_name) {
+                Ok(value) => value,
+                Err(err) => {
+                    eprintln!("[skye] {err}");
+                    return 2;
+                }
+            },
+        }
+    } else {
+        String::new()
+    };
     let signer = match open_signer(&key_dir, &passphrase) {
         Ok(signer) => signer,
         Err(err) => {
@@ -717,7 +758,7 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     };
     let mut broadcast = |bytes: &[u8]| match mode {
         domain_capital::ExecutionMode::DryRun => Err("dry-run does not broadcast".into()),
-        domain_capital::ExecutionMode::Live => live_send(bytes),
+        domain_capital::ExecutionMode::Live => live_send(bytes, &rpc_url),
     };
     let gate = runner::GateInput::from_env();
     let mut breaker = runner::GateBreaker::new();
@@ -748,7 +789,7 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     }
 }
 
-fn live_send(bytes: &[u8]) -> Result<(), String> {
+fn live_send(bytes: &[u8], rpc_url: &str) -> Result<(), String> {
     if !std::hint::black_box(domain_capital::ADR_0010_SIGNED)
         || !std::hint::black_box(domain_capital::TESTNET_CYCLE_RECORDED)
     {
@@ -757,7 +798,10 @@ fn live_send(bytes: &[u8]) -> Result<(), String> {
             "live send refused until ADR-0010 is signed and the testnet cycle is recorded".into(),
         );
     }
-    let url = std::env::var("SKYE_RPC_URL").map_err(|_| "SKYE_RPC_URL is required".to_owned())?;
+    if rpc_url.is_empty() {
+        return Err("SKYE_RPC_URL is required".into());
+    }
+    let url = rpc_url;
     let text = std::str::from_utf8(bytes).map_err(|_| "payload is not utf-8".to_owned())?;
     let venue_name = std::env::var("SKYE_CHAIN").unwrap_or_else(|_| "ethereum".to_owned());
     let venue = adapter_jsonrpc::venue(&venue_name)
@@ -784,7 +828,7 @@ fn live_send(bytes: &[u8]) -> Result<(), String> {
             })
             .collect()
     };
-    let outcome = adapter_jsonrpc::live_broadcast(venue, text, &url, &providers).map_err(|err| {
+    let outcome = adapter_jsonrpc::live_broadcast(venue, text, url, &providers).map_err(|err| {
         if let adapter_jsonrpc::BroadcastError::Halted { audit, .. } = &err {
             if let Ok(dir) = std::env::var("SKYE_JOURNAL_DIR") {
                 let _ = adapter_jsonrpc::append_audit(std::path::Path::new(&dir), audit.as_ref());

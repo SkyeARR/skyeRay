@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 pub const PLAN_HASH_VERSION: u32 = 1;
 /// ML-DSA-65 signature length (FIPS 204).
 pub const ML_DSA_65_SIG_LEN: usize = 3309;
-/// First eight characters of the Solana mainnet-beta genesis hash. Refused.
+/// First eight characters of the Solana mainnet-beta genesis hash.
 pub const SOLANA_MAINNET_GENESIS_PREFIX: [u8; 8] = *b"5eykt4Us";
 /// First eight characters of the Solana devnet genesis hash.
 pub const SOLANA_DEVNET_GENESIS_PREFIX: [u8; 8] = *b"EtWTRABZ";
@@ -27,37 +27,39 @@ pub enum Side {
     Sell,
 }
 
-/// Bitcoin network that may be named. Mainnet is not a variant.
+/// Bitcoin network that may be named. Mainnet is the default pathway.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BitcoinNet {
-    /// Signet. First-cycle choice.
+    /// Mainnet. The vault default.
+    Mainnet,
+    /// Signet. The recorded testnet cycle.
     Signet,
     /// Testnet4.
     Testnet4,
 }
 
-/// Chain identity. Mainnet is refused by [`ChainRef::parse`] and by [`Plan::validate`].
+/// Chain identity. Mainnet and the recorded test networks are both known.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ChainRef {
     /// Dry-run lane. Not a network.
     Mock,
-    /// Ethereum. `chain_id` 1 is refused.
+    /// Ethereum. Chain id 1 is mainnet. Sepolia is 11155111.
     Evm {
-        /// EIP-155 id. Sepolia is 11155111.
+        /// EIP-155 id.
         chain_id: u64,
         /// Account nonce. The runner does not bump it.
         nonce: u64,
     },
-    /// Solana. The only cluster this build names is devnet.
+    /// Solana mainnet-beta or devnet, by genesis prefix.
     Solana {
         /// Eight-byte ASCII prefix of the genesis hash.
         genesis_hash_prefix: [u8; 8],
         /// Recent blockhash supplied by the caller. Not fetched here.
         recent_blockhash: String,
     },
-    /// Bitcoin signet or testnet4.
+    /// Bitcoin mainnet, signet, or testnet4.
     Bitcoin {
-        /// Which test network.
+        /// Which network.
         network: BitcoinNet,
     },
 }
@@ -73,37 +75,33 @@ impl ChainRef {
         }
     }
 
-    /// Parse a chain name. `mainnet`, `mainnet-beta`, and chain id 1 fail.
+    /// Parse a chain name. Mainnet is the open default. An unknown id fails.
     pub fn parse(chain: &str, detail: &str) -> Result<Self, RunError> {
         match chain {
             "mock" => Ok(Self::Mock),
             "ethereum" => {
                 let chain_id: u64 = detail.parse().map_err(|_| RunError::Invalid("ethereum chain id"))?;
-                if chain_id == 1 {
-                    return Err(RunError::Mainnet);
-                }
-                if chain_id != 11_155_111 {
-                    return Err(RunError::Invalid("ethereum chain id must be sepolia"));
+                if chain_id != 1 && chain_id != 11_155_111 {
+                    return Err(RunError::Invalid("ethereum chain id is not a known network"));
                 }
                 Ok(Self::Evm { chain_id, nonce: 0 })
             }
             "solana" => {
-                if detail == "mainnet" || detail == "mainnet-beta" {
-                    return Err(RunError::Mainnet);
-                }
-                if detail != "devnet" {
-                    return Err(RunError::Invalid("solana cluster must be devnet"));
-                }
+                let prefix = match detail {
+                    "mainnet" | "mainnet-beta" => SOLANA_MAINNET_GENESIS_PREFIX,
+                    "devnet" => SOLANA_DEVNET_GENESIS_PREFIX,
+                    _ => return Err(RunError::Invalid("solana cluster is not a known network")),
+                };
                 Ok(Self::Solana {
-                    genesis_hash_prefix: SOLANA_DEVNET_GENESIS_PREFIX,
-                    recent_blockhash: "not-a-fetched-devnet-blockhash!!".into(),
+                    genesis_hash_prefix: prefix,
+                    recent_blockhash: "not-a-fetched-blockhash!!!!!!!!!".into(),
                 })
             }
             "bitcoin" => Ok(Self::Bitcoin {
                 network: match detail {
+                    "mainnet" => BitcoinNet::Mainnet,
                     "signet" => BitcoinNet::Signet,
                     "testnet4" => BitcoinNet::Testnet4,
-                    "mainnet" => return Err(RunError::Mainnet),
                     _ => return Err(RunError::Invalid("bitcoin network")),
                 },
             }),
@@ -136,7 +134,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Reject incomplete plans, expiry, and every mainnet identity.
+    /// Reject incomplete plans and expiry. Mainnet identities are valid.
     pub fn validate(&self, now: u64) -> Result<(), RunError> {
         if self.idempotency_key.is_empty() || self.venue.is_empty() || self.size == 0 || self.plan_hash_version != PLAN_HASH_VERSION {
             return Err(RunError::Invalid("plan fields are incomplete"));
@@ -151,19 +149,15 @@ impl Plan {
                 }
             }
             ChainRef::Evm { chain_id, .. } => {
-                if *chain_id == 1 {
-                    return Err(RunError::Mainnet);
-                }
-                if *chain_id != 11_155_111 {
-                    return Err(RunError::Invalid("ethereum chain id must be sepolia"));
+                if *chain_id != 1 && *chain_id != 11_155_111 {
+                    return Err(RunError::Invalid("ethereum chain id is not a known network"));
                 }
             }
             ChainRef::Solana { genesis_hash_prefix, recent_blockhash } => {
-                if genesis_hash_prefix == &SOLANA_MAINNET_GENESIS_PREFIX {
-                    return Err(RunError::Mainnet);
-                }
-                if genesis_hash_prefix != &SOLANA_DEVNET_GENESIS_PREFIX {
-                    return Err(RunError::Invalid("solana genesis prefix is not devnet"));
+                if genesis_hash_prefix != &SOLANA_MAINNET_GENESIS_PREFIX
+                    && genesis_hash_prefix != &SOLANA_DEVNET_GENESIS_PREFIX
+                {
+                    return Err(RunError::Invalid("solana genesis prefix is not a known cluster"));
                 }
                 if recent_blockhash.len() < 32 || recent_blockhash.len() > 44 {
                     return Err(RunError::Invalid("solana blockhash length"));
@@ -202,9 +196,16 @@ impl Plan {
             ChainRef::Mock => "mock".into(),
             ChainRef::Evm { chain_id, nonce } => format!("evm|{chain_id}|{nonce}"),
             ChainRef::Solana { genesis_hash_prefix, recent_blockhash } => {
-                format!("solana|devnet|{}|{recent_blockhash}", std::str::from_utf8(genesis_hash_prefix).unwrap_or("????????"))
+                let cluster = if genesis_hash_prefix == &SOLANA_MAINNET_GENESIS_PREFIX {
+                    "mainnet-beta"
+                } else {
+                    "devnet"
+                };
+                let prefix = std::str::from_utf8(genesis_hash_prefix).unwrap_or("????????");
+                format!("solana|{cluster}|{prefix}|{recent_blockhash}")
             }
             ChainRef::Bitcoin { network } => match network {
+                BitcoinNet::Mainnet => "bitcoin|mainnet".into(),
                 BitcoinNet::Signet => "bitcoin|signet".into(),
                 BitcoinNet::Testnet4 => "bitcoin|testnet4".into(),
             },
@@ -402,8 +403,6 @@ pub enum RunError {
     Expired,
     /// A field failed validation.
     Invalid(&'static str),
-    /// A mainnet identity was named.
-    Mainnet,
     /// Treasury reconciliation is frozen.
     TreasuryFrozen,
     /// The spend would pass the epoch cap.
@@ -419,7 +418,6 @@ impl fmt::Display for RunError {
             Self::TicketDisarmed => f.write_str("capital ticket is not armed"),
             Self::Expired => f.write_str("plan is expired"),
             Self::Invalid(reason) => write!(f, "invalid: {reason}"),
-            Self::Mainnet => f.write_str("mainnet chain id is refused"),
             Self::TreasuryFrozen => f.write_str("treasury is frozen"),
             Self::EpochCap => f.write_str("epoch cap exceeded"),
             Self::Refused(reason) => write!(f, "refused: {reason}"),
@@ -727,19 +725,21 @@ mod tests {
     }
 
     #[test]
-    fn mainnet_identities_are_refused() {
-        assert_eq!(ChainRef::parse("ethereum", "1"), Err(RunError::Mainnet));
-        assert_eq!(ChainRef::parse("bitcoin", "mainnet"), Err(RunError::Mainnet));
-        assert_eq!(ChainRef::parse("solana", "mainnet-beta"), Err(RunError::Mainnet));
+    fn mainnet_is_a_known_network_and_unknown_chains_fail() {
+        assert!(ChainRef::parse("ethereum", "1").is_ok());
+        assert!(ChainRef::parse("bitcoin", "mainnet").is_ok());
+        assert!(ChainRef::parse("solana", "mainnet-beta").is_ok());
         assert!(ChainRef::parse("ethereum", "11155111").is_ok());
         assert!(ChainRef::parse("bitcoin", "signet").is_ok());
+        assert!(ChainRef::parse("ethereum", "5").is_err());
+        assert!(ChainRef::parse("solana", "0").is_err());
         let mut plan = mock_plan(1_900_000_000);
         plan.chain = ChainRef::Solana {
             genesis_hash_prefix: SOLANA_MAINNET_GENESIS_PREFIX,
             recent_blockhash: "x".repeat(32),
         };
         plan.venue = "solana".into();
-        assert_eq!(plan.validate(1_700_000_000), Err(RunError::Mainnet));
+        assert!(plan.validate(1_700_000_000).is_ok());
     }
 
     #[test]

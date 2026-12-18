@@ -1,0 +1,199 @@
+# Desk vault. Public endpoints and key references only.
+# No private keys, no API keys, no Infura secret. The operator supplies
+# SKYE_INFURA_URL at runtime when that host is wanted. It is not stored here.
+# "published: none" is not unlimited. Those rows use a desk ceiling
+# (limit_requests / window_seconds) and the safety factor still applies.
+# api.mainnet.solana.com shares quota_group solana-labs with the beta host.
+# Two URLs in one quota_group are one counter. Different hosts are not.
+# The origin codec dials only dialable: yes (https host, explicit port added
+# by the client, no path, no query). A path or query stays in the budget math
+# and is not dialed.
+
+pathway:
+  default_network: mainnet
+  signer: hsm
+  vault: policy/desk-vault.sops.yaml
+  hsm_token: unopened
+
+addresses:
+  ethereum: "0x21f613f5a46c992724a1b98abe05429ec2a1e229"
+  bitcoin: "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk"
+  solana: "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik"
+
+endpoints:
+  solana:
+    mainnet:
+      - url: https://api.mainnet-beta.solana.com
+        ws: wss://api.mainnet-beta.solana.com
+        quota_group: solana-labs
+        limit_requests: 100
+        window_seconds: 10
+        method_limit_requests: 40
+        method_window_seconds: 10
+        dialable: yes
+        published: "100 req / 10 s per IP; 40 per method / 10 s; 40 concurrent; 100 MB / 30 s"
+        note: official Solana Labs public; docs say not for production. api.mainnet.solana.com shares this counter.
+      - url: https://solana-rpc.publicnode.com
+        ws: wss://solana-rpc.publicnode.com
+        quota_group: solana-publicnode
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: keyless, no account. No published limit. Desk ceiling is the 2026-11-07 BoltRPC Solana burst shape (10 admitted), not unlimited. Indexed methods may need a token this codec will not put in the URL.
+      - url: https://public-solana-mainnet.rpcnode.dev
+        ws: ""
+        quota_group: solana-rpcnode
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: keyless. Desk ceiling, not a provider promise.
+      - url: https://solana.leorpc.com/?api_key=FREE
+        ws: ""
+        quota_group: solana-leorpc
+        limit_requests: 10
+        window_seconds: 10
+        dialable: no
+        published: none
+        note: publicly documented FREE query key, no signup. Not dialed. The codec rejects query strings.
+      - url: https://public.rpc.solanavibestation.com
+        ws: wss://free.rpc.solanavibestation.com
+        quota_group: solana-vibestation
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: free tier; geo-routed. Desk ceiling.
+    devnet:
+      - url: https://api.devnet.solana.com
+        ws: wss://api.devnet.solana.com
+        quota_group: solana-labs-devnet
+        limit_requests: 100
+        window_seconds: 10
+        method_limit_requests: 40
+        method_window_seconds: 10
+        dialable: yes
+        published: "same per-IP family as mainnet"
+  ethereum:
+    mainnet:
+      - url: https://ethereum-rpc.publicnode.com
+        ws: wss://ethereum-rpc.publicnode.com
+        quota_group: eth-publicnode
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: keyless; no published limit and no Ethereum measurement in the BoltRPC burst. Desk ceiling, not unlimited.
+      - url: https://eth.drpc.org
+        ws: wss://eth.drpc.org
+        quota_group: eth-drpc
+        limit_requests: 25
+        window_seconds: 1
+        dialable: yes
+        published: "25 rps; batches limited to 3"
+        note: keyless endpoint of dRPC free plan. Batches stay at or under 3.
+      - url: https://1rpc.io/eth
+        ws: ""
+        quota_group: eth-1rpc
+        limit_requests: 200
+        window_seconds: 86400
+        dialable: no
+        published: "200 requests / day"
+        note: keyless privacy relay. Not dialed. The codec rejects a path.
+      - url: https://rpc.flashbots.net
+        ws: ""
+        quota_group: eth-flashbots
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: public Flashbots Protect endpoint. Desk ceiling.
+      - url: https://eth.api.onfinality.io/public
+        ws: ""
+        quota_group: eth-onfinality
+        limit_requests: 10
+        window_seconds: 10
+        dialable: no
+        published: none
+        note: keyless public. Not dialed. The codec rejects a path.
+    sepolia:
+      - url: https://ethereum-sepolia-rpc.publicnode.com
+        ws: wss://ethereum-sepolia-rpc.publicnode.com
+        quota_group: eth-sepolia-publicnode
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+  bitcoin:
+    mainnet:
+      - url: https://mempool.space/api
+        quota_group: btc-mempool
+        limit_requests: 10
+        window_seconds: 10
+        dialable: no
+        published: none
+        note: Esplora. No published limit. Blocks abusive IPs. GET path is separate from the origin codec.
+      - url: https://blockstream.info/api
+        quota_group: btc-blockstream
+        limit_requests: 10
+        window_seconds: 10
+        dialable: no
+        published: none
+        note: Esplora. No published limit. Same caveat.
+      - url: https://bitcoin-rpc.publicnode.com
+        quota_group: btc-publicnode
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: Bitcoin Core JSON-RPC. Wallet calls are refused by the method allowlist. No websocket.
+      - url: https://public-btc.nownodes.io
+        quota_group: btc-nownodes
+        limit_requests: 5
+        window_seconds: 1
+        dialable: yes
+        published: "5 req / s"
+        note: keyless at last check.
+    signet:
+      - url: https://mempool.space/signet/api
+        quota_group: btc-mempool-signet
+        limit_requests: 10
+        window_seconds: 10
+        dialable: no
+        published: none
+        note: signet Esplora. The recorded testnet cycle used signet.
+
+# ---- rate budget -----------------------------------------------------------
+# The client computes N from demand. It does not hard-code a URL count.
+# safety factor s = 1/2.
+# sustainable_rps = (limit_requests * s) / window_seconds
+# calls_per_window = floor(limit_requests * s)
+# reset_wait_seconds = window_seconds - (t mod window_seconds)
+# urls_needed = smallest set of distinct quota groups with sum(sustainable_rps) >= demand_rps
+# per_method_capacity uses the per-method limit, not the aggregate
+# token_gate = issue the call only if expected_value(call) > token_cost_per_call
+rate_budget:
+  safety_factor: "1/2"
+  equations:
+    sustainable_rps: "(limit_requests * safety_factor) / window_seconds"
+    calls_per_window: "floor(limit_requests * safety_factor)"
+    reset_wait_seconds: "window_seconds - (t mod window_seconds)"
+    urls_needed: "smallest set with sum(sustainable_rps_i) >= demand_rps"
+    per_method_capacity: "same formula using the per-method limit, not the aggregate"
+  demand:
+    solana_rps: 0
+    ethereum_rps: 0
+    bitcoin_rps: 0
+  token_gate: "issue call only if expected_value(call) > token_cost_per_call; paid provider adds price_per_call"
+
+# ---- secrets / key references only ----------------------------------------
+# Never store raw private keys here. The HSM holds key material. This file holds refs.
+# The token is unopened. These refs are not a claim that PKCS#11 is loaded.
+secrets:
+  github_vault_ref: "hsm://desk/github"
+  signer_key_ref: "hsm://desk/signer"
+  solana_private_key: "hsm://desk/solana"
+  bitcoin_wif_ref: "hsm://desk/bitcoin"
+  ethereum_key_ref: "hsm://desk/ethereum"
+  jito_block_engine: https://mainnet.block-engine.jito.wtf

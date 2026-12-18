@@ -16,8 +16,8 @@
 //! not a sandwich.
 //!
 //! A Jito tip is send cost and is folded into the ledger before the gate.
-//! The block engine is not called here. Mainnet stays refused by
-//! [`crate::relay_policy`].
+//! The block engine is not called here. Relay choice for a known cluster,
+//! including mainnet, lives in [`crate::relay_policy`].
 
 /// Net profit must be at least this percent of all-in cost.
 pub const MIN_NET_PERCENT: u128 = 10;
@@ -204,6 +204,16 @@ pub fn budget_allows(spent: u128, step_cost: u128, cap: u128) -> Result<(), &'st
     match spent.checked_add(step_cost) {
         Some(next) if next <= cap => Ok(()),
         _ => Err("session budget would overshoot"),
+    }
+}
+
+/// A provider call is issued only when its expected value is strictly above the token cost.
+/// Equal values do not clear. The rate window is a separate gate.
+pub fn authorize_provider_call(expected_value: u128, token_cost: u128) -> Result<(), &'static str> {
+    if expected_value > token_cost {
+        Ok(())
+    } else {
+        Err("provider call does not clear its token cost")
     }
 }
 
@@ -405,6 +415,9 @@ mod tests {
         assert!(budget_allows(90, 10, 100).is_ok());
         assert!(budget_allows(90, 11, 100).is_err());
         assert!(budget_allows(u128::MAX, 1, u128::MAX).is_err());
+        assert!(authorize_provider_call(11, 10).is_ok());
+        assert!(authorize_provider_call(10, 10).is_err());
+        assert!(authorize_provider_call(0, 0).is_err());
     }
 
     #[test]

@@ -182,6 +182,7 @@ impl HttpsEndpoint {
     /// not a second HTTP stack.
     pub fn get(&self, path: &str) -> Result<Vec<u8>, RpcClientError> {
         validate_get_path(path)?;
+        crate::rate_budget::admit_host(&self.host, "GET", crate::rate_budget::unix_now())?;
         https_get(&self.host, &self.host_header, self.port, path, self.timeout)
     }
 
@@ -250,6 +251,7 @@ impl HttpsEndpoint {
     }
 
     fn call_method(&self, method: RpcMethod, params_json: &str) -> Result<String, RpcClientError> {
+        crate::rate_budget::admit_host(&self.host, method.as_str(), crate::rate_budget::unix_now())?;
         let params: serde_json::Value = serde_json::from_str(params_json)
             .map_err(|_| RpcClientError::Refused("params are not json"))?;
         if !params.is_array() {

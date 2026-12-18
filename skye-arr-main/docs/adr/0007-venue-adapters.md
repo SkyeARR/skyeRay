@@ -1,14 +1,14 @@
 # ADR 0007 — Venue adapters
 
-* Status: proposed
+* Status: accepted 2026-12-18 by SkyeARR
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted.
 
 ## Context
 
 Runner and transports are minimal. `--dry-run` reads a fixture quote; `--live` uses `HttpsEndpoint` with a circuit breaker and idempotent retry, but that is not a production venue. `run_verified_model` runs a local hash-checked bundle only; remote inscription import is blocked.
 
-`HttpsEndpoint` is the hand-rolled HTTP/1.1 codec on rustls 0.23. ADR 0001 stays proposed. This ADR does not replace that codec.
+`HttpsEndpoint` is the hand-rolled HTTP/1.1 codec on rustls 0.23. ADR 0001 accepted Option A. This ADR does not replace that codec.
 
 ## Decision
 
@@ -20,7 +20,7 @@ The disagreement test fails if the height comparison is removed.
 
 Rejected: a majority of two. Two sources have no majority. Disagreement is failure.
 
-Rejected: a new HTTP stack (`hyper`, `reqwest`) for this read. ADR 0001 forbids that until the owner signs, and the invariant forbids a silent new trust root.
+Rejected: a new HTTP stack (`hyper`, `reqwest`) for this read. ADR 0001 refuses Option B. This acceptance does not add a trust root.
 
 Per-chain submission strategy, not implemented as a send: Ethereum single-provider submit plus same-bytes retry plus receipt confirm; Solana rotate peers with the same signed bytes plus finality confirm; Bitcoin single-provider `sendrawtransaction` plus txid confirm.
 
@@ -32,5 +32,7 @@ Advanced raise: the Bitcoin read no longer stops at "two domains were declared".
 
 ## Open questions
 
-* Should CI call the two public endpoints, or only the pure disagreement function?
-* When this ADR is accepted, which chain gets the first non-refusing write adapter?
+Answered by the owner:
+
+* CI calls the pure disagreement function. It does not dial the public endpoints.
+* The first non-refusing write identity is mainnet on Ethereum, Bitcoin, and Solana, through `guarded_broadcast`, the vault rate budget, and `SKYE_LIVE_CONFIRM=yes`. Unknown chains still fail. The recorded test networks still parse.

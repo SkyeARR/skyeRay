@@ -19,8 +19,10 @@ pub const JITO_METHOD: &str = "sendBundle";
 pub const SEPOLIA_CHAIN_ID: u64 = 11_155_111;
 /// Receipts at this depth are treated as Ethereum finality.
 pub const ETHEREUM_FINALITY: u64 = 12;
-/// Solana devnet genesis. Mainnet-beta is refused by prefix elsewhere.
+/// Solana devnet genesis.
 pub const SOLANA_DEVNET_GENESIS: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+/// Solana mainnet-beta genesis.
+pub const SOLANA_MAINNET_GENESIS: &str = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 /// Peers further behind than this are not a send target.
 pub const SLOT_LAG_MAX: u64 = 64;
 /// A search that took this long or longer is not submitted.
@@ -146,13 +148,10 @@ pub fn same_bytes(left: &[u8], right: &[u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Protect first. MEV-Share only after the primary failed. Mainnet is refused.
+/// Protect first. MEV-Share only after the primary failed. Chain id 1 and Sepolia.
 pub fn ethereum_relay(chain_id: u64, primary_failed: bool) -> Result<&'static str, &'static str> {
-    if chain_id == 1 || chain_id == 0 {
-        return Err("mainnet relay is refused");
-    }
-    if chain_id != SEPOLIA_CHAIN_ID {
-        return Err("ethereum relay is sepolia only");
+    if chain_id != 1 && chain_id != SEPOLIA_CHAIN_ID {
+        return Err("ethereum relay is not a known network");
     }
     if primary_failed {
         Ok(MEV_SHARE_METHOD)
@@ -197,7 +196,7 @@ pub fn admit_extraction(item: &Extraction) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Jito on devnet only, inside lag, slippage, and latency caps.
+/// Jito on a known cluster, inside lag, slippage, and latency caps.
 pub fn jito_admit(
     genesis: &str,
     slot_lag: u64,
@@ -205,11 +204,8 @@ pub fn jito_admit(
     elapsed_ms: u64,
     kind: SearchKind,
 ) -> Result<&'static str, &'static str> {
-    if genesis.starts_with("5eykt4Us") {
-        return Err("solana mainnet-beta is refused");
-    }
-    if genesis != SOLANA_DEVNET_GENESIS {
-        return Err("solana relay is devnet only");
+    if genesis != SOLANA_MAINNET_GENESIS && genesis != SOLANA_DEVNET_GENESIS {
+        return Err("solana relay genesis is not a known cluster");
     }
     if slot_lag > SLOT_LAG_MAX {
         return Err("slot lag");
@@ -369,11 +365,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sepolia_uses_protect_then_mev_share_and_mainnet_has_no_relay() {
+    fn sepolia_and_mainnet_use_protect_then_mev_share() {
         assert_eq!(ethereum_relay(SEPOLIA_CHAIN_ID, false), Ok(PROTECT_METHOD));
         assert_eq!(ethereum_relay(SEPOLIA_CHAIN_ID, true), Ok(MEV_SHARE_METHOD));
-        assert!(ethereum_relay(1, false).is_err());
-        assert!(ethereum_relay(1, true).is_err());
+        assert_eq!(ethereum_relay(1, false), Ok(PROTECT_METHOD));
+        assert_eq!(ethereum_relay(1, true), Ok(MEV_SHARE_METHOD));
+        assert!(ethereum_relay(0, false).is_err());
+        assert!(ethereum_relay(5, true).is_err());
         let fee = eip1559(1_000, 50).expect("fee");
         assert_eq!(fee.max_fee, 2_050);
         assert!(eip1559(0, 1).is_err());
@@ -435,6 +433,7 @@ mod tests {
         })
         .is_err());
         assert!(jito_admit(SOLANA_DEVNET_GENESIS, 1, 10, 50, backrun).is_ok());
+        assert!(jito_admit(SOLANA_MAINNET_GENESIS, 1, 10, 50, backrun).is_ok());
         assert!(jito_admit("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", 1, 10, 50, backrun).is_err());
         assert!(jito_admit(SOLANA_DEVNET_GENESIS, 65, 10, 50, backrun).is_err());
         assert!(jito_admit(SOLANA_DEVNET_GENESIS, 1, 10, 400, backrun).is_err());

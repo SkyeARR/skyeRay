@@ -89,8 +89,6 @@ pub const IDEMPOTENCY_CAP: usize = 64;
 pub enum LifecycleError {
     /// Plan validation failed.
     Invalid,
-    /// The plan named mainnet.
-    Mainnet,
     /// The plan was expired.
     Expired,
     /// Same key, different bytes.
@@ -237,7 +235,6 @@ pub fn broadcast_now(adapter_present: bool) -> Result<(), LifecycleError> {
 
 fn map_plan(err: RunError) -> LifecycleError {
     match err {
-        RunError::Mainnet => LifecycleError::Mainnet,
         RunError::Expired => LifecycleError::Expired,
         _ => LifecycleError::Invalid,
     }
@@ -343,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn preimage_is_the_plan_encoder_and_mainnet_does_not_build() {
+    fn preimage_is_the_plan_encoder_and_mainnet_builds_unsigned() {
         let plan = plan(ChainRef::Evm { chain_id: 11_155_111, nonce: 4 });
         let tx = build_unsigned(&plan, 1_700_000_000).expect("unsigned");
         assert_eq!(tx.preimage, plan.canonical_bytes());
@@ -353,7 +350,7 @@ mod tests {
         assert_ne!(digest, tx.pre_digest);
         let mut mainnet = plan.clone();
         mainnet.chain = ChainRef::Evm { chain_id: 1, nonce: 0 };
-        assert_eq!(build_unsigned(&mainnet, 1_700_000_000), Err(LifecycleError::Mainnet));
+        assert!(build_unsigned(&mainnet, 1_700_000_000).is_ok());
         let mut expired = plan.clone();
         expired.expiry_unix = 10;
         assert_eq!(build_unsigned(&expired, 1_700_000_000), Err(LifecycleError::Expired));
@@ -459,11 +456,10 @@ mod tests {
     }
 
     #[test]
-    fn solana_chain_id_zero_and_mainnet_are_refused_and_bitcoin_txid_is_not_the_digest() {
-        use crate::plan_runner::RunError;
+    fn known_chains_sign_and_bitcoin_txid_is_not_the_digest() {
         assert!(ChainRef::parse("solana", "0").is_err());
-        assert_eq!(ChainRef::parse("ethereum", "1"), Err(RunError::Mainnet));
-        assert_eq!(ChainRef::parse("bitcoin", "mainnet"), Err(RunError::Mainnet));
+        assert!(ChainRef::parse("ethereum", "1").is_ok());
+        assert!(ChainRef::parse("bitcoin", "mainnet").is_ok());
         let bitcoin = ChainRef::parse("bitcoin", "signet").expect("signet");
         let (digest, kind) = signing_digest(&bitcoin, b"sighash-preimage");
         assert_eq!(kind, SigningDigestKind::DoubleSha256);

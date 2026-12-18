@@ -31,7 +31,8 @@ pub use ring_buffer::create_metric_buffers;
 
 /// True because `docs/work/testnet-observation.toml` records a Sepolia spend,
 /// a signet spend included in block 335607, and a finalized devnet spend.
-/// This constant is not a hybrid seal. Mainnet stays refused.
+/// This constant is not a hybrid seal. It records the testnet cycle.
+/// The live pathway default is mainnet, in `policy/desk-vault.sops.yaml`.
 pub const ADR_0010_SIGNED: bool = true;
 
 /// True for the same observation. The signet leg had one confirmation when the

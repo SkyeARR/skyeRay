@@ -1,8 +1,8 @@
 # ADR 0002 — General-purpose runner
 
-* Status: proposed
+* Status: accepted 2026-12-18 by SkyeARR
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted.
 
 ## Context
 
@@ -32,9 +32,11 @@ Advanced raise: the silent "a callback is a runner" path is now an explicit type
 
 ## Consequences
 
-Callers must build a `Plan` and an armed `CapitalTicket` before submission. The existing desk runner stays for `--dry-run` and `--live`. The new type does not replace that path until this ADR is accepted.
+Callers must build a `Plan` and an armed `CapitalTicket` before submission. The existing desk runner stays for `--dry-run` and `--live`. Acceptance does not replace that runner and does not drop `SKYE_LIVE_CONFIRM=yes`.
 
 ## Open questions
 
-* Who arms the ticket in production, and where is the second vote stored?
-* Does the owner accept per-chain submission, or a narrower first chain?
+Answered by the owner:
+
+* The ticket is armed by two distinct approvers, `SKYE_APPROVER_A` and `SKYE_APPROVER_B`. The second vote is the second name. It is not stored on a chain.
+* Per-chain submission is accepted for Ethereum, Bitcoin, and Solana. The default network is mainnet. The recorded test networks still parse.

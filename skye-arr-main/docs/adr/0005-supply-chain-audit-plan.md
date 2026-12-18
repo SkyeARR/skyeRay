@@ -1,8 +1,8 @@
 # ADR 0005 — Supply-chain audit plan
 
-* Status: proposed
+* Status: accepted 2026-12-18 by SkyeARR. This is still a plan, not a certification.
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted as a plan. No audit entry was written.
 
 ## Context
 
@@ -44,5 +44,7 @@ Adding a crate requires an exemption (still a waiver) or a real audit entry, and
 
 ## Open questions
 
-* Which cryptography crates does the owner want certified first?
-* Should build-script crates move from `safe-to-deploy` waivers to `safe-to-run`?
+Answered by the owner:
+
+* Certify the cryptography crates first, in the order named above. This acceptance does not run `cargo vet certify` and does not write `[[audits]]`.
+* Build-script crates stay on their `safe-to-deploy` waivers until a real review. Waivers are not deleted.

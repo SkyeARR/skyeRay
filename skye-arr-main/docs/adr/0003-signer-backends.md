@@ -1,8 +1,8 @@
 # ADR 0003 — Signer backends
 
-* Status: proposed
+* Status: accepted 2026-12-18 by SkyeARR
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted.
 
 ## Context
 
@@ -34,5 +34,7 @@ Advanced raise: a key-reference parser with a test that fails if an unknown sche
 
 ## Open questions
 
-* Does the owner accept the `aws-sdk-kms` vet cost, or a PKCS#11 sidecar only?
-* Should the async trait replace `PortSigner::sign` or sit beside it?
+Answered by the owner:
+
+* Do not take the `aws-sdk-kms` vet cost. The signer pathway is the HSM reference in `policy/desk-vault.sops.yaml` (`hsm://desk/signer`). The token is unopened. This acceptance does not claim a PKCS#11 session is loaded.
+* The async KMS trait stays beside `PortSigner::sign`. It does not replace it.

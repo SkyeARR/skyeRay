@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod adapter_registry;
 mod app;
+mod arb;
 mod bootstrap;
 mod integration_manager;
 mod memory;
@@ -33,6 +34,8 @@ fn main() {
         Some("--confine-self-test") => confine_exit(&mut args),
         Some("--best-effort") => best_effort_exit(&mut args),
         Some("--e2e-dry-run") => e2e_exit(),
+        Some("--arb") => arb::arb_exit(false),
+        Some("--arb-live") => arb::arb_exit(true),
         Some(other) => {
             eprintln!("[skye] unknown command {other}");
             2
@@ -80,10 +83,11 @@ fn lineage() -> Result<(), String> {
             refusing("solana"),
             refusing("bitcoin"),
             refusing("ethereum"),
+            refusing("monero"),
         ])
         .map_err(|error| error.0)?;
-    if !registry.status().booted || registry.keys().len() != 3 {
-        return Err("adapter registry did not boot the three memory chains".into());
+    if !registry.status().booted || registry.keys().len() != 4 {
+        return Err("adapter registry did not boot solana, bitcoin, ethereum, and monero".into());
     }
 
     let mut services = integration_manager::ServiceRegistry::new();
@@ -414,7 +418,7 @@ fn refusing(name: &'static str) -> (String, Arc<dyn adapter_registry::ManagedAda
 fn hybrid_self_check() -> Result<(), String> {
     let (public, private) = adapter_integrity::gen_keypair().map_err(|error| error.to_string())?;
     let mut message = adapter_integrity::DOMAIN_CTX.to_vec();
-    message.extend_from_slice(b"\nskye-boot/v1\nsolana\nbitcoin\nethereum\n");
+    message.extend_from_slice(b"\nskye-boot/v1\nsolana\nbitcoin\nethereum\nmonero\n");
     let signature = adapter_integrity::sign_hybrid(&private, &message).map_err(|error| error.to_string())?;
     drop(private);
     let good = adapter_observe::CorePqVerifier::new(
@@ -552,6 +556,7 @@ fn name_adapters() {
         adapter_solana::SolanaChainAdapter::SCHEMA_VERSION,
         adapter_solana::SolanaShredAdapter::VERSION,
         adapter_utxo::utxo_rpc_adapter::VERSION,
+        adapter_monero::VERSION,
         adapter_rpc::rpc_selector::VERSION,
         adapter_rpc::high_quality_chain_connection::VERSION,
         std::any::type_name::<adapter_model::mind_adapter::AdapterConfig>(),

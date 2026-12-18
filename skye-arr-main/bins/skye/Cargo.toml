@@ -20,6 +20,7 @@ chain-adapters = { workspace = true }
 adapter-ethereum = { workspace = true }
 adapter-solana = { workspace = true }
 adapter-utxo = { workspace = true }
+adapter-monero = { workspace = true }
 adapter-rpc = { workspace = true }
 adapter-jsonrpc = { workspace = true }
 adapter-integrity = { workspace = true }

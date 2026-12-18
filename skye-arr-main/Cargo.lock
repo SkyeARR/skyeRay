@@ -71,6 +71,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-monero"
+version = "0.1.0"
+
+[[package]]
 name = "adapter-observe"
 version = "0.1.0"
 dependencies = [
@@ -1460,6 +1464,7 @@ dependencies = [
  "adapter-integrity",
  "adapter-jsonrpc",
  "adapter-model",
+ "adapter-monero",
  "adapter-observe",
  "adapter-price",
  "adapter-rpc",

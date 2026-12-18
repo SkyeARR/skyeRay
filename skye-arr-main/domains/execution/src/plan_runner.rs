@@ -105,6 +105,10 @@ impl ChainRef {
                     _ => return Err(RunError::Invalid("bitcoin network")),
                 },
             }),
+            // The crate exists. Spend stays on wallet-rpc (CLSAG, decoys, rings).
+            "monero" => Err(RunError::Invalid(
+                "monero spend is refused; the adapter is view-only",
+            )),
             _ => Err(RunError::Invalid("chain is not in the plan set")),
         }
     }
@@ -733,6 +737,12 @@ mod tests {
         assert!(ChainRef::parse("bitcoin", "signet").is_ok());
         assert!(ChainRef::parse("ethereum", "5").is_err());
         assert!(ChainRef::parse("solana", "0").is_err());
+        assert_eq!(
+            ChainRef::parse("monero", "mainnet"),
+            Err(RunError::Invalid(
+                "monero spend is refused; the adapter is view-only"
+            ))
+        );
         let mut plan = mock_plan(1_900_000_000);
         plan.chain = ChainRef::Solana {
             genesis_hash_prefix: SOLANA_MAINNET_GENESIS_PREFIX,

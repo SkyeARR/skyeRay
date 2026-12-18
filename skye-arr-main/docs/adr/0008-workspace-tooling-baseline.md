@@ -1,8 +1,8 @@
 # ADR 0008 — Workspace tooling baseline
 
-* Status: proposed
+* Status: accepted 2026-12-18 by SkyeARR
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted.
 
 ## Context
 
@@ -43,9 +43,11 @@ CI is slower (nextest install, deny, audit, vet, mutants). A red mutants job doe
 
 ## Open questions
 
-* Will the owner provision an SSH signing key and turn on branch protection (`required signatures`)?
-* Is GitHub-hosted Sigstore attestation enough, or does the owner want a separate isolated builder for L3?
+Answered by the owner:
 
-## Amendment (pointer only, still proposed)
+* Unsigned agent commits stay until an SSH signing key is provisioned. Required signatures are a repository setting. This acceptance does not add a hook that rejects unsigned commits.
+* GitHub-hosted Sigstore attestation at SLSA Build L2 is enough. L3 is not claimed.
 
-This ADR stays the workspace tooling baseline. It does not define treasury, and this amendment does not replace the decision above. The treasury function, the deterministic-core rule, and the mainnet funding gate are [ADR 0016](0016-treasury-and-funding.md). Both stay proposed until the owner signs. The owner signature is recorded separately from this text.
+## Amendment (pointer only)
+
+This ADR is the workspace tooling baseline. It does not define treasury. The treasury function is [ADR 0016](0016-treasury-and-funding.md). Accepting 0008 does not accept 0016.

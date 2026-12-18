@@ -1,8 +1,8 @@
 # ADR 0006 — End-to-end test tiers
 
-* Status: proposed
+* Status: accepted 2026-12-18 by SkyeARR
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted.
 
 ## Context
 
@@ -33,5 +33,7 @@ CI runs the mock tier. The upper tiers stay `#[ignore]` and do not fail the buil
 
 ## Open questions
 
-* Which testnet account, and who funds it?
-* Should read-only quorum run in CI against mempool.space and blockstream.info, or stay ignored to keep CI offline?
+Answered by the owner:
+
+* The tier-3 accounts are the ones already recorded in `docs/work/testnet-observation.toml`. The owner funded those. New mainnet addresses in the vault are unfunded public addresses. Their private keys are not in the tree.
+* Read-only quorum stays out of default CI so the build stays offline. The operator verifies the vault endpoints. The mock tier is what CI runs. Live send is not a default test.

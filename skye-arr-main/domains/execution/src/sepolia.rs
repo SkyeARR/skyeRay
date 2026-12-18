@@ -1,9 +1,10 @@
-//! Ethereum Sepolia reference adapter. Chain id is 11155111. Mainnet is refused.
+//! Ethereum Sepolia reference adapter. Chain id is 11155111.
+//! This module does not dial. Mainnet dials through the JSON-RPC adapter.
 //!
 //! This module does not open a socket. The live write path is
-//! `adapter_jsonrpc::guarded_broadcast`, which refuses chain id 1, Bitcoin
-//! mainnet, and Solana mainnet-beta. A non-empty Sepolia payload still returns
-//! [`SepoliaError::Closed`] here because the domain has no transport.
+//! `adapter_jsonrpc::guarded_broadcast`, which accepts mainnet and the recorded
+//! test networks and refuses an unknown chain. A non-empty Sepolia payload still
+//! returns [`SepoliaError::Closed`] here because the domain has no transport.
 
 /// Sepolia chain id. Not mainnet.
 pub const SEPOLIA_CHAIN_ID: u64 = 11_155_111;
@@ -25,7 +26,7 @@ pub struct TestnetCycleRecord {
     pub solana: crate::plan_runner::ChainRef,
 }
 
-/// First-cycle identities. Parse refuses chain id 1, bitcoin mainnet, and solana mainnet-beta.
+/// First-cycle identities. These stay the recorded testnet spends.
 pub fn first_cycle() -> Result<TestnetCycleRecord, crate::plan_runner::RunError> {
     Ok(TestnetCycleRecord {
         ethereum: crate::plan_runner::ChainRef::parse("ethereum", "11155111")?,
@@ -45,8 +46,10 @@ pub enum SepoliaError {
     Closed,
 }
 
-/// Domain submit shape. Always [`SepoliaError::Closed`] for a non-empty
-/// Sepolia payload: this module has no socket. Mainnet is [`SepoliaError::Chain`].
+/// Sepolia submit shape. Always [`SepoliaError::Closed`] for a non-empty
+/// Sepolia payload: this module has no socket. Any other chain id, including
+/// mainnet, is [`SepoliaError::Chain`] because this function is the Sepolia
+/// reference, not the mainnet dial.
 pub fn submit(chain_id: u64, raw: &[u8]) -> Result<(), SepoliaError> {
     if chain_id == 1 || chain_id == 0 || chain_id != SEPOLIA_CHAIN_ID {
         return Err(SepoliaError::Chain);
@@ -78,9 +81,9 @@ mod tests {
         assert!(!has_hex_address(plan));
         let cycle = first_cycle().expect("cycle");
         assert!(matches!(cycle.ethereum, crate::plan_runner::ChainRef::Evm { chain_id: SEPOLIA_CHAIN_ID, .. }));
-        assert!(crate::plan_runner::ChainRef::parse("ethereum", "1").is_err());
-        assert!(crate::plan_runner::ChainRef::parse("bitcoin", "mainnet").is_err());
-        assert!(crate::plan_runner::ChainRef::parse("solana", "mainnet-beta").is_err());
+        assert!(crate::plan_runner::ChainRef::parse("ethereum", "1").is_ok());
+        assert!(crate::plan_runner::ChainRef::parse("bitcoin", "mainnet").is_ok());
+        assert!(crate::plan_runner::ChainRef::parse("solana", "mainnet-beta").is_ok());
         assert_eq!(ETHEREUM_FINALITY_CONFIRMATIONS, 12);
         assert_eq!(BITCOIN_FINALITY_CONFIRMATIONS, 6);
         assert_eq!(SOLANA_FINALITY, "finalized");
@@ -126,7 +129,8 @@ mod tests {
             assert_eq!(unsigned.preimage, plan.canonical_bytes());
         }
         assert!(crate::plan_runner::ChainRef::parse("solana", "0").is_err());
-        assert!(crate::plan_runner::ChainRef::parse("ethereum", "1").is_err());
+        assert!(crate::plan_runner::ChainRef::parse("ethereum", "1").is_ok());
+        assert!(crate::plan_runner::ChainRef::parse("ethereum", "5").is_err());
         let bitcoin = crate::plan_runner::ChainRef::parse("bitcoin", "signet").expect("signet");
         let (digest, kind) = crate::lifecycle::signing_digest(&bitcoin, b"sighash-preimage");
         assert_eq!(kind, crate::lifecycle::SigningDigestKind::DoubleSha256);

@@ -1,8 +1,8 @@
 # ADR 0004 — Sandbox coverage
 
-* Status: proposed
+* Status: accepted 2026-12-18 by SkyeARR
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted.
 
 ## Context
 
@@ -39,5 +39,7 @@ Advanced raise: the four commands are rows in the machine-checked floor, not a c
 
 ## Open questions
 
-* Should no-argument `skye` enter the trading ruleset, or a narrower boot ruleset with no model file?
-* Which directory is the `keygen` grant: `SKYE_KEY_DIR` only?
+Answered by the owner:
+
+* No-argument `skye` does not enter the trading ruleset. A kernel that returns `ENOSYS` for Landlock must not be forced into `restrict_self`, or the closed pass exits non-zero. The floor row stays a probe.
+* The `keygen` grant is `SKYE_KEY_DIR` only.

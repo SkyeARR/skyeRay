@@ -1,6 +1,6 @@
 # ADR 0001 — HTTP client for live JSON-RPC
 
-Status: proposed. This milestone hardens the hand-rolled client. It does not replace it. The owner chooses.
+Status: accepted 2026-12-18 by SkyeARR. Option A is the live client. Option B is not taken.
 
 The live path is `adapters/jsonrpc` `HttpsEndpoint`. It speaks HTTPS with rustls 0.23 and the Mozilla root set in `webpki-roots`. The crate forbids `unsafe_code`. rustls 0.23 is the branch that still receives security fixes. Advisories in 2026 against `rustls-webpki` and `webpki-roots` mean a maintained stack is not a risk-free stack. Both options below sit on that same rustls branch.
 
@@ -41,7 +41,7 @@ RUSTSEC: `RUSTSEC-2025-0134` affected `reqwest` and `rustls-pemfile` (PEM parsin
 
 ## Decision
 
-Not taken. Status stays **proposed**. The owner chooses.
+Accepted. Option A stays. The hand-rolled HTTPS/1.1 codec is the client the desk dials. Option B (hyper or reqwest) is refused: it is a new trust root, and this acceptance does not add an unaudited HTTP stack or a `cargo vet` exemption.
 
 Recommendation, not a resolution: stay on Option A for this milestone. Option B is the more common production client, and it is the advanced default for "stop maintaining a codec". It loses to two invariants: no new HTTP stack in this milestone, and no new trust root without an audit. The vet cost is real (zero audits in `audits.toml`). Option A is what the tests cover, including deadlines, exact `Content-Length`, and the status token.
 

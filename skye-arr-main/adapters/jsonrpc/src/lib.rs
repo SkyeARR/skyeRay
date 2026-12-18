@@ -11,6 +11,7 @@
 
 mod consensus;
 mod desk;
+mod rate_budget;
 mod tls;
 mod venue;
 
@@ -38,6 +39,14 @@ pub use desk::CircuitBreaker;
 pub use desk::ReadProvider;
 pub use desk::RpcCall;
 pub use desk::TlsTransport;
+pub use rate_budget::calls_per_window;
+pub use rate_budget::default_dial_url;
+pub use rate_budget::default_pathway;
+pub use rate_budget::distinct_rates;
+pub use rate_budget::reset_wait;
+pub use rate_budget::sustainable_scaled;
+pub use rate_budget::urls_needed;
+pub use rate_budget::Pathway;
 pub use desk::append_audit;
 pub use desk::guarded_broadcast;
 pub use desk::live_broadcast;

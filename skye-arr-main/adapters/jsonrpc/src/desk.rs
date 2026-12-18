@@ -167,7 +167,7 @@ pub fn guarded_broadcast<T: RpcCall>(
         Venue::Bitcoin => bitcoin_preflight(transport, reads)?,
         Venue::Solana => solana_preflight(transport, reads)?,
     };
-    require_testnet(transport, venue, submit)?;
+    require_known_network(transport, venue, submit)?;
     let (method, params) = submit_params(venue, payload)?;
     let result = retry_same(transport, submit, method, &params, &mut breaker)?;
     Ok(BroadcastOutcome { result, audit })
@@ -426,7 +426,7 @@ pub fn solana_status_is_final(status_json: &str) -> bool {
         || status_json.contains("\"confirmationStatus\": \"finalized\"")
 }
 
-fn require_testnet<T: RpcCall>(
+fn require_known_network<T: RpcCall>(
     transport: &T,
     venue: Venue,
     submit: &str,
@@ -437,24 +437,18 @@ fn require_testnet<T: RpcCall>(
                 BroadcastError::Local("ethereum chain id was not read")
             })?;
             let id = id.trim().trim_matches('"').to_ascii_lowercase();
-            if id == "0x1" || id == "1" {
-                return Err(BroadcastError::Local("mainnet is refused"));
+            if id == "0x1" || id == "0x01" || id == "1" || id == "0xaa36a7" {
+                return Ok(());
             }
-            if id != "0xaa36a7" {
-                return Err(BroadcastError::Local("ethereum live send is sepolia only"));
-            }
-            Ok(())
+            Err(BroadcastError::Local("ethereum chain is not a known network"))
         }
         Venue::Bitcoin => {
             let info = transport.call(submit, "getblockchaininfo", "[]").map_err(|_| {
                 BroadcastError::Local("bitcoin network was not read")
             })?;
             match json_string_field(&info, "chain") {
-                Some("signet") => Ok(()),
-                Some("main") | Some("mainnet") => {
-                    Err(BroadcastError::Local("bitcoin mainnet is refused"))
-                }
-                _ => Err(BroadcastError::Local("bitcoin live send is signet only")),
+                Some("main") | Some("mainnet") | Some("signet") => Ok(()),
+                _ => Err(BroadcastError::Local("bitcoin chain is not a known network")),
             }
         }
         Venue::Solana => {
@@ -462,13 +456,12 @@ fn require_testnet<T: RpcCall>(
                 BroadcastError::Local("solana genesis was not read")
             })?;
             let genesis = genesis.trim().trim_matches('"');
-            if genesis.starts_with("5eykt4Us") {
-                return Err(BroadcastError::Local("solana mainnet-beta is refused"));
+            if genesis == "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+                || genesis == "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
+            {
+                return Ok(());
             }
-            if genesis != "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" {
-                return Err(BroadcastError::Local("solana live send is devnet only"));
-            }
-            Ok(())
+            Err(BroadcastError::Local("solana genesis is not a known cluster"))
         }
     }
 }
@@ -728,7 +721,7 @@ mod tests {
     }
 
     #[test]
-    fn testnet_identity_opens_and_mainnet_does_not_send() {
+    fn known_networks_open_and_an_unknown_chain_does_not_send() {
         let mut sepolia = BTreeMap::new();
         sepolia.insert(("submit".into(), "eth_chainId".into()), "0xaa36a7".into());
         let script = Script {
@@ -746,17 +739,28 @@ mod tests {
 
         let mut mainnet = BTreeMap::new();
         mainnet.insert(("submit".into(), "eth_chainId".into()), "0x1".into());
-        let refused = Script {
+        let opened = Script {
             answers: Mutex::new(mainnet),
             sends: Mutex::new(0),
             seen: Mutex::new(Vec::new()),
             timeouts: Mutex::new(0),
         };
+        assert!(guarded_broadcast(&opened, Venue::Ethereum, "0xabcd", "submit", &[]).is_ok());
+        assert_eq!(*opened.sends.lock().unwrap_or_else(|err| err.into_inner()), 1);
+
+        let mut unknown = BTreeMap::new();
+        unknown.insert(("submit".into(), "eth_chainId".into()), "0x5".into());
+        let refused = Script {
+            answers: Mutex::new(unknown),
+            sends: Mutex::new(0),
+            seen: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(0),
+        };
         let err = match guarded_broadcast(&refused, Venue::Ethereum, "0xabcd", "submit", &[]) {
-            Ok(_) => panic!("mainnet send was accepted"),
+            Ok(_) => panic!("unknown chain send was accepted"),
             Err(err) => err,
         };
-        assert!(matches!(err, BroadcastError::Local("mainnet is refused")));
+        assert!(matches!(err, BroadcastError::Local("ethereum chain is not a known network")));
         assert_eq!(*refused.sends.lock().unwrap_or_else(|err| err.into_inner()), 0);
 
         let mut signet = BTreeMap::new();
@@ -783,15 +787,7 @@ mod tests {
             seen: Mutex::new(Vec::new()),
             timeouts: Mutex::new(0),
         };
-        let err = match guarded_broadcast(&bitcoin_main, Venue::Bitcoin, "abcd", "submit", &[]) {
-            Ok(_) => panic!("bitcoin mainnet send was accepted"),
-            Err(err) => err,
-        };
-        assert!(matches!(err, BroadcastError::Local("bitcoin mainnet is refused")));
-        assert_eq!(
-            *bitcoin_main.sends.lock().unwrap_or_else(|err| err.into_inner()),
-            0
-        );
+        assert!(guarded_broadcast(&bitcoin_main, Venue::Bitcoin, "abcd", "submit", &[]).is_ok());
 
         let mut devnet = BTreeMap::new();
         devnet.insert(
@@ -817,17 +813,6 @@ mod tests {
             seen: Mutex::new(Vec::new()),
             timeouts: Mutex::new(0),
         };
-        let err = match guarded_broadcast(&solana_main, Venue::Solana, "AAAAAAAA", "submit", &[]) {
-            Ok(_) => panic!("solana mainnet send was accepted"),
-            Err(err) => err,
-        };
-        assert!(matches!(
-            err,
-            BroadcastError::Local("solana mainnet-beta is refused")
-        ));
-        assert_eq!(
-            *solana_main.sends.lock().unwrap_or_else(|err| err.into_inner()),
-            0
-        );
+        assert!(guarded_broadcast(&solana_main, Venue::Solana, "AAAAAAAA", "submit", &[]).is_ok());
     }
 }

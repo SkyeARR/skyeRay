@@ -7,12 +7,12 @@
 
 use std::process::Command;
 
-use ed25519_dalek::Signer;
 use serde_json::Value;
 
 use cross_arb::{
-    b58_encode, buy_instructions, clears_ten_percent, compile_message, decode_pool, pubkey,
-    quote_round_trip, sell_instructions, signed_transaction, RECORDED_ROUTES, RECORDED_SOL_OUT,
+    b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool, pubkey,
+    quote_round_trip, quote_token_out, sell_instructions, settlement_tag, signed_transaction, ten_percent_floor,
+    SignetSigner, SolanaSigner, RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
 
 const DEVNET: &str = "https://api.devnet.solana.com";
@@ -24,9 +24,10 @@ fn main() {
     let result = match command.as_str() {
         "quote" => quote(),
         "verify" => verify(),
+        "run" => run(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
-        _ => Err("use quote, verify, build-buy, or build-sell".into()),
+        _ => Err("use quote, verify, run, build-buy, or build-sell".into()),
     };
     if let Err(err) = result {
         eprintln!("{err}");
@@ -62,6 +63,10 @@ fn verify() -> Result<(), String> {
         ("2o294zw8UjrcGdey7Zkp71opU7ywmB4cYA87h16SDdDyAu8UHSt9y5Pf7f2hbbetppRraQKQSkwMACuCWfYPoNvU", "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt", -11_742, 405_958),
         ("4t2S2ok2yZCkkstnAZFQjVZXegmVSnY2G2RTSGi7Xba4YZYgWbgoGgsMQkUmejBvfHKQTwyAGWjiNMUQxZw7nA5r", "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT", 341_706_105, 0),
         ("5LK3LvspssmG1PL8keWPb7CpPUYpWNjRuNTwqdvqHgMZwk6xrFx25LWWr17UUq98sZqxuVi24h3MQAA9nhqVDu3V", "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT", -341_706_105, 388_783),
+        ("4rZ9d79oaAAPb6v9VdXJoVhSMHoaVSVoZiTWEkUgpWH4m3Ziph4WSfNByRdRe3Cesj6pu8gPKgUWZbUGSAjbwqfY", "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt", 11_740, 0),
+        ("2vfM2xgKhN5BUnN8WSqnvgjKjoSjmWhodcAM5QVfoX9taxzCAcj4uCQCjv9ZUmkb6CBaoBkqp2B6S31xBbgNHFFu", "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt", -11_740, 404_582),
+        ("tcrQ1kkc2rPSa1wBXTGGZusRywjGq15a48418bMkBCSvhz6UxspBm15oFtwWNcknZgmze9EGeaawRseLQrPfn7p", "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT", 341_517_636, 0),
+        ("2hM5dDNME3y6Uz7UXzQqkaVtJi7Y6mJKCswyUi4cMMLB4g1tGpSULKHy4Vz3S2h6pY1sYyJDHheo68Hwgvivybfr", "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT", -341_517_636, 380_483),
     ];
     for (sig, mint, token_delta, sol_delta) in rows {
         let body = rpc(DEVNET, &format!(
@@ -81,6 +86,8 @@ fn verify() -> Result<(), String> {
     for (txid, tag) in [
         ("7e9b83691b8a9498285c8c19f12be1c789c54e215e6c3b668b9a02e47e099f9f", "f024f87a2aae8861f34fdde366fad6c59cbb8fe8e287f138eacb273ed77ca115"),
         ("8147d5f6d6cab08185a14a180db9dcc3f3c8ede283233fac2d1f4865853c59df", "8c4625f83afea982084d383fcbaa92c399a0ca7bf023dd3a0c4868787ab7293a"),
+        ("a1123b424e8905b5e5ed0282a0420b69a5d91c1d7eb8b8157c03cbb647c2a4fa", "47015a26603329eb7227d8b2311f1e8b9b349d1d5d4786181b13220b551aa2f6"),
+        ("87afebe69be69d5bbf84d1819899781f07ae39593c6e389955f0f6181bf79c10", "40b10f1428f474ab43be3e3f9162c56a48a23aba7db7a0aaa41fe3b8603e03d2"),
     ] {
         let body = curl_get(&format!("{SIGNET}/tx/{txid}"))?;
         if !body.contains(&format!("6a20{tag}")) {
@@ -106,17 +113,199 @@ fn build(side: &str) -> Result<(), String> {
     }
     let owner = sol_owner()?;
     let blockhash = latest_blockhash()?;
+    let token = quote_token_out(u128::from(route.lamports), buy.sqrt_price, u128::from(buy.fee_rate)).ok_or("quote overflow")?;
+    let min_token = u64::try_from(buy_floor(token).ok_or("floor")?).map_err(|_| "floor")?;
+    let min_sol = u64::try_from(ten_percent_floor(u128::from(route.lamports) + 10_000).ok_or("floor")?).map_err(|_| "floor")?;
     let instructions = if side == "buy" {
-        buy_instructions(&owner, &buy, route.lamports, route.sell_pool).map_err(|err| err.0.to_string())?
+        buy_instructions(&owner, &buy, route.lamports, min_token, route.sell_pool).map_err(|err| err.0.to_string())?
     } else {
         let amount = std::env::args().nth(2).ok_or("build-sell needs the token amount")?.parse::<u64>().map_err(|_| "token amount")?;
-        sell_instructions(&owner, &sell, amount, route.buy_pool).map_err(|err| err.0.to_string())?
+        sell_instructions(&owner, &sell, amount, min_sol, route.buy_pool).map_err(|err| err.0.to_string())?
     };
     let message = compile_message(&owner, &instructions, &blockhash).map_err(|err| err.0.to_string())?;
-    let secret = sol_secret()?;
-    let signature = ed25519_dalek::SigningKey::from_bytes(&secret).sign(&message).to_bytes();
+    let signature = SolanaSigner::from_seed(sol_secret()?).sign(&message);
     println!("{}", b64(&signed_transaction(&signature, &message)));
     Ok(())
+}
+
+fn run() -> Result<(), String> {
+    let owner = sol_owner()?;
+    let signer = SolanaSigner::from_seed(sol_secret()?);
+    let only = std::env::args().nth(2);
+    for (index, route) in RECORDED_ROUTES.iter().enumerate() {
+        if only.as_ref().is_some_and(|want| want != &index.to_string()) {
+            continue;
+        }
+        let buy = fetch_pool(route.buy_pool)?;
+        let sell = fetch_pool(route.sell_pool)?;
+        let sol_back = quote_round_trip(u128::from(route.lamports), &buy, &sell).ok_or("quote overflow")?;
+        let all_in = u128::from(route.lamports) + 10_000;
+        if !clears_ten_percent(sol_back, all_in) {
+            return Err(format!("{} gate held", route.buy_pool));
+        }
+        let token = quote_token_out(u128::from(route.lamports), buy.sqrt_price, u128::from(buy.fee_rate)).ok_or("quote overflow")?;
+        let min_token = u64::try_from(buy_floor(token).ok_or("floor")?).map_err(|_| "floor")?;
+        let min_sol = u64::try_from(ten_percent_floor(all_in).ok_or("floor")?).map_err(|_| "floor")?;
+        let before = token_amount(&owner, &buy.mint_b)?;
+        let buy_sig = submit(&signer, &buy_instructions(&owner, &buy, route.lamports, min_token, route.sell_pool).map_err(|err| err.0.to_string())?)?;
+        let after = token_amount(&owner, &buy.mint_b)?;
+        let got = after.checked_sub(before).ok_or("buy balance")?;
+        if got == 0 {
+            return Err(format!("{buy_sig} bought nothing"));
+        }
+        let sell_sig = submit(&signer, &sell_instructions(&owner, &sell, got, min_sol, route.buy_pool).map_err(|err| err.0.to_string())?)?;
+        let tag = settlement_tag(&buy_sig, &sell_sig);
+        let signet = settle_tag(&tag)?;
+        println!("arb buy={buy_sig} sell={sell_sig} token={got} min_sol={min_sol} signet={signet}");
+    }
+    Ok(())
+}
+
+fn submit(signer: &SolanaSigner, instructions: &[cross_arb::Instruction]) -> Result<String, String> {
+    let blockhash = latest_blockhash()?;
+    let message = compile_message(&signer.public(), instructions, &blockhash).map_err(|err| err.0.to_string())?;
+    let signature = signer.sign(&message);
+    let packet = signed_transaction(&signature, &message);
+    let body = rpc(DEVNET, &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"sendTransaction","params":["{}",{{"encoding":"base64"}}]}}"#,
+        b64(&packet)
+    ))?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "send json")?;
+    if let Some(message) = value["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    let sig = value["result"].as_str().ok_or("no signature")?.to_string();
+    if sig != b58_encode(&signature) {
+        return Err(format!("rpc signature {sig} did not match the local signature"));
+    }
+    for _ in 0..20 {
+        let status = rpc(DEVNET, &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"getTransaction","params":["{sig}",{{"commitment":"confirmed","maxSupportedTransactionVersion":0}}]}}"#
+        ))?;
+        let parsed: Value = serde_json::from_str(&status).map_err(|_| "status json")?;
+        if parsed["result"].is_null() {
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            continue;
+        }
+        if !parsed["result"]["meta"]["err"].is_null() {
+            return Err(format!("{sig} failed on chain"));
+        }
+        return Ok(sig);
+    }
+    Err(format!("{sig} was not confirmed"))
+}
+
+fn token_amount(owner: &[u8; 32], mint: &[u8; 32]) -> Result<u64, String> {
+    let ata = cross_arb::associated_token_address(owner, mint).map_err(|err| err.0.to_string())?;
+    let body = rpc(DEVNET, &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"getTokenAccountBalance","params":["{}"]}}"#,
+        b58_encode(&ata)
+    ))?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "balance json")?;
+    if value["result"].is_null() {
+        return Ok(0);
+    }
+    value["result"]["value"]["amount"].as_str().unwrap_or("0").parse().map_err(|_| "amount".into())
+}
+
+fn settle_tag(tag: &[u8; 32]) -> Result<String, String> {
+    let signer = signet_signer()?;
+    let dest = signet_dest()?;
+    if signer.address() == dest.0 {
+        return Err("signet destination is the sender".into());
+    }
+    let utxos = curl_get(&format!("{SIGNET}/address/{}/utxo", signer.address()))?;
+    let value: Value = serde_json::from_str(&utxos).map_err(|_| "utxo json")?;
+    let rows = value.as_array().ok_or("utxo list")?;
+    let mut chosen: Option<(String, u64, u64)> = None;
+    for row in rows {
+        let amount = row["value"].as_u64().unwrap_or(0);
+        let confirmed = row["status"]["confirmed"].as_bool().unwrap_or(false);
+        if amount <= 1_046 {
+            continue;
+        }
+        let txid = row["txid"].as_str().unwrap_or("");
+        let vout = row["vout"].as_u64().unwrap_or(0);
+        let small = (2_000..=20_000).contains(&amount);
+        if chosen.is_none() || (small && confirmed) {
+            chosen = Some((txid.to_string(), vout, amount));
+            if small && confirmed {
+                break;
+            }
+        }
+    }
+    let (txid, vout, amount) = chosen.ok_or("no signet utxo")?;
+    let txid_bytes = hex_decode(&txid)?;
+    let txid_bytes: [u8; 32] = txid_bytes.try_into().map_err(|_| "txid")?;
+    let raw = signer
+        .settle(&txid_bytes, u32::try_from(vout).map_err(|_| "vout")?, amount, &dest.1, tag)
+        .map_err(|err| err.0.to_string())?;
+    let sent = curl_post(&format!("{SIGNET}/tx"), &hex(&raw))?;
+    if sent.len() != 64 {
+        return Err(format!("signet rejected {sent}"));
+    }
+    let mut seen = false;
+    for _ in 0..6 {
+        if curl_get(&format!("{SIGNET}/tx/{sent}")).unwrap_or_default().contains(&hex(tag)) {
+            seen = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(700));
+    }
+    if !seen {
+        return Err(format!("signet {sent} did not show its tag"));
+    }
+    Ok(sent)
+}
+
+fn signet_signer() -> Result<SignetSigner, String> {
+    let path = std::env::var("SKYE_BTC_KEY").unwrap_or_else(|_| "/tmp/testnets/btc.pem".to_string());
+    SignetSigner::from_scalar(openssl_scalar(&path)?).map_err(|err| err.0.to_string())
+}
+
+fn signet_dest() -> Result<(String, [u8; 20]), String> {
+    let path = std::env::var("SKYE_BTC_DEST").unwrap_or_else(|_| "/tmp/testnets/legs/btc.pem".to_string());
+    let signer = SignetSigner::from_scalar(openssl_scalar(&path)?).map_err(|err| err.0.to_string())?;
+    Ok((signer.address(), signer.program()))
+}
+
+fn openssl_scalar(path: &str) -> Result<[u8; 32], String> {
+    let der = Command::new("openssl").args(["pkey", "-in", path, "-outform", "DER"]).output().map_err(|err| err.to_string())?;
+    if !der.status.success() {
+        return Err(format!("openssl {path}"));
+    }
+    let at = der.stdout.windows(2).position(|window| window == [0x04, 0x20]).ok_or("no scalar")?;
+    let bytes = der.stdout.get(at + 2..at + 34).ok_or("scalar truncated")?;
+    bytes.try_into().map_err(|_| "scalar".into())
+}
+
+fn hex_decode(text: &str) -> Result<Vec<u8>, String> {
+    if text.len() % 2 != 0 {
+        return Err("hex".into());
+    }
+    let mut out = Vec::new();
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let pair = std::str::from_utf8(&bytes[index..index + 2]).map_err(|_| "hex")?;
+        out.push(u8::from_str_radix(pair, 16).map_err(|_| "hex")?);
+        index += 2;
+    }
+    Ok(out)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const HEX: &[u8] = b"0123456789abcdef";
+    let mut out = String::new();
+    for byte in bytes {
+        out.push(HEX[usize::from(byte >> 4)] as char);
+        out.push(HEX[usize::from(byte & 0xf)] as char);
+    }
+    out
+}
+
+fn curl_post(url: &str, body: &str) -> Result<String, String> {
+    curl(["-sS", "--max-time", "25", "-H", "content-type: text/plain", "--data-binary", body, url])
 }
 
 fn fetch_pool(address: &str) -> Result<cross_arb::Pool, String> {
@@ -159,9 +348,7 @@ fn amount_of(rows: &Value, owner: &str, mint: &str) -> Result<i128, String> {
 }
 
 fn sol_owner() -> Result<[u8; 32], String> {
-    let secret = sol_secret()?;
-    let key = ed25519_dalek::SigningKey::from_bytes(&secret);
-    let public = key.verifying_key().to_bytes();
+    let public = SolanaSigner::from_seed(sol_secret()?).public();
     if b58_encode(&public) != "yVaskyYvgd1VKHKAYdgAQbT2UvhCxw26PBy2va97GHz" {
         return Err("devnet key does not match the funded account".into());
     }

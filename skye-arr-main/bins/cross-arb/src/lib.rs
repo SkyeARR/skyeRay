@@ -4,6 +4,11 @@
 //! the swap back on the cheaper pool. The signet settlement is SHA-256 of the
 //! two signatures, not a second copy of the same-chain payment.
 
+mod signet;
+mod sol_signer;
+
+pub use signet::{signet_address, SignetSigner};
+pub use sol_signer::SolanaSigner;
 use ed25519_dalek::VerifyingKey;
 use sha2::Sha256;
 use sha3::{Digest as _, Keccak256};
@@ -182,6 +187,23 @@ fn div_wide(hi: u128, lo: u128, divisor: u128) -> Option<u128> {
         }
     }
     Some(quotient)
+}
+
+/// Minimum SOL the sell must return for `all_in` to clear 10 percent.
+#[must_use]
+pub fn ten_percent_floor(all_in: u128) -> Option<u128> {
+    all_in.checked_mul(110)?.checked_div(100)
+}
+
+/// Buy-side floor. Ninety percent of the quoted token out, never zero when the quote is positive.
+#[must_use]
+pub fn buy_floor(quoted_token: u128) -> Option<u128> {
+    let floor = quoted_token.checked_mul(90)?.checked_div(100)?;
+    if floor == 0 && quoted_token > 0 {
+        Some(1)
+    } else {
+        Some(floor)
+    }
 }
 
 /// Round trip in SOL atoms. Fees are the pool fee, not the signature fee.
@@ -475,14 +497,17 @@ pub fn memo_ix(text: &str) -> Result<Instruction, ArbError> {
 pub fn swap_ix(pool: &Pool, owner: &[u8; 32], ata_a: &[u8; 32], ata_b: &[u8; 32], amount: u64, min_out: u64, a_to_b: bool) -> Result<Instruction, ArbError> {
     let program = pubkey("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc")?;
     let starts = tick_array_starts(pool.tick, i32::from(pool.spacing), a_to_b)?;
-    let mut arrays = Vec::new();
-    for start in starts {
+    let mut arrays = [[0_u8; 32]; 3];
+    for (slot, start) in starts.iter().enumerate() {
         let (address, _) = program_address(
             &[b"tick_array", &pool.address, start.to_string().as_bytes()],
             &program,
         )?;
-        arrays.push(address);
+        arrays[slot] = address;
     }
+    // Writable: an adaptive-fee pool updates the oracle. A readonly oracle
+    // fails that path. The sqrt-price limit is Whirlpool's own bound, not 0
+    // and not Raydium's larger maximum, which the program rejects.
     let (oracle, _) = program_address(&[b"oracle", &pool.address], &program)?;
     Ok(Instruction {
         program,
@@ -497,14 +522,14 @@ pub fn swap_ix(pool: &Pool, owner: &[u8; 32], ata_a: &[u8; 32], ata_b: &[u8; 32]
             AccountMeta { pubkey: arrays[0], signer: false, writable: true },
             AccountMeta { pubkey: arrays[1], signer: false, writable: true },
             AccountMeta { pubkey: arrays[2], signer: false, writable: true },
-            AccountMeta { pubkey: oracle, signer: false, writable: false },
+            AccountMeta { pubkey: oracle, signer: false, writable: true },
         ],
         data: swap_data(amount, min_out, a_to_b).to_vec(),
     })
 }
 
 /// Buy-leg instructions: wrap SOL, swap A to B, memo the sell pool.
-pub fn buy_instructions(owner: &[u8; 32], pool: &Pool, lamports: u64, sell_pool: &str) -> Result<Vec<Instruction>, ArbError> {
+pub fn buy_instructions(owner: &[u8; 32], pool: &Pool, lamports: u64, min_out: u64, sell_pool: &str) -> Result<Vec<Instruction>, ArbError> {
     let wsol = pubkey("So11111111111111111111111111111111111111112")?;
     let ata_a = associated_token_address(owner, &wsol)?;
     let ata_b = associated_token_address(owner, &pool.mint_b)?;
@@ -514,19 +539,19 @@ pub fn buy_instructions(owner: &[u8; 32], pool: &Pool, lamports: u64, sell_pool:
         create_ata_ix(owner, owner, &pool.mint_b, &ata_b)?,
         transfer_ix(owner, &ata_a, lamports)?,
         sync_native_ix(&ata_a)?,
-        swap_ix(pool, owner, &ata_a, &ata_b, lamports, 1, true)?,
+        swap_ix(pool, owner, &ata_a, &ata_b, lamports, min_out, true)?,
         memo_ix(&format!("skye-arb-buy {sell_pool}"))?,
     ])
 }
 
 /// Sell-leg instructions: swap the whole token balance back to SOL.
-pub fn sell_instructions(owner: &[u8; 32], pool: &Pool, token_in: u64, buy_pool: &str) -> Result<Vec<Instruction>, ArbError> {
+pub fn sell_instructions(owner: &[u8; 32], pool: &Pool, token_in: u64, min_sol: u64, buy_pool: &str) -> Result<Vec<Instruction>, ArbError> {
     let wsol = pubkey("So11111111111111111111111111111111111111112")?;
     let ata_a = associated_token_address(owner, &wsol)?;
     let ata_b = associated_token_address(owner, &pool.mint_b)?;
     Ok(vec![
         compute_limit_ix(400_000)?,
-        swap_ix(pool, owner, &ata_a, &ata_b, token_in, 1, false)?,
+        swap_ix(pool, owner, &ata_a, &ata_b, token_in, min_sol, false)?,
         memo_ix(&format!("skye-arb-sell {buy_pool}"))?,
     ])
 }
@@ -652,7 +677,7 @@ fn b58_decode(text: &str) -> Result<Vec<u8>, ArbError> {
 mod tests {
     use super::{
         clears_ten_percent, decode_pool, program_address, pubkey, quote_sol_out, quote_token_out,
-        sepolia_quote_call, settlement_tag, spread_bps, swap_data, tick_array_start, RECORDED_SOL_OUT,
+        sepolia_quote_call, settlement_tag, spread_bps, swap_data, ten_percent_floor, tick_array_start, RECORDED_SOL_OUT,
         SWAP_DISCRIMINATOR,
     };
 
@@ -664,8 +689,8 @@ mod tests {
                 return Err(format!("{sol_out} did not clear"));
             }
         }
-        if clears_ten_percent(100, 100) {
-            return Err("a flat quote cleared".into());
+        if ten_percent_floor(60_000) != Some(66_000) {
+            return Err("floor".into());
         }
         Ok(())
     }

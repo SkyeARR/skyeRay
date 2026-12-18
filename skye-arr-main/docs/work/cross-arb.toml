@@ -41,3 +41,40 @@ signet_txid = "8147d5f6d6cab08185a14a180db9dcc3f3c8ede283233fac2d1f4865853c59df"
 signet_to = "tb1qgzy8fsusu9n48x796vzhdq7n6fk6yzeu62safs"
 signet_sats = 9100
 signet_confirmed = false
+
+[arb_3]
+mint = "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt"
+buy_pool = "Dj58GQgfDz6TzNE6dA5mtVtLb5hWv714YFz53ecoxbRn"
+sell_pool = "CFiGRMCLK1RbMRqt8s14TdfpQuueQdr3oVmZHsscqBQ4"
+sol_in = 50000
+token_out = 11740
+sol_out = 404582
+min_sol = 66000
+buy_sig = "4rZ9d79oaAAPb6v9VdXJoVhSMHoaVSVoZiTWEkUgpWH4m3Ziph4WSfNByRdRe3Cesj6pu8gPKgUWZbUGSAjbwqfY"
+sell_sig = "2vfM2xgKhN5BUnN8WSqnvgjKjoSjmWhodcAM5QVfoX9taxzCAcj4uCQCjv9ZUmkb6CBaoBkqp2B6S31xBbgNHFFu"
+buy_slot = 534502727
+sell_slot = 534502732
+tag = "47015a26603329eb7227d8b2311f1e8b9b349d1d5d4786181b13220b551aa2f6"
+signet_txid = "a1123b424e8905b5e5ed0282a0420b69a5d91c1d7eb8b8157c03cbb647c2a4fa"
+signet_to = "tb1qgzy8fsusu9n48x796vzhdq7n6fk6yzeu62safs"
+signet_sats = 9500
+signet_confirmed = false
+
+[arb_4]
+mint = "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT"
+buy_pool = "Fk7LJVF5T4v5PtkcyYcF8Q4sZDeSzKTn8hXLB6Kcvs2i"
+sell_pool = "2vmHdB1qZETzvC4SPXMEXKbZGon8vjFyB8ECUwcYhtP4"
+sol_in = 50000
+token_out = 341517636
+sol_out = 380483
+min_sol = 66000
+buy_sig = "tcrQ1kkc2rPSa1wBXTGGZusRywjGq15a48418bMkBCSvhz6UxspBm15oFtwWNcknZgmze9EGeaawRseLQrPfn7p"
+sell_sig = "2hM5dDNME3y6Uz7UXzQqkaVtJi7Y6mJKCswyUi4cMMLB4g1tGpSULKHy4Vz3S2h6pY1sYyJDHheo68Hwgvivybfr"
+buy_slot = 534502934
+sell_slot = 534502940
+tag = "40b10f1428f474ab43be3e3f9162c56a48a23aba7db7a0aaa41fe3b8603e03d2"
+signet_txid = "87afebe69be69d5bbf84d1819899781f07ae39593c6e389955f0f6181bf79c10"
+signet_to = "tb1qgzy8fsusu9n48x796vzhdq7n6fk6yzeu62safs"
+signet_sats = 9500
+signet_confirmed = false
+

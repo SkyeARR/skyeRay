@@ -91,5 +91,14 @@ mod tests {
             first,
             br#"{"expires_at":9,"operator_id":"owner","plan_hash":"ab","ticket_id":"t"}"#
         );
+        let agility = include_str!("../../../docs/work/agility-round.toml");
+        assert!(agility.contains("0xec911e036090efc3fc0f6cf25d2ebf50082e32732e8d4964153951b4aca5b290"));
+        assert!(agility.contains("0x863ca2fd84576bf07cff5bec0fadede3a8bd8e208251adef39c952ee662337ab"));
+        assert!(agility.contains("8ece849df0300d23bee1c7b0bad2fda925c245b202b8f90e3d4a42d8559b88bc"));
+        assert!(agility.contains("8de96a404f0d9e3c75f0620509da1e8a63b7145aea79de0523784cdd989bca2e"));
+        assert!(agility.contains("339MfhXP29L1rqkvbDiS5bsJygaJs1dKuWUXFcujHEjaaVXkFdiYLjsTY7bnJEk4BuYSyvdCwhQUfMDTWYPt6CoQ"));
+        assert!(agility.contains("finalized"));
+        assert!(agility.contains("mempool"));
+        assert!(!agility.contains("BEGIN PRIVATE"));
     }
 }

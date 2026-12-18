@@ -243,7 +243,7 @@ pub fn desk_state() -> &'static str {
     let signed = std::hint::black_box(ADR_0010_SIGNED);
     let recorded = std::hint::black_box(TESTNET_CYCLE_RECORDED);
     if signed && recorded {
-        "cycle=recorded mainnet=refused"
+        "cycle=recorded network=mainnet hsm=unopened"
     } else {
         "cycle=closed"
     }

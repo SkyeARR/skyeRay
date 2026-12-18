@@ -39,6 +39,11 @@ pub(crate) struct GateInput {
     /// Live send requires the 10% all-in gate and a frozen decision hash.
     /// Dry-run ignores this flag.
     pub profit_ready: bool,
+    /// Owner funding signature, hex. Live refuses when this is missing.
+    pub owner_signature: String,
+    /// Journal credit for the epoch. `None` uses the notional, which balances.
+    /// A different credit freezes the desk before broadcast.
+    pub journal_credit: Option<u64>,
 }
 
 impl GateInput {
@@ -51,6 +56,8 @@ impl GateInput {
             cap_atomic: env_u128("SKYE_CAP_ATOMIC").unwrap_or(u128::MAX / 4),
             risk_fault: false,
             profit_ready: profit_from_env(),
+            owner_signature: std::env::var("SKYE_OWNER_SIG").unwrap_or_default(),
+            journal_credit: env_u128("SKYE_JOURNAL_CREDIT").and_then(|value| u64::try_from(value).ok()),
         }
     }
 
@@ -184,6 +191,7 @@ pub(crate) fn run_plan(
     if pass.breaker.open() {
         return Err("circuit breaker is open".into());
     }
+    treasury_before_send(mode, pass.gate)?;
     let quote = price
         .quote(asset)
         .map_err(|err| format!("price feed refused: {err:?}"))?;
@@ -251,6 +259,37 @@ fn env_u128(name: &str) -> Option<u128> {
     std::env::var(name).ok().and_then(|value| value.parse().ok())
 }
 
+/// Live funding check. Dry-run does not spend, so it skips the ledger.
+///
+/// The owner signature has to be hex of at least 32 bytes. A journal credit
+/// that is not the funded amount freezes the desk. `dispatch_spend` still
+/// refuses a frozen reconciliation and a notional above the cap.
+fn treasury_before_send(mode: ExecutionMode, gate: &GateInput) -> Result<(), String> {
+    if mode != ExecutionMode::Live {
+        return Ok(());
+    }
+    let amount = u64::try_from(gate.notional_atomic).map_err(|_| "notional does not fit the ledger".to_owned())?;
+    let cap = u64::try_from(gate.cap_atomic).map_err(|_| "cap does not fit the ledger".to_owned())?;
+    let credit = gate.journal_credit.unwrap_or(amount);
+    let funding = domain_capital::treasury::FundingRecord {
+        epoch: 1,
+        amount,
+        cap,
+        owner_signature: gate.owner_signature.clone(),
+    };
+    let journal = [domain_capital::treasury::JournalEntry {
+        epoch: 1,
+        debit: 0,
+        credit,
+        memo: "funding".to_owned(),
+    }];
+    let recon = domain_capital::treasury::reconcile(1, &[funding], &journal)
+        .map_err(|_| "treasury refused the funding record".to_owned())?;
+    domain_capital::treasury::dispatch_spend(&recon, 0, amount, cap)
+        .map_err(|_| "treasury refused the spend".to_owned())?;
+    Ok(())
+}
+
 /// Live profit bit. Missing cost inputs or an unlocked hash stay false.
 fn profit_from_env() -> bool {
     let Some(gross) = env_u128("SKYE_GROSS_ATOMIC") else {
@@ -316,6 +355,8 @@ fn open_gate() -> GateInput {
         cap_atomic: 10,
         risk_fault: false,
         profit_ready: true,
+        owner_signature: "ab".repeat(32),
+        journal_credit: None,
     }
 }
 
@@ -560,6 +601,60 @@ mod tests {
             &mut dry,
         );
         assert!(dry_run.is_ok());
+        assert!(!called.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_missing_owner_signature_or_a_frozen_journal_does_not_broadcast() {
+        let dir = match tempfile::tempdir() {
+            Ok(dir) => dir,
+            Err(err) => fail(&err.to_string()),
+        };
+        let signer = match SoftwareSigner::generate(dir.path(), "passphrase-1") {
+            Ok(signer) => signer,
+            Err(err) => fail(&format!("{err:?}")),
+        };
+        let called = AtomicBool::new(false);
+        let mut broadcast = |_bytes: &[u8]| {
+            called.store(true, Ordering::SeqCst);
+            Ok(())
+        };
+        let mut gate = open_gate();
+        gate.owner_signature.clear();
+        let mut breaker = GateBreaker::new();
+        let mut pass = GatePass {
+            gate: &gate,
+            breaker: &mut breaker,
+        };
+        assert!(run_plan(
+            ExecutionMode::Live,
+            signer_handle(&signer),
+            &tagged_eth(),
+            "ETH",
+            b"0xabcd",
+            &mut pass,
+            &mut broadcast,
+        )
+        .is_err());
+        assert!(!called.load(Ordering::SeqCst));
+
+        gate.owner_signature = "ab".repeat(32);
+        gate.journal_credit = Some(0);
+        let mut breaker = GateBreaker::new();
+        let mut pass = GatePass {
+            gate: &gate,
+            breaker: &mut breaker,
+        };
+        assert!(run_plan(
+            ExecutionMode::Live,
+            signer_handle(&signer),
+            &tagged_eth(),
+            "ETH",
+            b"0xabcd",
+            &mut pass,
+            &mut broadcast,
+        )
+        .is_err());
         assert!(!called.load(Ordering::SeqCst));
     }
 

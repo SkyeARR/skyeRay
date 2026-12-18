@@ -36,6 +36,8 @@ fn main() {
         Some("--e2e-dry-run") => e2e_exit(),
         Some("--arb") => arb::arb_exit(false),
         Some("--arb-live") => arb::arb_exit(true),
+        Some("--usdc-quote") => usdc_quote_exit(),
+        Some("--ata-balance") => ata_balance_exit(),
         Some("--monero-wallet") => monero_wallet_exit(),
         Some(other) => {
             eprintln!("[skye] unknown command {other}");
@@ -43,6 +45,41 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+fn usdc_quote_exit() -> i32 {
+    match adapter_sdk::sepolia_usdc_quote_1000() {
+        Ok(quote) => {
+            println!("{}", quote.body);
+            println!(
+                "chain_id={} atomic={} decimals={} broadcast={}",
+                quote.chain_id, quote.amount_atomic, quote.decimals, quote.broadcast as u8
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("[skye] usdc quote refused: {err:?}");
+            2
+        }
+    }
+}
+
+fn ata_balance_exit() -> i32 {
+    let owner = std::env::var("SKYE_SOL_OWNER")
+        .unwrap_or_else(|_| "11111111111111111111111111111111".to_owned());
+    match adapter_sdk::devnet_usdc_balance(&owner) {
+        Ok(balance) => {
+            println!(
+                "cluster={} ata={} mint={} method={} dialed={}",
+                balance.cluster, balance.ata, balance.mint, balance.method, balance.dialed
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("[skye] ata refused: {err:?}");
+            2
+        }
+    }
 }
 
 fn monero_wallet_exit() -> i32 {
@@ -886,17 +923,17 @@ fn open_signer(
     key_dir: &std::path::Path,
     passphrase: &str,
 ) -> Result<adapter_signer::ConfiguredSigner, String> {
-    let kind = std::env::var("SKYE_SIGNER_BACKEND").unwrap_or_else(|_| "software".to_owned());
-    let kind = adapter_signer::backend_kind(&kind).map_err(|err| err.to_string())?;
-    let kms = match kind {
-        adapter_signer::BackendKind::Software => None,
-        adapter_signer::BackendKind::Kms => Some(adapter_signer::KmsConfig {
-            url: std::env::var("SKYE_KMS_URL").map_err(|_| "SKYE_KMS_URL is required".to_owned())?,
-            key_id: std::env::var("SKYE_KMS_KEY_ID")
-                .map_err(|_| "SKYE_KMS_KEY_ID is required".to_owned())?,
-            public_hex: std::env::var("SKYE_KMS_PUBLIC_HEX")
-                .map_err(|_| "SKYE_KMS_PUBLIC_HEX is required".to_owned())?,
-        }),
+    let selected = std::env::var("SKYE_SIGNER_BACKEND").unwrap_or_else(|_| "software".to_owned());
+    let kind = adapter_signer::backend_kind(&selected).map_err(|err| err.to_string())?;
+    let kms_url = std::env::var("SKYE_KMS_URL").ok();
+    let kms_key = std::env::var("SKYE_KMS_KEY_ID").ok();
+    let kms_pub = std::env::var("SKYE_KMS_PUBLIC_HEX").ok();
+    let kms = match (kms_url, kms_key, kms_pub) {
+        (Some(url), Some(key_id), Some(public_hex)) => Some(adapter_signer::KmsConfig { url, key_id, public_hex }),
+        _ if matches!(kind, adapter_signer::BackendKind::Kms) => {
+            return Err("kms or hsm requires SKYE_KMS_URL, SKYE_KMS_KEY_ID, and SKYE_KMS_PUBLIC_HEX".into());
+        }
+        _ => None,
     };
     adapter_signer::open_backend(kind, key_dir, passphrase, kms.as_ref()).map_err(|err| err.to_string())
 }

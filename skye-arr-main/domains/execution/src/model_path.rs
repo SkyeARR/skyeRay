@@ -148,6 +148,7 @@ pub const MCP_TOOLS: &[&str] = &[
     "get_artifacts",
     "get_ledger_summary",
     "get_desk_state",
+    "get_usdc_quote",
     "submit_insight",
 ];
 
@@ -222,6 +223,32 @@ pub fn evaluate_golden(raw: &[u8]) -> Vec<EvalRow> {
         }
     }
     rows
+}
+
+/// Evaluation harness. Counts schema hits and proves the bot is not a role executor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HarnessReport {
+    /// Rows produced. Five roles times three backends.
+    pub rows: usize,
+    /// Rows whose raw bytes were a schema object.
+    pub schema_ok: u32,
+    /// Grok Bot rows that were allowed to execute a role. Must stay zero.
+    pub bot_executor: u32,
+}
+
+/// Run [`evaluate_golden`] and fold it. The bot cannot arm a role from this report.
+pub fn harness(raw: &[u8]) -> HarnessReport {
+    let rows = evaluate_golden(raw);
+    let schema_ok = rows.iter().filter(|row| row.schema_ok).count() as u32;
+    let bot_executor = rows
+        .iter()
+        .filter(|row| row.backend == BackendKind::GrokBotConnector && row.role_executor)
+        .count() as u32;
+    HarnessReport {
+        rows: rows.len(),
+        schema_ok,
+        bot_executor,
+    }
 }
 
 fn hex_sha256(bytes: &[u8]) -> String {
@@ -321,5 +348,10 @@ mod tests {
         assert!(rows.iter().filter(|row| row.backend != BackendKind::GrokBotConnector).all(|row| row.role_executor));
         let refused = evaluate_golden(b"nope");
         assert!(refused.iter().all(|row| !row.schema_ok));
+        let report = harness(b"{\"hold\":true}");
+        assert_eq!(report.rows, 15);
+        assert_eq!(report.schema_ok, 15);
+        assert_eq!(report.bot_executor, 0);
+        assert_eq!(harness(b"nope").schema_ok, 0);
     }
 }

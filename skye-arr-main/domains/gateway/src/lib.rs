@@ -5,6 +5,8 @@
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod api_adapter;
+pub mod skye_bot;
 pub mod skyear_api;
 pub mod ticket_desk;
 

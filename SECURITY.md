@@ -31,7 +31,7 @@ Not defended here:
 - A transport, signer, or model host that a fork adds later. Ports are contracts. This tree does not review an implementation it does not contain.
 - Supply-chain bugs in crates. `Cargo.lock` is pinned. `cargo vet` waivers are not audits (`docs/adr/0005-supply-chain-audit-plan.md`). `cargo audit`, `cargo deny`, and `scripts/supply-chain-report.sh --check` run in `.github/workflows/security-gates.yml`. A green vet job means every registry crate has a waiver or an audit entry. It does not mean a human reviewed the crate.
 - Landlock on the no-argument desk. `check` and `watch` are confined. `--prove` on `sandbox-exec` expects `EACCES` for the no-argument, `keygen`, `trap`, and `baseline` paths (`policy/sandbox-floor.json`). That is a process-layer probe (Landlock + seccomp). It is not a container, gVisor, or microVM, and it does not by itself confine those four commands.
-- A hardware security module. The hybrid verifier checks Ed25519 and ML-DSA-65. It does not store, rotate, or isolate a live trading key.
+- A hardware security module opened inside this process. `SKYE_SIGNER_BACKEND=hsm` or `kms` talks to an operator sidecar over HTTP and does not load a PKCS#11 module. `auto` uses that sidecar when `SKYE_KMS_URL`, `SKYE_KMS_KEY_ID`, and `SKYE_KMS_PUBLIC_HEX` are all set, and does not fall back to the sealed software key if that config is rejected. Software is used only when no sidecar config is present. The sidecar still has to exist. This tree does not ship one, and it does not store the HSM key.
 
 ## What a report will not change by itself
 

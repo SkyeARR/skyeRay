@@ -34,6 +34,7 @@ const OPERATOR_ROUTES: &[&str] = &[
     "/api/agent/explore",
     "/api/evolution/propose",
     "/api/arb/preview",
+    "/api/usdc/quote",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -67,6 +68,8 @@ enum ApiRoute {
     AgentExplore,
     EvolutionPropose,
     ArbPreview,
+    UsdcQuote,
+    Mcp,
     TicketGet,
     TicketInsight,
     TicketSign,
@@ -107,6 +110,8 @@ fn parse_route(method: Method, path: &str) -> Option<ApiRoute> {
         (Method::Post, "/api/agent/explore") => ApiRoute::AgentExplore,
         (Method::Post, "/api/evolution/propose") => ApiRoute::EvolutionPropose,
         (Method::Post, "/api/arb/preview") => ApiRoute::ArbPreview,
+        (Method::Post, "/api/usdc/quote") => ApiRoute::UsdcQuote,
+        (Method::Post, "/mcp") => ApiRoute::Mcp,
         _ => return None,
     })
 }
@@ -161,6 +166,7 @@ fn route_requires_operator(route: ApiRoute) -> bool {
         | ApiRoute::AgentExplore
         | ApiRoute::EvolutionPropose
         | ApiRoute::ArbPreview
+        | ApiRoute::UsdcQuote
         | ApiRoute::TicketSign
         | ApiRoute::TicketOutput => true,
         ApiRoute::Status
@@ -179,6 +185,7 @@ fn route_requires_operator(route: ApiRoute) -> bool {
         | ApiRoute::Adversary
         | ApiRoute::MetricsSnapshot
         | ApiRoute::OraclePrice
+        | ApiRoute::Mcp
         | ApiRoute::TicketGet
         | ApiRoute::TicketInsight => false,
     }
@@ -439,6 +446,8 @@ impl skyear_api {
             ApiRoute::AgentExplore => self.call("exploration","executeReadOnly",&request.body),
             ApiRoute::EvolutionPropose => self.call("evolution","propose",&request.body),
             ApiRoute::ArbPreview => arb_preview(&request.body),
+            ApiRoute::UsdcQuote => usdc_quote(&request.body),
+            ApiRoute::Mcp => mcp_dispatch(&request.body),
             ApiRoute::TicketGet => self.ticket_get(path),
             ApiRoute::TicketInsight => self.ticket_insight(path, &request.body),
             ApiRoute::TicketSign => self.ticket_sign(path, &request.body),
@@ -740,6 +749,83 @@ fn ticket_body(ticket: &crate::ticket_desk::Ticket, armed: bool) -> BTreeMap<Str
     body.insert("insights".into(), Value::Array(insights));
     body
 }
+
+/// Circle Ethereum Sepolia USDC. Same literal the typed lane encodes.
+const SEPOLIA_USDC: &str = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
+/// `balanceOf(address(0))` selector and argument. A read, not a transfer.
+const SEPOLIA_USDC_BALANCE_OF_ZERO: &str =
+    "0x70a082310000000000000000000000000000000000000000000000000000000000000000";
+
+fn usdc_quote(body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
+    let whole = match body.get("whole") {
+        None => 1_000_i128,
+        Some(Value::Integer(1_000)) => 1_000,
+        _ => return Err(ApiError { status: 422, message: "quote size".into() }),
+    };
+    Ok((
+        200,
+        BTreeMap::from([
+            ("chain_id".into(), Value::Integer(11_155_111)),
+            ("atomic".into(), Value::Integer(1_000_000_000)),
+            ("decimals".into(), Value::Integer(6)),
+            ("whole".into(), Value::Integer(whole)),
+            ("broadcast".into(), Value::Bool(false)),
+            ("approval".into(), Value::Bool(false)),
+            ("contract".into(), Value::Text(SEPOLIA_USDC.into())),
+            ("data".into(), Value::Text(SEPOLIA_USDC_BALANCE_OF_ZERO.into())),
+            ("method".into(), Value::Text("eth_call".into())),
+        ]),
+    ))
+}
+
+fn mcp_dispatch(body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
+    let method = text_field(body, "rpc_method")?;
+    match method.as_str() {
+        "initialize" => Ok((
+            200,
+            BTreeMap::from([
+                ("protocolVersion".into(), Value::Text("2025-06-18".into())),
+                ("sign".into(), Value::Bool(false)),
+            ]),
+        )),
+        "tools/list" => {
+            let tools = crate::ticket_desk::MCP_TOOLS
+                .iter()
+                .map(|tool| Value::Text((*tool).to_owned()))
+                .collect();
+            Ok((200, BTreeMap::from([("tools".into(), Value::Array(tools))])))
+        }
+        "tools/call" => mcp_tool(body),
+        _ => Err(ApiError { status: 404, message: "unknown method".into() }),
+    }
+}
+
+fn mcp_tool(body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
+    let tool = text_field(body, "tool")?;
+    if tool == "sign_ticket" || tool.starts_with("sign_") {
+        return Err(ApiError { status: 403, message: "tool refused".into() });
+    }
+    if !crate::ticket_desk::MCP_TOOLS.contains(&tool.as_str()) {
+        return Err(ApiError { status: 404, message: "unknown tool".into() });
+    }
+    if tool == "get_usdc_quote" {
+        return usdc_quote(&BTreeMap::new());
+    }
+    if tool == "submit_insight" {
+        return Ok((
+            200,
+            BTreeMap::from([
+                ("armed".into(), Value::Bool(false)),
+                ("signed".into(), Value::Bool(false)),
+            ]),
+        ));
+    }
+    Ok((
+        200,
+        BTreeMap::from([("desk".into(), Value::Text(crate::ticket_desk::desk_state().into()))]),
+    ))
+}
+
 fn body_untrusted(body:&BTreeMap<String,Value>)->Option<&'static str>{
     fn walk(value:&Value)->Option<&'static str>{
         match value {
@@ -881,12 +967,14 @@ mod tests {
             (ApiRoute::AgentExplore, true),
             (ApiRoute::EvolutionPropose, true),
             (ApiRoute::ArbPreview, true),
+            (ApiRoute::UsdcQuote, true),
+            (ApiRoute::Mcp, false),
             (ApiRoute::TicketGet, false),
             (ApiRoute::TicketInsight, false),
             (ApiRoute::TicketSign, true),
             (ApiRoute::TicketOutput, true),
         ];
-        assert_eq!(classified.len(), 33);
+        assert_eq!(classified.len(), 35);
         for (route, operator) in classified {
             assert_eq!(route_requires_operator(route), operator, "{route:?}");
         }
@@ -1184,5 +1272,44 @@ mod tests {
         let api = started(wrong_scope);
         assert!(api.start_api().is_ok());
         assert_eq!(api.handle(&sign).status, 403);
+    }
+
+    #[test]
+    fn usdc_quote_is_operator_gated_and_mcp_cannot_sign_or_arm() {
+        let api = started(policy());
+        assert!(api.start_api().is_ok());
+        assert_eq!(api.handle(&request(Method::Post, "/api/usdc/quote")).status, 403);
+        let mut granted = request(Method::Post, "/api/usdc/quote");
+        granted.operator_grant = Some("test-grant-with-at-least-32-bytes-long".into());
+        let quote = api.handle(&granted);
+        assert_eq!(quote.status, 200, "{:?}", quote.body);
+        assert!(matches!(quote.body.get("atomic"), Some(Value::Integer(1_000_000_000))));
+        assert!(matches!(quote.body.get("broadcast"), Some(Value::Bool(false))));
+        assert!(matches!(quote.body.get("approval"), Some(Value::Bool(false))));
+        assert!(matches!(quote.body.get("contract"), Some(Value::Text(text)) if text == SEPOLIA_USDC));
+        assert!(matches!(quote.body.get("data"), Some(Value::Text(text)) if text == SEPOLIA_USDC_BALANCE_OF_ZERO));
+        let mut wrong = granted.clone();
+        wrong.body.insert("whole".into(), Value::Integer(1));
+        assert_eq!(api.handle(&wrong).status, 422);
+
+        let mut list = request(Method::Post, "/mcp");
+        list.body.insert("rpc_method".into(), Value::Text("tools/list".into()));
+        let tools = api.handle(&list);
+        assert_eq!(tools.status, 200, "{:?}", tools.body);
+        let names = match tools.body.get("tools") {
+            Some(Value::Array(items)) => items.clone(),
+            _ => panic!("tools"),
+        };
+        assert!(names.iter().all(|item| !matches!(item, Value::Text(text) if text.contains("sign"))));
+        let mut sign = request(Method::Post, "/mcp");
+        sign.body.insert("rpc_method".into(), Value::Text("tools/call".into()));
+        sign.body.insert("tool".into(), Value::Text("sign_ticket".into()));
+        assert_eq!(api.handle(&sign).status, 403);
+        let mut insight = request(Method::Post, "/mcp");
+        insight.body.insert("rpc_method".into(), Value::Text("tools/call".into()));
+        insight.body.insert("tool".into(), Value::Text("submit_insight".into()));
+        let attached = api.handle(&insight);
+        assert_eq!(attached.status, 200);
+        assert!(matches!(attached.body.get("armed"), Some(Value::Bool(false))));
     }
 }

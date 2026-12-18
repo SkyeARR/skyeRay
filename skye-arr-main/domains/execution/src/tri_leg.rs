@@ -612,6 +612,16 @@ mod tests {
     }
 
     #[test]
+    fn a_1000_usdc_loss_holds_before_the_signer() {
+        let decision = evaluate(&plan(500, 1_000_000_000, 1_000_000_000));
+        assert_eq!(decision.notional_atomic, 1_000_000_000);
+        assert_eq!(decision.hold, Some(HoldReason::Profit));
+        assert!(!decision.live_spend_allowed);
+        assert_eq!(signs_of(&decision), 0);
+        assert_eq!(sends_of(&decision, Some(&[1]), "yes").expect("held"), 0);
+    }
+
+    #[test]
     fn two_missing_welford_samples_do_not_block_a_clearing_plan() {
         let decision = evaluate(&clearing());
         assert_eq!(decision.hold, None);

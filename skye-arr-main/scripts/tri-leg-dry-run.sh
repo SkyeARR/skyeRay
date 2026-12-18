@@ -20,6 +20,10 @@ export SKYE_ARB_PROBE="${SKYE_ARB_PROBE:-yes}"
 export SKYE_ARB_SIGN="${SKYE_ARB_SIGN:-yes}"
 export SKYE_SIGNER_PASSPHRASE="${SKYE_SIGNER_PASSPHRASE:-desk-pass}"
 
+echo "usdc-quote"
+./target/debug/skye --usdc-quote
+echo "ata"
+./target/debug/skye --ata-balance
 echo "loss"
 SKYE_CAP_ATOMIC=5000 SKYE_GROSS_ATOMIC=500 ./target/debug/skye --arb
 echo "clear"

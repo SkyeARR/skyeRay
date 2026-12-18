@@ -1,29 +1,38 @@
 //! Typed chain lane.
 //!
-//! Alloy is the Ethereum provider. `solana-rpc-client` 4.4.2 is the newest
-//! Solana client this toolchain can compile (`4.5` asks for rustc 1.99.1).
-//! Bitcoin types are `rust-bitcoin`. `bitcoincore-rpc::Client` is the node
-//! client and is not opened here: there is no cookie, and mainnet is refused.
+//! Alloy is the Ethereum provider. `alloy-contract` encodes USDC reads and
+//! the approval calldata. `solana-rpc-client` 4.4.2 is the newest Solana
+//! client this toolchain pins (`4.5` asks for a newer rustc). The import is
+//! `solana_rpc_client::rpc_client::RpcClient`. Bitcoin types are
+//! `rust-bitcoin`. `bitcoincore_rpc::Client` is named and not opened: auth
+//! is [`bitcoin_core_auth`], which is `Auth::None` and only for signet.
+//! There is no cookie and no unix socket.
 //!
 //! Raw `post("https://...")` stays in `adapter-jsonrpc`. That crate is the
-//! auxiliary JSON lane for the desk and the order book. This crate is the
-//! one `Provider::new(lane).send(method)` calls.
+//! auxiliary JSON lane. This crate is `Provider::new(lane).send(method)`
+//! and [`poll`], which routes a [`ChainRpc`] to that send or to a non-dialing
+//! auxiliary ticket.
 //!
-//! USDC on Base and USDC on Aptos are one variant, [`Lane::UsdcBaseAptos`].
-//! Circle's published contracts are constants. Nothing in `send` transfers them.
+//! USDC on Base and USDC on Aptos stay one [`Lane::UsdcBaseAptos`] variant.
+//! The Sepolia 1000 USDC quote is [`usdc::sepolia_usdc_quote_1000`]. Nothing
+//! in `send` transfers or approves.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod ata;
+mod usdc;
+
+pub use ata::{associated_token_address, ata_balance, devnet_usdc_balance, AtaBalance};
+pub use usdc::{
+    broadcast_usdc_approval, encode_usdc_approval, sepolia_usdc_quote_1000, APTOS_MAINNET_USDC,
+    APTOS_TESTNET_USDC, BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, ETHEREUM_MAINNET_USDC,
+    QUOTE_ATOMIC, QUOTE_WHOLE, SEPOLIA_CHAIN_ID, SEPOLIA_USDC, SOLANA_DEVNET_USDC,
+    SOLANA_MAINNET_USDC, USDC_DECIMALS, UsdcApproval, UsdcQuote,
+};
+
 /// Crate version.
 pub const VERSION: &str = "0.1.0";
-
-/// Circle USDC on Base mainnet (chain id 8453).
-pub const BASE_MAINNET_USDC: &str = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-/// Circle USDC on Base Sepolia (chain id 84532).
-pub const BASE_SEPOLIA_USDC: &str = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
-/// Circle USDC fungible-asset metadata on Aptos mainnet.
-pub const APTOS_MAINNET_USDC: &str = "0xbae207659db88bea0cbead6da0ed00aac12edcdda169e591cd41c94180b46f3b";
 
 /// Which official client a send would use.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -54,7 +63,20 @@ pub enum Lane {
     },
 }
 
-/// Why `send` did not build a ticket.
+/// How [`poll`] chooses a client. `Official` is the typed lane. `Auxiliary`
+/// does not dial and does not send.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ChainRpc {
+    /// Alloy, Solana `RpcClient`, Bitcoin Core types, or the USDC quote lane.
+    Official(Lane),
+    /// A URL the auxiliary JSON lane could post to. This wrapper does not post.
+    Auxiliary {
+        /// HTTPS origin. Userinfo is refused.
+        url: String,
+    },
+}
+
+/// Why `send` or [`poll`] did not build a ticket.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SdkError {
     /// Method, rail, or network is not in the set.
@@ -93,7 +115,7 @@ impl Provider {
     /// Build the official client object when dial is on and the network is a testnet.
     ///
     /// No method here transfers value. Ethereum dial builds an Alloy HTTP provider
-    /// and does not call it. Solana dial builds `HttpSender` and does not call it.
+    /// and does not call it. Solana dial builds `RpcClient` and does not call it.
     /// Bitcoin names `bitcoincore_rpc::Client` and does not open a socket.
     /// USDC returns the Circle contract and does not transfer.
     pub fn send(&self, method: &str) -> Result<SdkTicket, SdkError> {
@@ -111,7 +133,7 @@ impl Provider {
 
 impl Provider {
     fn send_ethereum(&self, chain_id: u64, url: &str, method: &str) -> Result<SdkTicket, SdkError> {
-        if chain_id != 1 && chain_id != 11_155_111 {
+        if chain_id != 1 && chain_id != SEPOLIA_CHAIN_ID {
             return Err(SdkError::Refused("ethereum chain id"));
         }
         let _typed = alloy::primitives::U256::from(chain_id);
@@ -162,7 +184,7 @@ impl Provider {
         if method != "getGenesisHash" {
             return Err(SdkError::Refused("dial allows getGenesisHash only"));
         }
-        let _client = solana_rpc_client::http_sender::HttpSender::new(url);
+        let _client = solana_rpc_client::rpc_client::RpcClient::new(url);
         Ok(SdkTicket {
             lane: "solana",
             dialed: true,
@@ -171,17 +193,8 @@ impl Provider {
     }
 
     fn send_bitcoin(&self, network: &str, method: &str) -> Result<SdkTicket, SdkError> {
-        let typed = match network {
-            "mainnet" => bitcoin::Network::Bitcoin,
-            "signet" => bitcoin::Network::Signet,
-            "testnet4" => bitcoin::Network::Testnet,
-            _ => return Err(SdkError::Refused("bitcoin network")),
-        };
+        let _auth = bitcoin_core_auth(network)?;
         let _core = std::any::type_name::<bitcoincore_rpc::Client>();
-        let _auth = bitcoincore_rpc::Auth::None;
-        if self.dial && matches!(typed, bitcoin::Network::Bitcoin) {
-            return Err(SdkError::Refused("mainnet dial is refused"));
-        }
         if self.dial && method != "getblockchaininfo" {
             return Err(SdkError::Refused("dial allows getblockchaininfo only"));
         }
@@ -193,12 +206,44 @@ impl Provider {
     }
 }
 
+/// Core auth for the typed lane. `Auth::None` only, and only for signet.
+///
+/// Mainnet is refused. `Auth::Cookie` and `Auth::UserPass` are not constructed.
+/// `Client::new` is not called, so no cookie file and no unix socket are opened.
+pub fn bitcoin_core_auth(network: &str) -> Result<bitcoincore_rpc::Auth, SdkError> {
+    match network {
+        "signet" => Ok(bitcoincore_rpc::Auth::None),
+        "mainnet" => Err(SdkError::Refused("mainnet dial is refused")),
+        _ => Err(SdkError::Refused("bitcoin network")),
+    }
+}
+
+/// Route `method` through [`ChainRpc`]. Dial stays off. Auxiliary does not post.
+pub fn poll(rpc: &ChainRpc, method: &str) -> Result<SdkTicket, SdkError> {
+    poll_with(rpc, method, false)
+}
+
+/// Same as [`poll`], with an explicit dial bit. Mainnet dial is still refused.
+/// Auxiliary dial is refused: the auxiliary lane does not open a client.
+pub fn poll_with(rpc: &ChainRpc, method: &str, dial: bool) -> Result<SdkTicket, SdkError> {
+    match rpc {
+        ChainRpc::Official(lane) => Provider::new(lane.clone()).dial(dial).send(method),
+        ChainRpc::Auxiliary { url } => {
+            if dial {
+                return Err(SdkError::Refused("auxiliary dial is refused"));
+            }
+            poll_auxiliary(url, method)
+        }
+    }
+}
+
 fn send_usdc(rail: &str, method: &str) -> Result<SdkTicket, SdkError> {
     let contract = match rail {
         "base" => BASE_MAINNET_USDC,
         "base-sepolia" => BASE_SEPOLIA_USDC,
         "aptos" => APTOS_MAINNET_USDC,
-        "aptos-testnet" | "aptos-devnet" => {
+        "aptos-testnet" => APTOS_TESTNET_USDC,
+        "aptos-devnet" => {
             return Ok(SdkTicket {
                 lane: "usdc",
                 dialed: false,
@@ -217,6 +262,27 @@ fn send_usdc(rail: &str, method: &str) -> Result<SdkTicket, SdkError> {
     })
 }
 
+fn poll_auxiliary(url: &str, method: &str) -> Result<SdkTicket, SdkError> {
+    if !method_ok(method) {
+        return Err(SdkError::Refused("method"));
+    }
+    let send = matches!(
+        method,
+        "eth_sendRawTransaction" | "sendTransaction" | "sendrawtransaction" | "approve" | "transfer"
+    );
+    if send {
+        return Err(SdkError::Refused("auxiliary does not send"));
+    }
+    if !url.starts_with("https://") || url.contains('@') {
+        return Err(SdkError::Refused("https required"));
+    }
+    Ok(SdkTicket {
+        lane: "auxiliary",
+        dialed: false,
+        detail: method.to_owned(),
+    })
+}
+
 fn method_ok(method: &str) -> bool {
     let len = method.len();
     (1..=64).contains(&len)
@@ -225,15 +291,16 @@ fn method_ok(method: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-/// Names the three official clients. Used so the desk binary keeps them linked.
+/// Names the official clients, including `alloy-contract`. Used so the desk binary keeps them linked.
 pub fn primary_stack() -> &'static str {
     let _ = (
         std::any::type_name::<alloy::providers::ProviderBuilder<(), alloy::providers::Identity, alloy::network::Ethereum>>(),
+        std::any::type_name::<alloy_contract::Interface>(),
         std::any::type_name::<solana_rpc_client::rpc_client::RpcClient>(),
         std::any::type_name::<bitcoincore_rpc::Client>(),
         std::any::type_name::<bitcoin::psbt::Psbt>(),
     );
-    "alloy+solana-rpc-client+rust-bitcoin+bitcoincore-rpc"
+    "alloy+alloy-contract+solana-rpc-client+rust-bitcoin+bitcoincore-rpc"
 }
 
 #[cfg(test)]
@@ -275,6 +342,8 @@ mod tests {
             .send("getblockchaininfo"),
             Err(SdkError::Refused("mainnet dial is refused"))
         );
+        assert!(bitcoin_core_auth("mainnet").is_err());
+        assert!(matches!(bitcoin_core_auth("signet"), Ok(bitcoincore_rpc::Auth::None)));
     }
 
     #[test]
@@ -306,7 +375,7 @@ mod tests {
             .send("transfer"),
             Err(SdkError::Refused("usdc send is quote only"))
         );
-        assert!(primary_stack().contains("alloy"));
+        assert!(primary_stack().contains("alloy-contract"));
     }
 
     #[test]
@@ -320,7 +389,7 @@ mod tests {
         .expect("devnet");
         assert!(ticket.dialed);
         let built = Provider::new(Lane::Ethereum {
-            chain_id: 11_155_111,
+            chain_id: SEPOLIA_CHAIN_ID,
             url: "https://rpc.sepolia.example".into(),
         })
         .dial(true)
@@ -336,5 +405,46 @@ mod tests {
             .send("sendTransaction"),
             Err(SdkError::Refused("dial allows getGenesisHash only"))
         );
+    }
+
+    #[test]
+    fn poll_routes_the_enum_and_refuses_a_mainnet_dial_and_an_auxiliary_send() {
+        let sepolia = ChainRpc::Official(Lane::Ethereum {
+            chain_id: SEPOLIA_CHAIN_ID,
+            url: "https://rpc.sepolia.example".into(),
+        });
+        let ticket = poll(&sepolia, "eth_chainId").expect("poll");
+        assert!(!ticket.dialed);
+        assert!(
+            poll_with(&sepolia, "eth_chainId", true)
+                .expect("dial")
+                .dialed
+        );
+        let mainnet = ChainRpc::Official(Lane::Ethereum {
+            chain_id: 1,
+            url: "https://example.invalid".into(),
+        });
+        assert_eq!(
+            poll_with(&mainnet, "eth_chainId", true),
+            Err(SdkError::Refused("mainnet dial is refused"))
+        );
+        let signet = ChainRpc::Official(Lane::Bitcoin {
+            network: "signet".into(),
+        });
+        let bitcoin = poll_with(&signet, "getblockchaininfo", true).expect("signet");
+        assert!(!bitcoin.dialed);
+        let auxiliary = ChainRpc::Auxiliary {
+            url: "https://rpc.sepolia.example".into(),
+        };
+        assert_eq!(poll(&auxiliary, "eth_chainId").expect("aux").lane, "auxiliary");
+        assert_eq!(
+            poll(&auxiliary, "eth_sendRawTransaction"),
+            Err(SdkError::Refused("auxiliary does not send"))
+        );
+        assert_eq!(
+            poll_with(&auxiliary, "eth_chainId", true),
+            Err(SdkError::Refused("auxiliary dial is refused"))
+        );
+        assert!(sepolia_usdc_quote_1000().expect("quote").body.contains(SEPOLIA_USDC));
     }
 }

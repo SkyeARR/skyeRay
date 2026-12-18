@@ -1,8 +1,10 @@
-//! Sepolia SwapRouter02 signer for the WETH/USDC leg.
+//! Sepolia signer for Uniswap's SwapRouter02.
 //!
-//! The router pulls WETH through Permit2. The signer wraps ETH, approves
-//! Permit2, approves the router, then calls `exactInputSingle`. It does not
-//! touch Ethereum mainnet.
+//! The published router is `0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E`.
+//! Its `pay` function wraps ETH already held by the router when `tokenIn` is
+//! WETH. Otherwise it calls `transferFrom` on the token and reverts with
+//! `STF`. Permit2 is not the pull path of this deployment. A native-value
+//! `exactInputSingle` is the call that the bytecode accepts.
 
 use k256::ecdsa::SigningKey;
 use sha3::{Digest, Keccak256};
@@ -92,6 +94,9 @@ pub fn erc20_approve(spender: &str, amount: u128) -> Vec<u8> {
 }
 
 /// Permit2 `approve(address,address,uint160,uint48)`.
+///
+/// Not used for this SwapRouter02. The deployment reverts `STF` unless the
+/// router itself holds the WETH allowance or the call carries ETH.
 #[must_use]
 pub fn permit2_approve(token: &str, spender: &str, amount: u128, expiration: u128) -> Vec<u8> {
     let mut out = selector("approve(address,address,uint160,uint48)").to_vec();

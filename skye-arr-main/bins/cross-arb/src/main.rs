@@ -10,7 +10,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use cross_arb::{
-    b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool, erc20_approve,
+    b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool,
     exact_input_single, pubkey, quote_round_trip, quote_token_out, sell_instructions,
     sepolia_quote_call, settlement_tag, signed_transaction, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
@@ -211,22 +211,27 @@ fn usdc() -> Result<(), String> {
     if min_out == 0 {
         return Err("sepolia quote was zero".into());
     }
-    let mut nonce = eth_nonce(&from)?;
-    let weth_balance = eth_uint_call(WETH, &format!("0x70a08231{:0>64}", from.trim_start_matches("0x")))?;
-    let wrap = if weth_balance >= amount {
-        "already-wrapped".to_string()
-    } else {
-        let hash = send_evm(&signer, nonce, WETH, amount, &[0xd0, 0xe3, 0x0d, 0xb0], 200_000)?;
-        nonce += 1;
-        hash
-    };
-    let approve = send_evm(&signer, nonce, WETH, 0, &erc20_approve(ROUTER, amount), 250_000)?;
-    nonce += 1;
-    let permit = "router-approved".to_string();
-    let swap = send_evm(&signer, nonce, ROUTER, 0, &exact_input_single(WETH, USDC, 500, &from, amount, min_out), 500_000)?;
+    let data = exact_input_single(WETH, USDC, 500, &from, amount, min_out);
+    let simulated = eth_call(&from, ROUTER, amount, &data)?;
+    if simulated < min_out {
+        return Err(format!("router simulation {simulated} is under the floor {min_out}"));
+    }
+    let estimate = eth_estimate(&from, ROUTER, amount, &data)?;
+    let gas = estimate + estimate / 5;
+    let price = eth_gas_price()?;
+    let nonce = eth_nonce(&from)?;
+    let swap = send_evm(&signer, &Eip1559 {
+        nonce,
+        tip: price,
+        max_fee: price.saturating_mul(2),
+        gas,
+        to: ROUTER,
+        value: amount,
+        data: &data,
+    })?;
     let balance = eth_uint_call(USDC, &format!("0x70a08231{:0>64}", from.trim_start_matches("0x")))?;
     let signet = settle_tag(&settlement_tag(&swap, "sepolia-usdc"))?;
-    println!("usdc wrap={wrap} approve={approve} permit={permit} swap={swap} quoted={quoted} balance={balance} signet={signet}");
+    println!("usdc swap={swap} quoted={quoted} simulated={simulated} gas={gas} balance={balance} signet={signet}");
     if balance == 0 {
         return Err("swap mined but the USDC balance is still zero".into());
     }
@@ -245,8 +250,16 @@ fn xmr() -> Result<(), String> {
     Ok(())
 }
 
-fn send_evm(signer: &EvmSigner, nonce: u128, to: &str, value: u128, data: &[u8], gas: u128) -> Result<String, String> {
-    let raw = signer.sign(Eip1559 { nonce, tip: 1_000_000_000, max_fee: 2_000_000_000, gas, to, value, data }).map_err(|err| err.0.to_string())?;
+fn send_evm(signer: &EvmSigner, tx: &Eip1559<'_>) -> Result<String, String> {
+    let raw = signer.sign(Eip1559 {
+        nonce: tx.nonce,
+        tip: tx.tip,
+        max_fee: tx.max_fee,
+        gas: tx.gas,
+        to: tx.to,
+        value: tx.value,
+        data: tx.data,
+    }).map_err(|err| err.0.to_string())?;
     let body = rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
         r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
         hex(&raw)
@@ -280,6 +293,46 @@ fn eth_nonce(address: &str) -> Result<u128, String> {
     let value: Value = serde_json::from_str(&body).map_err(|_| "nonce json")?;
     let text = value["result"].as_str().ok_or("nonce")?;
     u128::from_str_radix(text.trim_start_matches("0x"), 16).map_err(|_| "nonce".into())
+}
+
+fn eth_call(from: &str, to: &str, value: u128, data: &[u8]) -> Result<u128, String> {
+    let body = eth_method("eth_call", from, to, value, data, true)?;
+    uint_word(&body)
+}
+
+fn eth_estimate(from: &str, to: &str, value: u128, data: &[u8]) -> Result<u128, String> {
+    let body = eth_method("eth_estimateGas", from, to, value, data, false)?;
+    uint_word(&body)
+}
+
+fn eth_gas_price() -> Result<u128, String> {
+    let body = rpc("https://ethereum-sepolia-rpc.publicnode.com", r#"{"jsonrpc":"2.0","id":1,"method":"eth_gasPrice","params":[]}"#)?;
+    uint_word(&body)
+}
+
+fn eth_method(method: &str, from: &str, to: &str, value: u128, data: &[u8], at_latest: bool) -> Result<String, String> {
+    let call = format!(
+        r#"{{"from":"{from}","to":"{to}","value":"0x{value:x}","data":"0x{}"}}"#,
+        hex(data)
+    );
+    let params = if at_latest { format!("[{call},\"latest\"]") } else { format!("[{call}]") };
+    rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#
+    ))
+}
+
+fn uint_word(body: &str) -> Result<u128, String> {
+    let value: Value = serde_json::from_str(body).map_err(|_| "eth json")?;
+    if let Some(message) = value["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    let text = value["result"].as_str().ok_or("eth result")?;
+    let word = text.trim_start_matches("0x");
+    let first = word.get(..64).unwrap_or(word);
+    if first.is_empty() {
+        return Ok(0);
+    }
+    u128::from_str_radix(first, 16).map_err(|_| "eth word".into())
 }
 
 fn eth_quote(data: &str) -> Result<u128, String> {
@@ -386,13 +439,16 @@ fn settle_tag(tag: &[u8; 32]) -> Result<String, String> {
     if sent.len() != 64 {
         return Err(format!("signet rejected {sent}"));
     }
+    let tag_hex = hex(tag);
     let mut seen = false;
-    for _ in 0..6 {
-        if curl_get(&format!("{SIGNET}/tx/{sent}")).unwrap_or_default().contains(&hex(tag)) {
+    for _ in 0..8 {
+        let tx = curl_get(&format!("{SIGNET}/tx/{sent}")).unwrap_or_default();
+        let list = curl_get(&format!("{SIGNET}/address/{}/txs", signer.address())).unwrap_or_default();
+        if tx.contains(&tag_hex) || list.contains(&tag_hex) {
             seen = true;
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(700));
+        std::thread::sleep(std::time::Duration::from_secs(1));
     }
     if !seen {
         return Err(format!("signet {sent} did not show its tag"));

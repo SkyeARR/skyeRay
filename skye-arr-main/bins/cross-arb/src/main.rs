@@ -30,6 +30,7 @@ fn main() {
         "run" => run(),
         "streak" => streak(),
         "btc" => btc(),
+        "settle" => settle_only(),
         "pair" => pair(),
         "usdc" => usdc(),
         "xmr" => xmr(),
@@ -139,34 +140,55 @@ fn build(side: &str) -> Result<(), String> {
 fn run() -> Result<(), String> {
     let owner = sol_owner()?;
     let signer = SolanaSigner::from_seed(sol_secret()?);
-    let only = std::env::args().nth(2);
-    for (index, route) in RECORDED_ROUTES.iter().enumerate() {
-        if only.as_ref().is_some_and(|want| want != &index.to_string()) {
-            continue;
-        }
+    let owner_text = b58_encode(&owner);
+    match eth_quote(&sepolia_quote_call(50_000_000_000_000, 500).map_err(|err| err.0.to_string())?) {
+        Ok(quoted) => println!("eth token=usdc quoted={quoted} endpoint=publicnode infura=not-required gate=held reason=one pool is not a 10 percent round trip"),
+        Err(err) => println!("eth endpoint=publicnode infura=not-required quote={err}"),
+    }
+    let start = sol_lamports(&owner_text)?;
+    for route in RECORDED_ROUTES {
         let buy = fetch_pool(route.buy_pool)?;
         let sell = fetch_pool(route.sell_pool)?;
         let sol_back = quote_round_trip(u128::from(route.lamports), &buy, &sell).ok_or("quote overflow")?;
         let all_in = u128::from(route.lamports) + 10_000;
         if !clears_ten_percent(sol_back, all_in) {
-            return Err(format!("{} gate held", route.buy_pool));
+            return Err(format!("{} gate held quote={sol_back}", route.buy_pool));
         }
         let token = quote_token_out(u128::from(route.lamports), buy.sqrt_price, u128::from(buy.fee_rate)).ok_or("quote overflow")?;
         let min_token = u64::try_from(buy_floor(token).ok_or("floor")?).map_err(|_| "floor")?;
         let min_sol = u64::try_from(ten_percent_floor(all_in).ok_or("floor")?).map_err(|_| "floor")?;
         let before = token_amount(&owner, &buy.mint_b)?;
+        let wsol = pubkey("So11111111111111111111111111111111111111112").map_err(|err| err.0.to_string())?;
+        let before_sol = sol_lamports(&owner_text)?;
+        let before_wsol = token_amount(&owner, &wsol)?;
         let buy_sig = submit(&signer, &buy_instructions(&owner, &buy, route.lamports, min_token, route.sell_pool).map_err(|err| err.0.to_string())?)?;
-        let after = token_amount(&owner, &buy.mint_b)?;
-        let got = after.checked_sub(before).ok_or("buy balance")?;
+        let got = token_amount(&owner, &buy.mint_b)?.checked_sub(before).ok_or("buy balance")?;
         if got == 0 {
             return Err(format!("{buy_sig} bought nothing"));
         }
         let sell_sig = submit(&signer, &sell_instructions(&owner, &sell, got, min_sol, route.buy_pool).map_err(|err| err.0.to_string())?)?;
-        let tag = settlement_tag(&buy_sig, &sell_sig);
-        let signet = settle_tag(&tag)?;
-        println!("arb buy={buy_sig} sell={sell_sig} token={got} min_sol={min_sol} signet={signet}");
+        let native_net = i128::from(sol_lamports(&owner_text)?) - i128::from(before_sol);
+        let wsol_net = i128::from(token_amount(&owner, &wsol)?) - i128::from(before_wsol);
+        let net = native_net + wsol_net;
+        let signet = settle_tag(&settlement_tag(&buy_sig, &sell_sig))?;
+        let gained = u128::try_from(net).unwrap_or(0);
+        let cleared = clears_ten_percent(gained, u128::from(route.lamports));
+        println!("arb buy={buy_sig} sell={sell_sig} token={got} native={native_net} wsol={wsol_net} net={net} clears={cleared} signet={signet}");
+        if !cleared {
+            return Err(format!("fill did not clear 10 percent net={net}"));
+        }
     }
+    let end = sol_lamports(&owner_text)?;
+    println!("profit start={start} end={end} net={}", i128::from(end) - i128::from(start));
     Ok(())
+}
+
+fn sol_lamports(owner: &str) -> Result<u64, String> {
+    let body = rpc(DEVNET, &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"getBalance","params":["{owner}"]}}"#
+    ))?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "lamport json")?;
+    value["result"]["value"].as_u64().ok_or_else(|| "lamports".into())
 }
 
 fn streak() -> Result<(), String> {
@@ -291,6 +313,14 @@ fn scrub(secret: &str, text: String) -> String {
     } else {
         text.replace(secret, "[key]")
     }
+}
+
+fn settle_only() -> Result<(), String> {
+    let buy = std::env::args().nth(2).ok_or("settle needs the buy signature")?;
+    let sell = std::env::args().nth(3).ok_or("settle needs the sell signature")?;
+    let signet = settle_tag(&settlement_tag(&buy, &sell))?;
+    println!("signet={signet}");
+    Ok(())
 }
 
 fn btc() -> Result<(), String> {

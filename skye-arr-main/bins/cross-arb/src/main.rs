@@ -13,9 +13,9 @@ use serde_json::Value;
 use sha2::Digest as _;
 
 use cross_arb::{
-    b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool,
+    b58_encode, bisq_xmr_btc, buy_floor, buy_instructions, clears_ten_percent, compile_message, cost_sats, decode_pool, discount_bps,
     exact_input_single, inbound_is_ours, mainnet_address, naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, public_keys, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
-    sepolia_quote_call, settlement_tag, sign as clsag_sign, signed_transaction, stagenet_address, ten_percent_floor, verify as clsag_verify, ClsagJob, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
+    sepolia_quote_call, settlement_tag, sign as clsag_sign, signed_transaction, spot_sats, stagenet_address, ten_percent_floor, verify as clsag_verify, ClsagJob, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
 
@@ -41,9 +41,10 @@ fn main() {
         "engine" => engine(),
         "basis" => basis(),
         "xmr" => xmr(),
+        "p2p" => p2p(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
-        _ => Err("use quote, verify, run, streak, btc, fund, own, sol, engine, basis, pair, usdc, xmr, build-buy, or build-sell".into()),
+        _ => Err("use quote, verify, run, streak, btc, fund, own, sol, engine, basis, pair, usdc, xmr, p2p, build-buy, or build-sell".into()),
     };
     if let Err(err) = result {
         eprintln!("{err}");
@@ -907,6 +908,57 @@ fn parse_hex32(text: &str) -> Result<[u8; 32], String> {
         index += 1;
     }
     Ok(out)
+}
+
+fn p2p() -> Result<(), String> {
+    let book = bisq_xmr_btc(&curl_get("https://markets.bisq.network/api/offers?market=xmr_btc")?).map_err(|err| err.0.to_string())?;
+    let spot_body = curl_get("https://api.coingecko.com/api/v3/simple/price?ids=monero,bitcoin&vs_currencies=usd")?;
+    let spot: Value = serde_json::from_str(&spot_body).map_err(|_| "spot json")?;
+    let xmr_cents = usd_cents(spot["monero"]["usd"].as_f64().ok_or("xmr usd")?)?;
+    let btc_usd = usd_whole(spot["bitcoin"]["usd"].as_f64().ok_or("btc usd")?)?;
+    let spot_px = spot_sats(xmr_cents, btc_usd).map_err(|err| err.0.to_string())?;
+    let cost = cost_sats(book.ask_sats, 115);
+    let discount = discount_bps(spot_px, cost);
+    let record = vault_xmr()?;
+    let (spend_pub, view_pub) = public_keys(&record.spend, &record.view);
+    let digest = sha2::Sha256::digest(format!("bisq-{}-{}", book.ask_sats, book.ask_min_atomic).as_bytes());
+    let mut secret = [0_u8; 32];
+    secret.copy_from_slice(&digest);
+    let (tx_pub, once) = one_time_output(&view_pub, &spend_pub, &secret).map_err(|err| err.0.to_string())?;
+    let reason = if discount >= 1_000 {
+        "price clears but the bitcoin deposit still belongs to Bisq"
+    } else {
+        "ask is above spot after the 1.15 percent taker fee"
+    };
+    println!("p2p venue=bisq pair=xmr_btc bids={} asks={} bid_sats={} ask_sats={} spot_sats={spot_px} taker_cost_sats={cost} discount_bps={discount} xmr_atomic={} tx_pub={} one_time={} clsag={} haveno={} broadcast=0 reason={reason}", book.bids, book.asks, book.bid_sats, book.ask_sats, book.ask_min_atomic, hex(&tx_pub), hex(&once), clsag_probe()?, haveno_book());
+    Ok(())
+}
+
+fn usd_cents(value: f64) -> Result<u64, String> {
+    if !value.is_finite() || value <= 0.0 || value > 1_000_000.0 {
+        return Err("usd".into());
+    }
+    Ok((value * 100.0).round() as u64)
+}
+
+fn usd_whole(value: f64) -> Result<u64, String> {
+    if !value.is_finite() || value < 1.0 || value > 10_000_000.0 {
+        return Err("btc usd".into());
+    }
+    Ok(value.round() as u64)
+}
+
+fn haveno_book() -> String {
+    let Ok(body) = curl_get("https://api.monerometrics.net/haveno/book") else {
+        return "unavailable".to_string();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&body) else {
+        return "unparsed".to_string();
+    };
+    let bids = value["bids"].as_array().map(Vec::len).unwrap_or(0);
+    let asks = value["asks"].as_array().map(Vec::len).unwrap_or(0);
+    let halt = value["halt_notice"].as_str().unwrap_or("").contains("exploit");
+    format!("bids={bids} asks={asks} halt={halt}")
 }
 
 fn xmr() -> Result<(), String> {

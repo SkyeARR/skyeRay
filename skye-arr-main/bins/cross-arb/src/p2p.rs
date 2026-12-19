@@ -1,0 +1,117 @@
+//! Peer-to-peer XMR quote. Prices are satoshis per 1 XMR.
+
+use serde_json::Value;
+
+use crate::ArbError;
+
+/// One side of a Bisq `xmr_btc` book.
+pub struct XmrBook {
+    /// Number of buy offers.
+    pub bids: usize,
+    /// Number of sell offers.
+    pub asks: usize,
+    /// Highest bid, satoshis per XMR.
+    pub bid_sats: u64,
+    /// Lowest ask, satoshis per XMR.
+    pub ask_sats: u64,
+    /// Minimum XMR the cheapest ask will fill, in atomic units.
+    pub ask_min_atomic: u64,
+}
+
+/// Read the best bid and ask from a Bisq offers document.
+pub fn bisq_xmr_btc(body: &str) -> Result<XmrBook, ArbError> {
+    let value: Value = serde_json::from_str(body).map_err(|_| ArbError("bisq json"))?;
+    let book = &value["xmr_btc"];
+    let bids = book["buys"].as_array().ok_or(ArbError("bisq bids"))?;
+    let asks = book["sells"].as_array().ok_or(ArbError("bisq asks"))?;
+    let bid_sats = extreme(bids, true)?;
+    let (ask_sats, ask_min_atomic) = cheapest_ask(asks)?;
+    Ok(XmrBook { bids: bids.len(), asks: asks.len(), bid_sats, ask_sats, ask_min_atomic })
+}
+
+/// Satoshis per XMR from a dollar price. `xmr_usd_e2` is cents.
+pub fn spot_sats(xmr_usd_e2: u64, btc_usd: u64) -> Result<u64, ArbError> {
+    if btc_usd == 0 {
+        return Err(ArbError("btc price"));
+    }
+    Ok(xmr_usd_e2.saturating_mul(1_000_000) / btc_usd)
+}
+
+/// Price after a fee charged in basis points.
+pub fn cost_sats(price_sats: u64, fee_bps: u64) -> u64 {
+    price_sats.saturating_mul(10_000 + fee_bps) / 10_000
+}
+
+/// Positive when `cost` is below `spot`, in basis points.
+pub fn discount_bps(spot: u64, cost: u64) -> i64 {
+    if spot == 0 {
+        return 0;
+    }
+    ((i128::from(spot) - i128::from(cost)) * 10_000 / i128::from(spot)) as i64
+}
+
+fn extreme(rows: &[Value], highest: bool) -> Result<u64, ArbError> {
+    let mut best: Option<u64> = None;
+    for row in rows {
+        let price = scaled(row["price"].as_str().ok_or(ArbError("bisq price"))?, 8)?;
+        best = Some(match best {
+            Some(current) if highest => current.max(price),
+            Some(current) => current.min(price),
+            None => price,
+        });
+    }
+    best.ok_or(ArbError("empty book"))
+}
+
+fn cheapest_ask(rows: &[Value]) -> Result<(u64, u64), ArbError> {
+    let mut best: Option<(u64, u64)> = None;
+    for row in rows {
+        let price = scaled(row["price"].as_str().ok_or(ArbError("bisq price"))?, 8)?;
+        let min = scaled(row["min_amount"].as_str().unwrap_or("0"), 12)?;
+        if best.map(|(have, _)| price < have).unwrap_or(true) {
+            best = Some((price, min));
+        }
+    }
+    best.ok_or(ArbError("empty book"))
+}
+
+fn scaled(text: &str, places: u32) -> Result<u64, ArbError> {
+    let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
+    if whole.is_empty() || !whole.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(ArbError("amount"));
+    }
+    let mut frac: String = frac.chars().take(places as usize).filter(|ch| ch.is_ascii_digit()).collect();
+    if frac.len() != text.split_once('.').map(|(_, rest)| rest.chars().filter(|ch| ch.is_ascii_digit()).count().min(places as usize)).unwrap_or(0) {
+        return Err(ArbError("amount"));
+    }
+    while frac.len() < places as usize {
+        frac.push('0');
+    }
+    let scale = 10_u64.checked_pow(places).ok_or(ArbError("amount"))?;
+    let major: u64 = whole.parse().map_err(|_| ArbError("amount"))?;
+    let minor: u64 = if frac.is_empty() { 0 } else { frac.parse().map_err(|_| ArbError("amount"))? };
+    major.checked_mul(scale).and_then(|value| value.checked_add(minor)).ok_or(ArbError("amount"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bisq_xmr_btc, cost_sats, discount_bps, spot_sats};
+
+    #[test]
+    fn a_cheap_ask_clears_and_the_live_shape_does_not() -> Result<(), String> {
+        let body = r#"{"xmr_btc":{"buys":[{"price":"0.00790232","min_amount":"0.007"}],"sells":[{"price":"0.00801578","min_amount":"0.01"},{"price":"0.00900000","min_amount":"0.02"}]}}"#;
+        let book = bisq_xmr_btc(body).map_err(|err| err.0.to_string())?;
+        if book.bid_sats != 790_232 || book.ask_sats != 801_578 || book.ask_min_atomic != 10_000_000_000 {
+            return Err(format!("{} {} {}", book.bid_sats, book.ask_sats, book.ask_min_atomic));
+        }
+        let spot = spot_sats(36_683, 46_911).map_err(|err| err.0.to_string())?;
+        let cost = cost_sats(book.ask_sats, 115);
+        if discount_bps(spot, cost) >= 1_000 {
+            return Err("live ask cleared".into());
+        }
+        if discount_bps(200, cost_sats(50, 0)) < 1_000 {
+            return Err("half price did not clear".into());
+        }
+        Ok(())
+    }
+}

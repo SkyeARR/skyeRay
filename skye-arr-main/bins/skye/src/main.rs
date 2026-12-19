@@ -639,19 +639,37 @@ fn resident_exit() -> i32 {
         .unwrap_or(200)
         .clamp(1, 400);
     let mut desk = resident::DeskLoop::new();
-    let mut reading = resident::Reading { pair: "xmr_btc", spot_sats: 0, bid_sats: 0, balance_sats: 0 };
+    let mut reading = resident::Reading {
+        pair: "xmr_btc",
+        spot_sats: 0,
+        bid_sats: 0,
+        ask_sats: 0,
+        btc_sats: 0,
+        eth_wei: 0,
+        sol_lamports: 0,
+        usdc_atomic: 0,
+        tx_sats: 0,
+        yield_bps: 0,
+    };
     let mut index = 0_u64;
     while index < ticks {
         gather(index, &mut reading);
         match desk.pass(&reading) {
             Ok(act) => {
                 println!(
-                    "pass={} pair={} spot={} bid={} balance={} act={act} broadcast=0",
+                    "pass={} pair={} spot={} bid={} ask={} btc={} eth={} sol={} usdc={} xmr=unscanned tx={} yield_bps={} range={} act={act} broadcast=0",
                     index + 1,
                     reading.pair,
                     reading.spot_sats,
                     reading.bid_sats,
-                    reading.balance_sats
+                    reading.ask_sats,
+                    reading.btc_sats,
+                    reading.eth_wei,
+                    reading.sol_lamports,
+                    reading.usdc_atomic,
+                    reading.tx_sats,
+                    reading.yield_bps,
+                    u8::from(resident::in_ten_percent(reading.yield_bps))
                 );
                 let _ = std::io::Write::flush(&mut std::io::stdout());
             }
@@ -674,23 +692,57 @@ fn resident_exit() -> i32 {
 }
 
 fn gather(index: u64, reading: &mut resident::Reading) {
-    match index % 3 {
+    match index % 8 {
         0 => {
             reading.pair = "xmr_btc";
             if let Some(spot) = kraken_spot() {
                 reading.spot_sats = spot;
+                if reading.tx_sats != 0 {
+                    reading.yield_bps = resident::yield_bps(reading.spot_sats, reading.tx_sats);
+                }
             }
         }
         1 => {
             reading.pair = "bisq";
-            if let Some(bid) = bisq_bid() {
+            if let Some(bid) = bisq_side("\"buys\"") {
                 reading.bid_sats = bid;
             }
         }
-        _ => {
+        2 => {
+            reading.pair = "book";
+            if let Some(ask) = kraken_book() {
+                reading.ask_sats = ask;
+            }
+        }
+        3 => {
             reading.pair = "btc";
-            if let Some(balance) = wallet_sats() {
-                reading.balance_sats = balance;
+            if let Some(balance) = btc_sats() {
+                reading.btc_sats = balance;
+            }
+        }
+        4 => {
+            reading.pair = "eth";
+            if let Some(wei) = eth_wei() {
+                reading.eth_wei = wei;
+            }
+        }
+        5 => {
+            reading.pair = "sol";
+            if let Some(lamports) = sol_lamports() {
+                reading.sol_lamports = lamports;
+            }
+        }
+        6 => {
+            reading.pair = "usdc";
+            if let Some(atomic) = usdc_atomic() {
+                reading.usdc_atomic = atomic;
+            }
+        }
+        _ => {
+            reading.pair = "trades";
+            if let Some(price) = latest_trade() {
+                reading.tx_sats = price;
+                reading.yield_bps = resident::yield_bps(reading.spot_sats, price);
             }
         }
     }
@@ -730,14 +782,95 @@ fn kraken_last(body: &str, pair: &str) -> Option<f64> {
     slice.get(..end)?.parse().ok()
 }
 
-fn bisq_bid() -> Option<u64> {
+fn curl_post(url: &str, body: &str) -> Option<String> {
+    let out = std::process::Command::new("curl")
+        .args(["-sS", "--max-time", "12", "-A", "skye/1", "-H", "content-type: application/json", "--data", body, url])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn bisq_side(side: &str) -> Option<u64> {
     let body = curl_body("https://markets.bisq.network/api/offers?market=xmr_btc")?;
-    let rest = body.get(body.find("\"buys\"")?..)?;
+    let rest = body.get(body.find(side)?..)?;
     let marker = "\"price\":\"";
     let start = rest.find(marker)? + marker.len();
     let slice = rest.get(start..)?;
     let end = slice.find('"')?;
     decimal_sats(slice.get(..end)?)
+}
+
+fn kraken_book() -> Option<u64> {
+    let body = curl_body("https://api.kraken.com/0/public/Ticker?pair=XMRXBT")?;
+    let rest = body.get(body.find("\"a\":[\"")?..)?;
+    let start = "\"a\":[\"".len();
+    let slice = rest.get(start..)?;
+    let end = slice.find('"')?;
+    decimal_sats(slice.get(..end)?)
+}
+
+fn btc_sats() -> Option<u64> {
+    const ADDRESS: &str = "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk";
+    let body = curl_body(&format!("https://mempool.emzy.de/api/address/{ADDRESS}"))?;
+    adapter_utxo::Esplora::confirmed_sats(&body).ok()
+}
+
+fn eth_wei() -> Option<u128> {
+    const ADDRESS: &str = "0x21f613f5a46c992724a1b98abe05429ec2a1e229";
+    let body = curl_post(
+        "https://ethereum-rpc.publicnode.com",
+        &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":["{ADDRESS}","latest"]}}"#),
+    )?;
+    json_result_hex(&body)
+}
+
+fn sol_lamports() -> Option<u64> {
+    const ADDRESS: &str = "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik";
+    let body = curl_post(
+        "https://solana-rpc.publicnode.com",
+        &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"getBalance","params":["{ADDRESS}"]}}"#),
+    )?;
+    let marker = "\"value\":";
+    let start = body.find(marker)? + marker.len();
+    let slice = body.get(start..)?.trim_start();
+    let end = slice.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(slice.len());
+    slice.get(..end)?.parse().ok()
+}
+
+fn usdc_atomic() -> Option<u64> {
+    const HOLDER: &str = "21f613f5a46c992724a1b98abe05429ec2a1e229";
+    const USDC: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+    let data = format!("0x70a08231{HOLDER:0>64}");
+    let body = curl_post(
+        "https://ethereum-rpc.publicnode.com",
+        &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{USDC}","data":"{data}"}},"latest"]}}"#),
+    )?;
+    let value = json_result_hex(&body)?;
+    u64::try_from(value).ok()
+}
+
+fn latest_trade() -> Option<u64> {
+    let body = curl_body("https://markets.bisq.network/api/trades?market=xmr_btc")?;
+    let marker = "\"price\":\"";
+    let start = body.find(marker)? + marker.len();
+    let slice = body.get(start..)?;
+    let end = slice.find('"')?;
+    decimal_sats(slice.get(..end)?)
+}
+
+fn json_result_hex(body: &str) -> Option<u128> {
+    let marker = "\"result\":\"";
+    let start = body.find(marker)? + marker.len();
+    let slice = body.get(start..)?;
+    let end = slice.find('"')?;
+    let text = slice.get(..end)?.trim_start_matches("0x");
+    if text.is_empty() {
+        return Some(0);
+    }
+    u128::from_str_radix(text, 16).ok()
 }
 
 fn decimal_sats(text: &str) -> Option<u64> {
@@ -752,12 +885,6 @@ fn decimal_sats(text: &str) -> Option<u64> {
     }
     let minor: u64 = minor_text.parse().ok()?;
     major.checked_mul(100_000_000)?.checked_add(minor)
-}
-
-fn wallet_sats() -> Option<u64> {
-    const ADDRESS: &str = "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk";
-    let body = curl_body(&format!("https://mempool.emzy.de/api/address/{ADDRESS}"))?;
-    adapter_utxo::Esplora::confirmed_sats(&body).ok()
 }
 
 fn session_exit() -> i32 {

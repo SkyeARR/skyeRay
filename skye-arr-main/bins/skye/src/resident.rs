@@ -22,8 +22,20 @@ pub(crate) struct Reading {
     pub spot_sats: u64,
     /// Best bid, satoshis per XMR. Zero when the book missed.
     pub bid_sats: u64,
-    /// Confirmed wallet balance in satoshis.
-    pub balance_sats: u64,
+    /// Best ask, satoshis per XMR. Zero when the book missed.
+    pub ask_sats: u64,
+    /// Confirmed Bitcoin balance in satoshis.
+    pub btc_sats: u64,
+    /// Ethereum balance in wei.
+    pub eth_wei: u128,
+    /// Solana balance in lamports.
+    pub sol_lamports: u64,
+    /// Mainnet USDC balance in atomic units.
+    pub usdc_atomic: u64,
+    /// Last seen trade, satoshis per XMR. Zero when no trade was read.
+    pub tx_sats: u64,
+    /// Trade versus spot, in basis points. Zero when there is no trade.
+    pub yield_bps: i64,
 }
 
 impl DeskLoop {
@@ -65,11 +77,12 @@ impl DeskLoop {
         }
         self.ticks = self.ticks.saturating_add(1);
         self.executions = self.executions.saturating_add(1);
-        let act = decide(reading.spot_sats, reading.bid_sats);
+        let act = decide(reading.spot_sats, reading.bid_sats, reading.yield_bps, reading.tx_sats != 0);
         self.last_act = act;
+        let range = u8::from(in_ten_percent(reading.yield_bps));
         self.journal.push(format!(
-            "pass={} pair={} spot={} bid={} balance={} act={act} broadcast=0",
-            self.ticks, reading.pair, reading.spot_sats, reading.bid_sats, reading.balance_sats
+            "pass={} pair={} spot={} bid={} ask={} btc={} eth={} sol={} usdc={} tx={} yield_bps={} range={range} act={act} broadcast=0",
+            self.ticks, reading.pair, reading.spot_sats, reading.bid_sats, reading.ask_sats, reading.btc_sats, reading.eth_wei, reading.sol_lamports, reading.usdc_atomic, reading.tx_sats, reading.yield_bps
         ));
         Ok(act)
     }
@@ -108,16 +121,33 @@ impl DeskLoop {
     }
 }
 
-/// `hold` when the price is missing, `lift` when the bid is through the 800 bps offer, otherwise `stand`.
-pub(crate) fn decide(spot_sats: u64, bid_sats: u64) -> &'static str {
+/// `hold` without a spot, `yield` when a trade is at least 10% from spot, `lift` when the bid is through the 800 bps offer, otherwise `stand`.
+pub(crate) fn decide(spot_sats: u64, bid_sats: u64, yield_bps: i64, saw_tx: bool) -> &'static str {
     if spot_sats == 0 {
         return "hold";
+    }
+    if saw_tx && in_ten_percent(yield_bps) {
+        return "yield";
     }
     let rate = spot_sats.saturating_mul(10_800) / 10_000;
     if bid_sats == 0 {
         return "stand";
     }
     if bid_sats >= rate { "lift" } else { "stand" }
+}
+
+/// True when a trade is at least 1000 bps from spot, either side.
+pub(crate) fn in_ten_percent(yield_bps: i64) -> bool {
+    yield_bps.unsigned_abs() >= 1_000
+}
+
+/// Trade price versus spot, in basis points of spot.
+pub(crate) fn yield_bps(spot_sats: u64, tx_sats: u64) -> i64 {
+    if spot_sats == 0 || tx_sats == 0 {
+        return 0;
+    }
+    let earned = i128::from(tx_sats) - i128::from(spot_sats);
+    i64::try_from(earned * 10_000 / i128::from(spot_sats)).unwrap_or(0)
 }
 
 /// Count tick lines and pass lines. A shutdown line is neither.
@@ -149,16 +179,20 @@ mod tests {
     #[test]
     fn a_pass_decides_from_the_reading_and_does_not_broadcast() {
         let mut desk = DeskLoop::new();
-        let hold = Reading { pair: "xmr_btc", spot_sats: 0, bid_sats: 0, balance_sats: 1 };
+        let hold = Reading { pair: "xmr_btc", spot_sats: 0, bid_sats: 0, ask_sats: 0, btc_sats: 1, eth_wei: 0, sol_lamports: 0, usdc_atomic: 0, tx_sats: 0, yield_bps: 0 };
         assert_eq!(desk.pass(&hold).ok(), Some("hold"));
-        let stand = Reading { pair: "xmr_btc", spot_sats: 100_000, bid_sats: 100_000, balance_sats: 1 };
+        let stand = Reading { pair: "xmr_btc", spot_sats: 100_000, bid_sats: 100_000, ask_sats: 101_000, btc_sats: 1, eth_wei: 2, sol_lamports: 3, usdc_atomic: 4, tx_sats: 100_500, yield_bps: 50 };
         assert_eq!(desk.pass(&stand).ok(), Some("stand"));
-        let lift = Reading { pair: "bisq", spot_sats: 100_000, bid_sats: 108_000, balance_sats: 1 };
+        let lift = Reading { pair: "bisq", spot_sats: 100_000, bid_sats: 108_000, ask_sats: 109_000, btc_sats: 1, eth_wei: 0, sol_lamports: 0, usdc_atomic: 0, tx_sats: 0, yield_bps: 0 };
         assert_eq!(desk.pass(&lift).ok(), Some("lift"));
+        let rich = Reading { pair: "trades", spot_sats: 100_000, bid_sats: 100_000, ask_sats: 101_000, btc_sats: 1, eth_wei: 0, sol_lamports: 0, usdc_atomic: 0, tx_sats: 112_000, yield_bps: 1_200 };
+        assert_eq!(desk.pass(&rich).ok(), Some("yield"));
+        assert!(in_ten_percent(yield_bps(100_000, 112_000)));
+        assert!(!in_ten_percent(50));
         desk.shutdown();
         assert!(desk.pass(&stand).is_err());
-        assert_eq!(replay(desk.journal()), 3);
-        assert!(desk.metrics().contains("skye_executions_total 3"));
+        assert_eq!(replay(desk.journal()), 4);
+        assert!(desk.metrics().contains("skye_executions_total 4"));
         assert!(desk.metrics().contains("skye_broadcasts_total 0"));
         assert!(desk.journal().iter().all(|line| line.contains("broadcast=0") || line == "shutdown"));
     }

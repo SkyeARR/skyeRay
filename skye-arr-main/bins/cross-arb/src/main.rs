@@ -945,8 +945,9 @@ fn offer() -> Result<(), String> {
         return Err(format!("balance {balance} does not cover a {reserve} sat miner fee"));
     }
     let spot_px = kraken_spot_sats()?;
+    let rate = cost_sats(spot_px, 800);
     let book = bisq_xmr_btc(&curl_get("https://markets.bisq.network/api/offers?market=xmr_btc")?).map_err(|err| err.0.to_string())?;
-    let lot = flat_offer(pay, spot_px).map_err(|err| err.0.to_string())?;
+    let lot = flat_offer(pay, rate).map_err(|err| err.0.to_string())?;
     let record = vault_xmr()?;
     let xmr = mainnet_address(&record.spend, &record.view).map_err(|err| err.0.to_string())?;
     let better = premium_bps(proceeds_sats(book.bid_sats, 115), spot_px);
@@ -954,7 +955,7 @@ fn offer() -> Result<(), String> {
     let done = tape(&curl_get("https://markets.bisq.network/api/trades?market=xmr_btc")?).map_err(|err| err.0.to_string())?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let age_h = now.saturating_sub(done.newest_s) / 3600;
-    println!("offer pay_sats={} receive_atomic={} rate_sats={spot_px} markup_bps=0 btc={ADDRESS} xmr={xmr} balance={balance} miner_reserve={reserve} versus_bisq_taker_bps={better} buyer_bid_sats={} tape_median_sats={} repeats={}/{} methods=block_chains:{}+instant:{} last_fill_h={age_h} collection={collection} answer=yes_or_no broadcast=0", lot.pay_sats, lot.receive_atomic, book.bid_sats, done.median_sats, done.repeats, done.fills, done.block_chains, done.instant);
+    println!("offer pay_sats={} receive_atomic={} rate_sats={rate} markup_bps=800 btc={ADDRESS} xmr={xmr} balance={balance} miner_reserve={reserve} versus_bisq_taker_bps={better} buyer_bid_sats={} tape_median_sats={} repeats={}/{} methods=block_chains:{}+instant:{} last_fill_h={age_h} collection={collection} answer=yes_or_no broadcast=0", lot.pay_sats, lot.receive_atomic, book.bid_sats, done.median_sats, done.repeats, done.fills, done.block_chains, done.instant);
     Ok(())
 }
 

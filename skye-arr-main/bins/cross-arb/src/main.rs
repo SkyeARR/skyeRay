@@ -911,6 +911,28 @@ fn parse_hex32(text: &str) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
+fn kraken_spot_sats() -> Result<u64, String> {
+    let raw = curl_get("https://api.kraken.com/0/public/Ticker?pair=XMRUSD,XXBTZUSD")?;
+    let value: Value = serde_json::from_str(&raw).map_err(|_| "kraken")?;
+    let xmr = value["result"]["XXMRZUSD"]["c"][0].as_str().ok_or("xmr usd")?;
+    let btc = value["result"]["XXBTZUSD"]["c"][0].as_str().ok_or("btc usd")?;
+    let xmr_cents = usd_cents(xmr.parse::<f64>().map_err(|_| "xmr usd")?)?;
+    let btc_usd = usd_whole(btc.parse::<f64>().map_err(|_| "btc usd")?)?;
+    spot_sats(xmr_cents, btc_usd).map_err(|err| err.0.to_string())
+}
+
+fn collection_state(id: &str) -> String {
+    let body = format!("{{\"filter\":{{\"timeType\":\"24h\",\"collections\":[\"{id}\"]}},\"start\":0,\"limit\":1}}");
+    let Ok(raw) = curl_post_json("https://open-api.unisat.io/v3/market/collection/auction/collection_statistic_list", &body) else {
+        return "unreachable".to_string();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return "unparsed".to_string();
+    };
+    let total = value["data"]["total"].as_u64().unwrap_or(0);
+    if total == 0 { "absent".to_string() } else { format!("listed={total}") }
+}
+
 fn offer() -> Result<(), String> {
     const ADDRESS: &str = "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk";
     let address_body = curl_get(&format!("https://mempool.emzy.de/api/address/{ADDRESS}"))?;
@@ -922,14 +944,14 @@ fn offer() -> Result<(), String> {
     if pay == 0 {
         return Err(format!("balance {balance} does not cover a {reserve} sat miner fee"));
     }
-    let spot: Value = serde_json::from_str(&curl_get("https://api.coingecko.com/api/v3/simple/price?ids=monero,bitcoin&vs_currencies=usd")?).map_err(|_| "spot")?;
-    let spot_px = spot_sats(usd_cents(spot["monero"]["usd"].as_f64().ok_or("xmr usd")?)?, usd_whole(spot["bitcoin"]["usd"].as_f64().ok_or("btc usd")?)?).map_err(|err| err.0.to_string())?;
+    let spot_px = kraken_spot_sats()?;
     let book = bisq_xmr_btc(&curl_get("https://markets.bisq.network/api/offers?market=xmr_btc")?).map_err(|err| err.0.to_string())?;
     let lot = flat_offer(pay, spot_px).map_err(|err| err.0.to_string())?;
     let record = vault_xmr()?;
     let xmr = mainnet_address(&record.spend, &record.view).map_err(|err| err.0.to_string())?;
     let better = premium_bps(proceeds_sats(book.bid_sats, 115), spot_px);
-    println!("offer pay_sats={} receive_atomic={} rate_sats={spot_px} markup_bps=0 btc={ADDRESS} xmr={xmr} balance={balance} miner_reserve={reserve} versus_bisq_taker_bps={better} answer=yes_or_no broadcast=0", lot.pay_sats, lot.receive_atomic);
+    let collection = collection_state("collection_f8c4d03a-bf8f-4d52-8d5f-aabfa18c577e");
+    println!("offer pay_sats={} receive_atomic={} rate_sats={spot_px} markup_bps=0 btc={ADDRESS} xmr={xmr} balance={balance} miner_reserve={reserve} versus_bisq_taker_bps={better} collection={collection} answer=yes_or_no broadcast=0", lot.pay_sats, lot.receive_atomic);
     Ok(())
 }
 

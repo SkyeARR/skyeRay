@@ -349,6 +349,15 @@ struct SwapQuote {
     expected: String,
     min: u64,
     expiry: u64,
+    fee_bps: u64,
+}
+
+/// Kept value divided by the fee. A 313 bps quote is about 31x, so it does not pass.
+fn worth_over_fee(fee_bps: u64) -> Option<u64> {
+    if fee_bps == 0 || fee_bps >= 10_000 {
+        return None;
+    }
+    Some((10_000 - fee_bps) / fee_bps)
 }
 
 fn fund() -> Result<(), String> {
@@ -356,62 +365,107 @@ fn fund() -> Result<(), String> {
     if signer.mainnet_address() != "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk" {
         return Err("vault key does not own the funded output".into());
     }
-    let tip = curl_first(&[
-        "https://blockstream.info/api/blocks/tip/hash",
+    let word = match curl_first(&[
         "https://mempool.space/api/blocks/tip/hash",
-    ])?;
-    let word = u64::from_str_radix(tip.get(..8).ok_or("tip")?, 16).map_err(|_| "tip")?;
+        "https://blockstream.info/api/blocks/tip/hash",
+    ]) {
+        Ok(tip) => u64::from_str_radix(tip.get(..8).unwrap_or("0"), 16).unwrap_or(0),
+        Err(err) => {
+            println!("tip unavailable {err}");
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|clock| clock.as_secs()).unwrap_or(1)
+        }
+    };
     let eth = "0x21f613f5a46c992724a1b98abe05429ec2a1e229";
     let sol = "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik";
-    let routes = [("ETH.ETH", eth), ("BASE.ETH", eth), ("AVAX.AVAX", eth), ("BSC.BNB", eth), ("SOL.SOL", sol)];
-    let only = std::env::args().nth(2);
-    let mut last = String::from("no open route");
+    let mut routes = [
+        ("ETH.ETH", eth),
+        ("BASE.ETH", eth),
+        ("AVAX.AVAX", eth),
+        ("BSC.BNB", eth),
+        ("SOL.SOL", sol),
+        ("ETH.USDC-0XA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48", eth),
+        ("BASE.USDC-0X833589FCD6EDB6E08F4C7C32D4F71B54BDA02913", eth),
+        ("SOL.USDC-EPJFWDD5AUFQSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", sol),
+    ];
+    shuffle_routes(&mut routes, word);
+    let order: Vec<&str> = routes.iter().map(|(asset, _)| *asset).collect();
+    println!("survey order={}", order.join(","));
+    let mut cover = 0_u64;
+    let mut best: Option<(String, String, SwapQuote)> = None;
     for (asset, dest) in routes {
-        if only.as_ref().is_some_and(|want| want != asset) {
-            continue;
-        }
-        let probe = match thor_quote(asset, dest, 12_000) {
-            Ok(quote) => quote,
-            Err(err) => {
-                println!("skip {asset} {err}");
-                last = err;
-                continue;
+        match thor_quote(asset, dest, 12_000) {
+            Ok(quote) => {
+                cover = cover.saturating_add(8);
+                let multiple = worth_over_fee(quote.fee_bps).unwrap_or(0);
+                println!("quote {asset} fee_bps={} worth_over_fee={multiple} expected={}", quote.fee_bps, quote.expected);
+                let better = best.as_ref().is_none_or(|(_, _, held)| quote.fee_bps < held.fee_bps);
+                if better {
+                    best = Some((asset.to_string(), dest.to_string(), quote));
+                }
             }
-        };
-        let span = 12_000_u64.saturating_sub(probe.min).max(1);
-        let pay = probe.min + (word % span);
-        let quote = match thor_quote(asset, dest, pay) {
-            Ok(quote) => quote,
             Err(err) => {
+                cover = cover.saturating_add(3);
                 println!("skip {asset} {err}");
-                last = err;
-                continue;
             }
-        };
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?.as_secs();
-        if quote.expiry <= now + 20 {
-            return Err("quote expired".into());
         }
-        let program = p2wpkh_program(&quote.inbound).map_err(|err| err.0.to_string())?;
-        let body = curl_first(&[
-            "https://blockstream.info/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo",
-            "https://mempool.space/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo",
-        ])?;
-        let rows: Value = serde_json::from_str(&body).map_err(|_| "utxo json")?;
-        let row = rows.as_array().and_then(|items| items.iter().max_by_key(|item| item["value"].as_u64().unwrap_or(0))).ok_or("no utxo")?;
-        let txid = unhex32(row["txid"].as_str().ok_or("txid")?)?;
-        let vout = u32::try_from(row["vout"].as_u64().ok_or("vout")?).map_err(|_| "vout")?;
-        let sats = row["value"].as_u64().ok_or("value")?;
-        let fee = 1_200_u64;
-        let raw = signer.pay_memo(&txid, vout, sats, &program, pay, fee, quote.memo.as_bytes()).map_err(|err| err.0.to_string())?;
-        let sent = curl_post_first(&hex(&raw), &["https://blockstream.info/api/tx", "https://mempool.space/api/tx"])?;
-        if sent.len() != 64 {
-            return Err(format!("mainnet rejected {sent}"));
-        }
-        println!("fund tx={sent} asset={asset} pay={pay} fee={fee} change={} inbound={} expected={} memo={}", sats - pay - fee, quote.inbound, quote.expected, quote.memo);
+    }
+    println!("coverage={cover} need=47");
+    if cover < 47 {
+        println!("broadcast=0 reason=survey coverage {cover} is under 47");
         return Ok(());
     }
-    Err(last)
+    let Some((asset, dest, probe)) = best else {
+        println!("broadcast=0 reason=no quote parsed");
+        return Ok(());
+    };
+    let Some(multiple) = worth_over_fee(probe.fee_bps) else {
+        println!("broadcast=0 reason={asset} fee_bps {} does not cover 47x", probe.fee_bps);
+        return Ok(());
+    };
+    if multiple < 47 {
+        println!("broadcast=0 reason={asset} keeps {multiple}x the fee, need 47x");
+        return Ok(());
+    }
+    let span = 12_000_u64.saturating_sub(probe.min).max(1);
+    let pay = probe.min + (word % span);
+    let quote = thor_quote(&asset, &dest, pay)?;
+    let sized = worth_over_fee(quote.fee_bps).unwrap_or(0);
+    if sized < 47 {
+        println!("broadcast=0 reason={asset} sized fee_bps {} keeps {sized}x", quote.fee_bps);
+        return Ok(());
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?.as_secs();
+    if quote.expiry <= now + 20 {
+        return Err("quote expired".into());
+    }
+    let program = p2wpkh_program(&quote.inbound).map_err(|err| err.0.to_string())?;
+    let body = curl_first(&[
+        "https://blockstream.info/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo",
+        "https://mempool.space/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo",
+    ])?;
+    let rows: Value = serde_json::from_str(&body).map_err(|_| "utxo json")?;
+    let row = rows.as_array().and_then(|items| items.iter().max_by_key(|item| item["value"].as_u64().unwrap_or(0))).ok_or("no utxo")?;
+    let txid = unhex32(row["txid"].as_str().ok_or("txid")?)?;
+    let vout = u32::try_from(row["vout"].as_u64().ok_or("vout")?).map_err(|_| "vout")?;
+    let sats = row["value"].as_u64().ok_or("value")?;
+    let fee = 1_200_u64;
+    let raw = signer.pay_memo(&txid, vout, sats, &program, pay, fee, quote.memo.as_bytes()).map_err(|err| err.0.to_string())?;
+    let sent = curl_post_first(&hex(&raw), &["https://blockstream.info/api/tx", "https://mempool.space/api/tx"])?;
+    if sent.len() != 64 {
+        return Err(format!("mainnet rejected {sent}"));
+    }
+    println!("fund tx={sent} asset={asset} pay={pay} fee={fee} worth_over_fee={sized} expected={}", quote.expected);
+    Ok(())
+}
+
+fn shuffle_routes(routes: &mut [(&str, &str)], mut word: u64) {
+    let mut index = routes.len();
+    while index > 1 {
+        index -= 1;
+        word = word.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let pick = (word as usize) % (index + 1);
+        routes.swap(index, pick);
+    }
 }
 
 fn thor_quote(asset: &str, destination: &str, amount: u64) -> Result<SwapQuote, String> {
@@ -424,6 +478,7 @@ fn thor_quote(asset: &str, destination: &str, amount: u64) -> Result<SwapQuote, 
         expected: data["expected_amount_out"].as_str().ok_or("expected")?.to_string(),
         min: data["recommended_min_amount_in"].as_str().ok_or("min")?.parse().map_err(|_| "min")?,
         expiry: data["expiry"].as_u64().ok_or("expiry")?,
+        fee_bps: json_u64(&data["fees"]["total_bps"]).ok_or("fee bps")?,
     })
 }
 
@@ -473,6 +528,10 @@ fn curl_post_json(url: &str, body: &str) -> Result<String, String> {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn json_u64(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse().ok()))
 }
 
 fn unhex32(text: &str) -> Result<[u8; 32], String> {
@@ -976,4 +1035,16 @@ fn b64_decode(text: &str) -> Result<Vec<u8>, String> {
         out.push((((b & 0xf) << 4) | (c >> 2)) as u8);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod decide {
+    use super::worth_over_fee;
+
+    #[test]
+    fn three_hundred_bps_is_not_forty_seven_times() {
+        assert_eq!(worth_over_fee(313), Some(30));
+        assert!(worth_over_fee(313).is_some_and(|multiple| multiple < 47));
+        assert!(worth_over_fee(200).is_some_and(|multiple| multiple >= 47));
+    }
 }

@@ -356,37 +356,62 @@ fn fund() -> Result<(), String> {
     if signer.mainnet_address() != "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk" {
         return Err("vault key does not own the funded output".into());
     }
-    match thor_text("ETH.ETH", "0x21f613f5a46c992724a1b98abe05429ec2a1e229", 18_000) {
-        Ok(_) => {}
-        Err(err) if err.contains("paused") => println!("eth paused=true"),
-        Err(err) => return Err(err),
-    }
-    let tip = curl_get("https://blockstream.info/api/blocks/tip/hash")?;
+    let tip = curl_first(&[
+        "https://blockstream.info/api/blocks/tip/hash",
+        "https://mempool.space/api/blocks/tip/hash",
+    ])?;
     let word = u64::from_str_radix(tip.get(..8).ok_or("tip")?, 16).map_err(|_| "tip")?;
-    let ceiling = thor_quote("SOL.SOL", "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik", 18_000)?;
-    let span = 18_000_u64.saturating_sub(ceiling.min).max(1);
-    let pay = ceiling.min + (word % span);
-    let quote = thor_quote("SOL.SOL", "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik", pay)?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?.as_secs();
-    if quote.expiry <= now + 20 {
-        return Err("quote expired".into());
+    let eth = "0x21f613f5a46c992724a1b98abe05429ec2a1e229";
+    let sol = "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik";
+    let routes = [("ETH.ETH", eth), ("BASE.ETH", eth), ("AVAX.AVAX", eth), ("BSC.BNB", eth), ("SOL.SOL", sol)];
+    let only = std::env::args().nth(2);
+    let mut last = String::from("no open route");
+    for (asset, dest) in routes {
+        if only.as_ref().is_some_and(|want| want != asset) {
+            continue;
+        }
+        let probe = match thor_quote(asset, dest, 12_000) {
+            Ok(quote) => quote,
+            Err(err) => {
+                println!("skip {asset} {err}");
+                last = err;
+                continue;
+            }
+        };
+        let span = 12_000_u64.saturating_sub(probe.min).max(1);
+        let pay = probe.min + (word % span);
+        let quote = match thor_quote(asset, dest, pay) {
+            Ok(quote) => quote,
+            Err(err) => {
+                println!("skip {asset} {err}");
+                last = err;
+                continue;
+            }
+        };
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?.as_secs();
+        if quote.expiry <= now + 20 {
+            return Err("quote expired".into());
+        }
+        let program = p2wpkh_program(&quote.inbound).map_err(|err| err.0.to_string())?;
+        let body = curl_first(&[
+            "https://blockstream.info/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo",
+            "https://mempool.space/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo",
+        ])?;
+        let rows: Value = serde_json::from_str(&body).map_err(|_| "utxo json")?;
+        let row = rows.as_array().and_then(|items| items.iter().max_by_key(|item| item["value"].as_u64().unwrap_or(0))).ok_or("no utxo")?;
+        let txid = unhex32(row["txid"].as_str().ok_or("txid")?)?;
+        let vout = u32::try_from(row["vout"].as_u64().ok_or("vout")?).map_err(|_| "vout")?;
+        let sats = row["value"].as_u64().ok_or("value")?;
+        let fee = 1_200_u64;
+        let raw = signer.pay_memo(&txid, vout, sats, &program, pay, fee, quote.memo.as_bytes()).map_err(|err| err.0.to_string())?;
+        let sent = curl_post_first(&hex(&raw), &["https://blockstream.info/api/tx", "https://mempool.space/api/tx"])?;
+        if sent.len() != 64 {
+            return Err(format!("mainnet rejected {sent}"));
+        }
+        println!("fund tx={sent} asset={asset} pay={pay} fee={fee} change={} inbound={} expected={} memo={}", sats - pay - fee, quote.inbound, quote.expected, quote.memo);
+        return Ok(());
     }
-    let program = p2wpkh_program(&quote.inbound).map_err(|err| err.0.to_string())?;
-    let body = curl_get("https://blockstream.info/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo")?;
-    let rows: Value = serde_json::from_str(&body).map_err(|_| "utxo json")?;
-    let row = rows.as_array().and_then(|items| items.first()).ok_or("no utxo")?;
-    let txid = unhex32(row["txid"].as_str().ok_or("txid")?)?;
-    let vout = u32::try_from(row["vout"].as_u64().ok_or("vout")?).map_err(|_| "vout")?;
-    let sats = row["value"].as_u64().ok_or("value")?;
-    let fee = 1_200_u64;
-    let raw = signer.pay_memo(&txid, vout, sats, &program, pay, fee, quote.memo.as_bytes()).map_err(|err| err.0.to_string())?;
-    let sent = curl_post("https://blockstream.info/api/tx", &hex(&raw))?;
-    if sent.len() != 64 {
-        return Err(format!("mainnet rejected {sent}"));
-    }
-    let change = sats - pay - fee;
-    println!("fund tx={sent} asset=SOL.SOL pay={pay} fee={fee} change={change} inbound={} expected={} memo={}", quote.inbound, quote.expected, quote.memo);
-    Ok(())
+    Err(last)
 }
 
 fn thor_quote(asset: &str, destination: &str, amount: u64) -> Result<SwapQuote, String> {
@@ -414,6 +439,30 @@ fn thor_text(asset: &str, destination: &str, amount: u64) -> Result<String, Stri
         return Err(text.to_string());
     }
     Ok(text.to_string())
+}
+
+fn curl_first(urls: &[&str]) -> Result<String, String> {
+    let mut last = String::from("no endpoint");
+    for url in urls {
+        match curl_get(url) {
+            Ok(body) if !body.is_empty() && !body.contains("Too Many Requests") => return Ok(body),
+            Ok(body) => last = body,
+            Err(err) => last = err,
+        }
+    }
+    Err(last)
+}
+
+fn curl_post_first(body: &str, urls: &[&str]) -> Result<String, String> {
+    let mut last = String::from("no broadcast endpoint");
+    for url in urls {
+        match curl_post(url, body) {
+            Ok(sent) if sent.len() == 64 => return Ok(sent),
+            Ok(sent) => last = sent,
+            Err(err) => last = err,
+        }
+    }
+    Err(last)
 }
 
 fn curl_post_json(url: &str, body: &str) -> Result<String, String> {

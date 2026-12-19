@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use cross_arb::{
     b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool,
-    exact_input_single, naur_delay_ms, naur_index, naur_size, pubkey, quote_round_trip, quote_token_out, sell_instructions,
+    exact_input_single, naur_delay_ms, naur_index, naur_size, p2wpkh_program, pubkey, quote_round_trip, quote_token_out, sell_instructions,
     sepolia_quote_call, settlement_tag, signed_transaction, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
@@ -30,6 +30,7 @@ fn main() {
         "run" => run(),
         "streak" => streak(),
         "btc" => btc(),
+        "fund" => fund(),
         "settle" => settle_only(),
         "pair" => pair(),
         "usdc" => usdc(),
@@ -340,6 +341,100 @@ fn btc() -> Result<(), String> {
     let one_tx = rate.saturating_mul(140);
     println!("btc height={height} address={ADDRESS} sats={sats} fee6={rate} one_tx_fee={one_tx} core={core} broadcast=0 reason=a fee-only spend cannot clear 10 percent and this process does not have the key");
     Ok(())
+}
+
+struct SwapQuote {
+    inbound: String,
+    memo: String,
+    expected: String,
+    min: u64,
+    expiry: u64,
+}
+
+fn fund() -> Result<(), String> {
+    let signer = SignetSigner::from_scalar(openssl_scalar("/tmp/vault-keys/bitcoin.pem")?).map_err(|err| err.0.to_string())?;
+    if signer.mainnet_address() != "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk" {
+        return Err("vault key does not own the funded output".into());
+    }
+    match thor_text("ETH.ETH", "0x21f613f5a46c992724a1b98abe05429ec2a1e229", 18_000) {
+        Ok(_) => {}
+        Err(err) if err.contains("paused") => println!("eth paused=true"),
+        Err(err) => return Err(err),
+    }
+    let tip = curl_get("https://blockstream.info/api/blocks/tip/hash")?;
+    let word = u64::from_str_radix(tip.get(..8).ok_or("tip")?, 16).map_err(|_| "tip")?;
+    let ceiling = thor_quote("SOL.SOL", "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik", 18_000)?;
+    let span = 18_000_u64.saturating_sub(ceiling.min).max(1);
+    let pay = ceiling.min + (word % span);
+    let quote = thor_quote("SOL.SOL", "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik", pay)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?.as_secs();
+    if quote.expiry <= now + 20 {
+        return Err("quote expired".into());
+    }
+    let program = p2wpkh_program(&quote.inbound).map_err(|err| err.0.to_string())?;
+    let body = curl_get("https://blockstream.info/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo")?;
+    let rows: Value = serde_json::from_str(&body).map_err(|_| "utxo json")?;
+    let row = rows.as_array().and_then(|items| items.first()).ok_or("no utxo")?;
+    let txid = unhex32(row["txid"].as_str().ok_or("txid")?)?;
+    let vout = u32::try_from(row["vout"].as_u64().ok_or("vout")?).map_err(|_| "vout")?;
+    let sats = row["value"].as_u64().ok_or("value")?;
+    let fee = 1_200_u64;
+    let raw = signer.pay_memo(&txid, vout, sats, &program, pay, fee, quote.memo.as_bytes()).map_err(|err| err.0.to_string())?;
+    let sent = curl_post("https://blockstream.info/api/tx", &hex(&raw))?;
+    if sent.len() != 64 {
+        return Err(format!("mainnet rejected {sent}"));
+    }
+    let change = sats - pay - fee;
+    println!("fund tx={sent} asset=SOL.SOL pay={pay} fee={fee} change={change} inbound={} expected={} memo={}", quote.inbound, quote.expected, quote.memo);
+    Ok(())
+}
+
+fn thor_quote(asset: &str, destination: &str, amount: u64) -> Result<SwapQuote, String> {
+    let text = thor_text(asset, destination, amount)?;
+    let value: Value = serde_json::from_str(&text).map_err(|_| text.clone())?;
+    let data = &value["data"];
+    Ok(SwapQuote {
+        inbound: data["inbound_address"].as_str().ok_or("inbound")?.to_string(),
+        memo: data["memo"].as_str().ok_or("memo")?.to_string(),
+        expected: data["expected_amount_out"].as_str().ok_or("expected")?.to_string(),
+        min: data["recommended_min_amount_in"].as_str().ok_or("min")?.parse().map_err(|_| "min")?,
+        expiry: data["expiry"].as_u64().ok_or("expiry")?,
+    })
+}
+
+fn thor_text(asset: &str, destination: &str, amount: u64) -> Result<String, String> {
+    let payload = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"quote_swap","arguments":{{"from_asset":"BTC.BTC","to_asset":"{asset}","amount":{amount},"destination":"{destination}"}}}}}}"#
+    );
+    let raw = curl_post_json("https://mcp.thorchain.org/mcp", &payload)?;
+    let data = raw.split("data: ").nth(1).ok_or("thor stream")?;
+    let outer: Value = serde_json::from_str(data.trim()).map_err(|_| "thor json")?;
+    let text = outer["result"]["content"][0]["text"].as_str().ok_or("thor text")?;
+    if outer["result"]["isError"].as_bool().unwrap_or(false) {
+        return Err(text.to_string());
+    }
+    Ok(text.to_string())
+}
+
+fn curl_post_json(url: &str, body: &str) -> Result<String, String> {
+    let out = Command::new("curl").args([
+        "-sS", "--max-time", "25", "-H", "content-type: application/json", "-H", "accept: application/json, text/event-stream", "--data", body, url,
+    ]).output().map_err(|err| err.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn unhex32(text: &str) -> Result<[u8; 32], String> {
+    if text.len() != 64 {
+        return Err("txid".into());
+    }
+    let mut out = [0_u8; 32];
+    for (index, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).map_err(|_| "txid")?;
+    }
+    Ok(out)
 }
 
 fn pair() -> Result<(), String> {

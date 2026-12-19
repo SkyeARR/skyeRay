@@ -9,7 +9,7 @@ mod signet;
 mod sol_signer;
 
 pub use evm::{erc20_approve, exact_input_single, permit2_approve, Eip1559, EvmSigner};
-pub use signet::{signet_address, SignetSigner};
+pub use signet::{p2wpkh_program, signet_address, SignetSigner};
 pub use sol_signer::SolanaSigner;
 use ed25519_dalek::VerifyingKey;
 use sha2::Sha256;

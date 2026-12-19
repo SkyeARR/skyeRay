@@ -75,8 +75,7 @@ impl Cache {
         self.refresh(tick);
         let tag = settlement_tag(&format!("{btc}|{eth}"), &format!("{sol}|{xmr}"));
         let base_raw = self.base_raw(keys, &tag);
-        let memo = format!("skye {btc} {eth} {sol} {xmr}");
-        let sol_raw = self.sol_raw(keys, &memo);
+        let sol_raw = self.sol_raw(keys, &tag);
         let btc_raw = self.btc_raw(keys, &tag);
         record(tick, "built", &format!(
             "btc={btc} eth={eth} sol={sol} xmr={xmr} base_bytes={} sol_bytes={} btc_bytes={} base_hex={} sol_b64={} btc_hex={}",
@@ -125,12 +124,12 @@ impl Cache {
         sign_base(&keys.base, self.nonce, tip, max_fee, tag).ok()
     }
 
-    fn sol_raw(&self, keys: &Keys, memo: &str) -> Option<Vec<u8>> {
+    fn sol_raw(&self, keys: &Keys, tag: &[u8; 32]) -> Option<Vec<u8>> {
         if self.sol_sent.is_some() {
             return None;
         }
         let hash = self.hash?;
-        sign_sol(&keys.sol, &keys.sol_owner, &hash, memo).ok()
+        sign_sol(&keys.sol, &keys.sol_owner, &hash, tag).ok()
     }
 
     fn btc_raw(&self, keys: &Keys, tag: &[u8; 32]) -> Option<Vec<u8>> {
@@ -207,12 +206,12 @@ fn sign_base(signer: &EvmSigner, nonce: u128, tip: u128, max_fee: u128, tag: &[u
     signer.sign(tx).map_err(|err| err.0.to_string())
 }
 
-fn sign_sol(signer: &SolanaSigner, owner: &[u8; 32], hash: &[u8; 32], memo: &str) -> Result<Vec<u8>, String> {
+fn sign_sol(signer: &SolanaSigner, owner: &[u8; 32], hash: &[u8; 32], tag: &[u8; 32]) -> Result<Vec<u8>, String> {
     let program = cross_arb::pubkey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr").map_err(|err| err.0.to_string())?;
     let ix = Instruction {
         program,
         accounts: vec![AccountMeta { pubkey: *owner, signer: true, writable: true }],
-        data: memo.as_bytes().to_vec(),
+        data: tag.to_vec(),
     };
     let message = compile_message(owner, &[ix], hash).map_err(|err| err.0.to_string())?;
     Ok(signed_transaction(&signer.sign(&message), &message))

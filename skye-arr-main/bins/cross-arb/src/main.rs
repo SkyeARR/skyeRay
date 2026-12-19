@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use cross_arb::{
     b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool,
-    exact_input_single, naur_delay_ms, naur_index, naur_size, p2wpkh_program, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, sell_instructions,
+    exact_input_single, naur_delay_ms, naur_index, naur_size, p2wpkh_program, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
     sepolia_quote_call, settlement_tag, signed_transaction, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
@@ -35,6 +35,7 @@ fn main() {
         "pair" => pair(),
         "usdc" => usdc(),
         "engine" => engine(),
+        "basis" => basis(),
         "xmr" => xmr(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
@@ -701,6 +702,69 @@ fn base_quantity_to(method: &str, params: &str) -> Result<u128, String> {
         r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#
     ))?;
     uint_word(&body)
+}
+
+fn basis() -> Result<(), String> {
+    const BTC_USD: &str = "0x64c911996D3c6aC71f9b455B1E8E7266BcbD848F";
+    const QUOTER: &str = "0x3d4e44Eb1374240CE5F1B871ab261CD16335B76a";
+    const ROUTER: &str = "0x2626664c2603336E57B271c5C0b26F421741e481";
+    const WETH: &str = "0x4200000000000000000000000000000000000006";
+    const USDC: &str = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/vault-keys/ethereum.pem")?).map_err(|err| err.0.to_string())?;
+    let from = signer.address();
+    if from != "0x21f613f5a46c992724a1b98abe05429ec2a1e229" {
+        return Err("vault ethereum key does not match the funded address".into());
+    }
+    let balance = base_quantity_to("eth_getBalance", &format!("[\"{from}\",\"latest\"]"))?;
+    let spend = balance.saturating_sub(20_000_000_000_000);
+    let btc = chainlink_answer(BTC_USD)?;
+    let paid = 12_930_u128;
+    let target = basis_target_usdc(paid, btc);
+    let quoted = base_word(QUOTER, &quote_exact_input(WETH, USDC, spend, 100))?;
+    let data = exact_input_single(WETH, USDC, 100, &from, spend, target);
+    if !basis_clears(paid, btc, quoted) {
+        println!("basis paid_sats={paid} btc_usd_e8={btc} spend_wei={spend} quoted_usdc={quoted} target_usdc={target} built={} router={ROUTER} broadcast=0 reason=exit is under the entry basis plus 10 percent", data.len());
+        return Ok(());
+    }
+    let price = base_quantity("eth_gasPrice")?;
+    let nonce = base_quantity_to("eth_getTransactionCount", &format!("[\"{from}\",\"latest\"]"))?;
+    let raw = signer.sign(Eip1559 {
+        chain_id: 8_453,
+        nonce,
+        tip: price,
+        max_fee: price.saturating_mul(2),
+        gas: 250_000,
+        to: ROUTER,
+        value: spend,
+        data: &data,
+    }).map_err(|err| err.0.to_string())?;
+    let body = rpc("https://base-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
+        hex(&raw)
+    ))?;
+    let parsed: Value = serde_json::from_str(&body).map_err(|_| "base send")?;
+    if let Some(message) = parsed["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    println!("basis tx={} quoted_usdc={quoted} target_usdc={target}", parsed["result"].as_str().unwrap_or(""));
+    Ok(())
+}
+
+fn chainlink_answer(feed: &str) -> Result<u128, String> {
+    let body = rpc("https://base-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{feed}","data":"0xfeaf968c"}},"latest"]}}"#
+    ))?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "feed json")?;
+    if let Some(message) = value["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    let text = value["result"].as_str().ok_or("feed")?.trim_start_matches("0x");
+    let word = text.get(64..128).ok_or("feed word")?;
+    let answer = u128::from_str_radix(word, 16).map_err(|_| "feed")?;
+    if !(100_000_000_000..=50_000_000_000_000).contains(&answer) {
+        return Err(format!("btc feed {answer} is outside 1000 to 500000 dollars"));
+    }
+    Ok(answer)
 }
 
 fn xmr() -> Result<(), String> {

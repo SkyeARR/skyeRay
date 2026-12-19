@@ -111,6 +111,19 @@ pub fn round_trip_clears(amount_in: u128, amount_back: u128, gas_wei: u128) -> b
     let cost = amount_in.saturating_add(gas_wei);
     amount_back.saturating_mul(100) >= cost.saturating_mul(110)
 }
+
+/// USDC (6 decimals) that repays the sats spent, plus 10%, at a BTC/USD price with 8 decimals.
+#[must_use]
+pub fn basis_target_usdc(paid_sats: u128, btc_usd_e8: u128) -> u128 {
+    paid_sats.saturating_mul(btc_usd_e8) / 10_000_000_000 * 110 / 100
+}
+
+/// True when the quoted USDC covers that target.
+#[must_use]
+pub fn basis_clears(paid_sats: u128, btc_usd_e8: u128, usdc_e6: u128) -> bool {
+    let target = basis_target_usdc(paid_sats, btc_usd_e8);
+    target > 0 && usdc_e6 >= target
+}
 /// `approve(address,uint256)` for an ERC-20 allowance.
 #[must_use]
 pub fn erc20_approve(spender: &str, amount: u128) -> Vec<u8> {
@@ -241,7 +254,7 @@ fn hex_bytes(text: &str) -> Result<Vec<u8>, ArbError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{erc20_transfer, exact_input_single, quote_exact_input, round_trip_clears, selector, Eip1559, EvmSigner};
+    use super::{basis_clears, basis_target_usdc, erc20_transfer, exact_input_single, quote_exact_input, round_trip_clears, selector, Eip1559, EvmSigner};
 
     #[test]
     fn router_selector_is_the_published_one() -> Result<(), String> {
@@ -296,6 +309,10 @@ mod tests {
         }
         if round_trip_clears(1_000, 999, 0) || !round_trip_clears(1_000, 1_200, 0) {
             return Err("gate".into());
+        }
+        let target = basis_target_usdc(11_730, 4_666_199_961_939);
+        if basis_clears(11_730, 4_666_199_961_939, target - 1) || !basis_clears(11_730, 4_666_199_961_939, target) {
+            return Err(format!("basis {target}"));
         }
         Ok(())
     }

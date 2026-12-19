@@ -8,7 +8,7 @@ mod evm;
 mod signet;
 mod sol_signer;
 
-pub use evm::{erc20_approve, erc20_transfer, exact_input_single, permit2_approve, quote_exact_input, round_trip_clears, Eip1559, EvmSigner};
+pub use evm::{basis_clears, basis_target_usdc, erc20_approve, erc20_transfer, exact_input_single, permit2_approve, quote_exact_input, round_trip_clears, Eip1559, EvmSigner};
 pub use signet::{p2wpkh_program, signet_address, SignetSigner};
 pub use sol_signer::SolanaSigner;
 use ed25519_dalek::VerifyingKey;

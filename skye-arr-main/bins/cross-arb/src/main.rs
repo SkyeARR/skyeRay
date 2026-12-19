@@ -14,7 +14,7 @@ use sha2::Digest as _;
 
 use cross_arb::{
     b58_encode, bisq_xmr_btc, buy_floor, buy_instructions, clears_ten_percent, compile_message, cost_sats, decode_pool, discount_bps,
-    exact_input_single, inbound_is_ours, mainnet_address, maker_round_bps, naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, premium_bps, proceeds_sats, public_keys, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
+    exact_input_single, inbound_is_ours, mainnet_address, maker_round_bps, naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, premium_bps, proceeds_sats, public_keys, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions, flat_offer,
     sepolia_quote_call, settlement_tag, sign as clsag_sign, signed_transaction, spot_sats, stagenet_address, ten_percent_floor, verify as clsag_verify, ClsagJob, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
@@ -42,9 +42,10 @@ fn main() {
         "basis" => basis(),
         "xmr" => xmr(),
         "p2p" => p2p(),
+        "offer" => offer(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
-        _ => Err("use quote, verify, run, streak, btc, fund, own, sol, engine, basis, pair, usdc, xmr, p2p, build-buy, or build-sell".into()),
+        _ => Err("use quote, verify, run, streak, btc, fund, own, sol, engine, basis, pair, usdc, xmr, p2p, offer, build-buy, or build-sell".into()),
     };
     if let Err(err) = result {
         eprintln!("{err}");
@@ -908,6 +909,28 @@ fn parse_hex32(text: &str) -> Result<[u8; 32], String> {
         index += 1;
     }
     Ok(out)
+}
+
+fn offer() -> Result<(), String> {
+    const ADDRESS: &str = "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk";
+    let address_body = curl_get(&format!("https://mempool.emzy.de/api/address/{ADDRESS}"))?;
+    let balance = adapter_utxo::Esplora::confirmed_sats(&address_body).map_err(|err| err.0)?;
+    let fees = curl_get("https://mempool.emzy.de/api/fee-estimates")?;
+    let rate = adapter_utxo::Esplora::fee_sat_vb(&fees, "6").map_err(|err| err.0)?;
+    let reserve = rate.saturating_mul(140);
+    let pay = balance.saturating_sub(reserve);
+    if pay == 0 {
+        return Err(format!("balance {balance} does not cover a {reserve} sat miner fee"));
+    }
+    let spot: Value = serde_json::from_str(&curl_get("https://api.coingecko.com/api/v3/simple/price?ids=monero,bitcoin&vs_currencies=usd")?).map_err(|_| "spot")?;
+    let spot_px = spot_sats(usd_cents(spot["monero"]["usd"].as_f64().ok_or("xmr usd")?)?, usd_whole(spot["bitcoin"]["usd"].as_f64().ok_or("btc usd")?)?).map_err(|err| err.0.to_string())?;
+    let book = bisq_xmr_btc(&curl_get("https://markets.bisq.network/api/offers?market=xmr_btc")?).map_err(|err| err.0.to_string())?;
+    let lot = flat_offer(pay, spot_px).map_err(|err| err.0.to_string())?;
+    let record = vault_xmr()?;
+    let xmr = mainnet_address(&record.spend, &record.view).map_err(|err| err.0.to_string())?;
+    let better = premium_bps(proceeds_sats(book.bid_sats, 115), spot_px);
+    println!("offer pay_sats={} receive_atomic={} rate_sats={spot_px} markup_bps=0 btc={ADDRESS} xmr={xmr} balance={balance} miner_reserve={reserve} versus_bisq_taker_bps={better} answer=yes_or_no broadcast=0", lot.pay_sats, lot.receive_atomic);
+    Ok(())
 }
 
 fn p2p() -> Result<(), String> {

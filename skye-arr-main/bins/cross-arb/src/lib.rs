@@ -14,7 +14,7 @@ mod sol_signer;
 
 pub use evm::{basis_clears, basis_target_usdc, erc20_approve, erc20_transfer, exact_input_single, permit2_approve, quote_exact_input, round_trip_clears, Eip1559, EvmSigner};
 pub use monero::{mainnet_address, one_time_output, public_keys, stagenet_address};
-pub use p2p::{bisq_xmr_btc, cost_sats, discount_bps, maker_round_bps, premium_bps, proceeds_sats, spot_sats};
+pub use p2p::{bisq_xmr_btc, cost_sats, discount_bps, flat_offer, maker_round_bps, premium_bps, proceeds_sats, spot_sats};
 pub use signet::{htlc_script, inbound_is_ours, p2wpkh_program, signet_address, SignetSigner, FOREIGN_VAULT};
 pub use sol_signer::SolanaSigner;
 use ed25519_dalek::VerifyingKey;

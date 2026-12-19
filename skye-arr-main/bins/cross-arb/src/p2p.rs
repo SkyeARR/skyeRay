@@ -62,6 +62,23 @@ pub fn maker_round_bps(spot_sats: u64) -> i64 {
     premium_bps(cost_sats(buy, 15), proceeds_sats(sell, 15))
 }
 
+/// A published lot. The rate is spot. Nothing is added to the price.
+pub struct FlatOffer {
+    pub pay_sats: u64,
+    pub receive_atomic: u64,
+}
+
+/// Bitcoin offered for XMR at `spot_sats` per XMR. The atomic amount is truncated, so the seller never receives less than the rate by a whole satoshi.
+pub fn flat_offer(pay_sats: u64, spot_sats: u64) -> Result<FlatOffer, ArbError> {
+    if pay_sats == 0 || spot_sats == 0 {
+        return Err(ArbError("offer"));
+    }
+    let receive = u128::from(pay_sats).saturating_mul(1_000_000_000_000) / u128::from(spot_sats);
+    if receive == 0 || receive > u128::from(u64::MAX) {
+        return Err(ArbError("offer"));
+    }
+    Ok(FlatOffer { pay_sats, receive_atomic: receive as u64 })
+}
 /// Positive when `cost` is below `spot`, in basis points.
 pub fn discount_bps(spot: u64, cost: u64) -> i64 {
     if spot == 0 {
@@ -115,7 +132,7 @@ fn scaled(text: &str, places: u32) -> Result<u64, ArbError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bisq_xmr_btc, cost_sats, discount_bps, maker_round_bps, premium_bps, proceeds_sats, spot_sats};
+    use super::{bisq_xmr_btc, cost_sats, discount_bps, flat_offer, maker_round_bps, premium_bps, proceeds_sats, spot_sats};
 
     #[test]
     fn a_cheap_ask_clears_and_the_live_shape_does_not() -> Result<(), String> {
@@ -136,6 +153,11 @@ mod tests {
         }
         if discount_bps(200, cost_sats(50, 0)) < 1_000 {
             return Err("half price did not clear".into());
+        }
+        let offer = flat_offer(100_000, spot).map_err(|err| err.0.to_string())?;
+        let back = u128::from(offer.pay_sats) * 1_000_000_000_000 / u128::from(offer.receive_atomic);
+        if back < u128::from(spot) || back - u128::from(spot) > 1 {
+            return Err(format!("rate drifted {back}"));
         }
         Ok(())
     }

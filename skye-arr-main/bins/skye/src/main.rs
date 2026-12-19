@@ -668,16 +668,16 @@ fn resident_exit() -> i32 {
         let quote = tape_book.fetch();
         let signed = if let Some(quote) = quote.as_ref() {
             if let Some(keys) = keys.as_ref() {
-                if quote.btc_d != 0 || quote.eth_d != 0 || quote.sol_d != 0 || quote.xmr_d != 0 || index == 0 {
+                if quote.btc_d != 0 || quote.eth_d != 0 || quote.sol_d != 0 || quote.xmr_d != 0 || quote.prints != 0 {
                     chain.sign(keys, index, &quote.text[0], &quote.text[1], &quote.text[2], &quote.text[3])
                 } else {
-                    seal::Signed { base_bytes: 0, sol_bytes: 0, btc_bytes: 0 }
+                    seal::Signed { base_bytes: 0, sol_bytes: 0, btc_bytes: 0, broadcast: 0, note: "no feed movement; completion is a changed last trade or a higher trade count".into() }
                 }
             } else {
-                seal::Signed { base_bytes: 0, sol_bytes: 0, btc_bytes: 0 }
+                seal::Signed { base_bytes: 0, sol_bytes: 0, btc_bytes: 0, broadcast: 0, note: "signers did not load; completion is the vault pem files".into() }
             }
         } else {
-            seal::Signed { base_bytes: 0, sol_bytes: 0, btc_bytes: 0 }
+            seal::Signed { base_bytes: 0, sol_bytes: 0, btc_bytes: 0, broadcast: 0, note: "ticker missed; completion is a Kraken ticker response".into() }
         };
         if let Some(quote) = &quote {
             if quote.btc != 0 {
@@ -706,7 +706,7 @@ fn resident_exit() -> i32 {
             Ok(act) => {
                 if let Some(quote) = &quote {
                     println!(
-                        "pass={} btc={} btc_d={} eth={} eth_d={} sol={} sol_d={} xmr={} xmr_d={} prints={} base_bytes={} sol_bytes={} btc_bytes={} debug={} act={act} broadcast=0",
+                        "pass={} btc={} btc_d={} eth={} eth_d={} sol={} sol_d={} xmr={} xmr_d={} prints={} base_bytes={} sol_bytes={} btc_bytes={} debug={} act={act} broadcast={} {}",
                         index + 1,
                         quote.text[0],
                         money(quote.btc_d),
@@ -720,10 +720,12 @@ fn resident_exit() -> i32 {
                         signed.base_bytes,
                         signed.sol_bytes,
                         signed.btc_bytes,
-                        reading.debug
+                        reading.debug,
+                        signed.broadcast,
+                        signed.note
                     );
                 } else {
-                    println!("pass={} tape=miss debug=miss base_bytes=0 sol_bytes=0 btc_bytes=0 act={act} broadcast=0", index + 1);
+                    println!("pass={} tape=miss debug=miss base_bytes=0 sol_bytes=0 btc_bytes=0 act={act} broadcast=0 {}", index + 1, signed.note);
                 }
                 let _ = std::io::Write::flush(&mut std::io::stdout());
             }

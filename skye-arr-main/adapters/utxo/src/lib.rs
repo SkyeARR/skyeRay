@@ -6,6 +6,10 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod utxo_rpc_adapter;
+pub mod esplora;
+
+pub use esplora::core_cookie;
+pub use esplora::Esplora;
 
 pub use utxo_rpc_adapter::VERSION;
 pub use utxo_rpc_adapter::RpcPolicy;

@@ -7,6 +7,8 @@
 
 use std::process::Command;
 
+use adapter_utxo::RpcTransport;
+
 use serde_json::Value;
 
 use cross_arb::{
@@ -27,12 +29,13 @@ fn main() {
         "verify" => verify(),
         "run" => run(),
         "streak" => streak(),
+        "btc" => btc(),
         "pair" => pair(),
         "usdc" => usdc(),
         "xmr" => xmr(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
-        _ => Err("use quote, verify, run, streak, pair, usdc, xmr, build-buy, or build-sell".into()),
+        _ => Err("use quote, verify, run, streak, btc, pair, usdc, xmr, build-buy, or build-sell".into()),
     };
     if let Err(err) = result {
         eprintln!("{err}");
@@ -288,6 +291,25 @@ fn scrub(secret: &str, text: String) -> String {
     } else {
         text.replace(secret, "[key]")
     }
+}
+
+fn btc() -> Result<(), String> {
+    let core = match adapter_utxo::core_cookie() {
+        Ok(path) => format!("cookie={path}"),
+        Err(err) => err.0,
+    };
+    if adapter_utxo::Esplora::network("ethereum").is_ok() || adapter_utxo::Esplora::network("solana").is_ok() {
+        return Err("ethereum or solana was accepted as bitcoin".into());
+    }
+    let esplora = adapter_utxo::Esplora::network("mainnet").map_err(|err| err.0)?;
+    let height = esplora.block_height(std::time::Duration::from_secs(20)).map_err(|err| err.0)?;
+    const ADDRESS: &str = "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk";
+    let sats = esplora.address_balance(ADDRESS, std::time::Duration::from_secs(20)).map_err(|err| err.0)?;
+    let fees = curl_get("https://blockstream.info/api/fee-estimates")?;
+    let rate = adapter_utxo::Esplora::fee_sat_vb(&fees, "6").map_err(|err| err.0)?;
+    let one_tx = rate.saturating_mul(140);
+    println!("btc height={height} address={ADDRESS} sats={sats} fee6={rate} one_tx_fee={one_tx} core={core} broadcast=0 reason=a fee-only spend cannot clear 10 percent and this process does not have the key");
+    Ok(())
 }
 
 fn pair() -> Result<(), String> {

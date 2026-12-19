@@ -15,7 +15,7 @@ use sha2::Digest as _;
 use cross_arb::{
     b58_encode, bisq_xmr_btc, buy_floor, buy_instructions, clears_ten_percent, compile_message, cost_sats, decode_pool, discount_bps,
     exact_input_single, inbound_is_ours, mainnet_address, maker_round_bps, naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, premium_bps, proceeds_sats, public_keys, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions, flat_offer,
-    sepolia_quote_call, settlement_tag, sign as clsag_sign, signed_transaction, spot_sats, stagenet_address, ten_percent_floor, verify as clsag_verify, ClsagJob, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
+    sepolia_quote_call, settlement_tag, sign as clsag_sign, signed_transaction, spot_sats, stagenet_address, tape, ten_percent_floor, verify as clsag_verify, ClsagJob, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
 
@@ -951,7 +951,10 @@ fn offer() -> Result<(), String> {
     let xmr = mainnet_address(&record.spend, &record.view).map_err(|err| err.0.to_string())?;
     let better = premium_bps(proceeds_sats(book.bid_sats, 115), spot_px);
     let collection = collection_state("collection_f8c4d03a-bf8f-4d52-8d5f-aabfa18c577e");
-    println!("offer pay_sats={} receive_atomic={} rate_sats={spot_px} markup_bps=0 btc={ADDRESS} xmr={xmr} balance={balance} miner_reserve={reserve} versus_bisq_taker_bps={better} collection={collection} answer=yes_or_no broadcast=0", lot.pay_sats, lot.receive_atomic);
+    let done = tape(&curl_get("https://markets.bisq.network/api/trades?market=xmr_btc")?).map_err(|err| err.0.to_string())?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let age_h = now.saturating_sub(done.newest_s) / 3600;
+    println!("offer pay_sats={} receive_atomic={} rate_sats={spot_px} markup_bps=0 btc={ADDRESS} xmr={xmr} balance={balance} miner_reserve={reserve} versus_bisq_taker_bps={better} buyer_bid_sats={} tape_median_sats={} repeats={}/{} methods=block_chains:{}+instant:{} last_fill_h={age_h} collection={collection} answer=yes_or_no broadcast=0", lot.pay_sats, lot.receive_atomic, book.bid_sats, done.median_sats, done.repeats, done.fills, done.block_chains, done.instant);
     Ok(())
 }
 

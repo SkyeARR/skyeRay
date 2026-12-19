@@ -87,6 +87,54 @@ pub fn discount_bps(spot: u64, cost: u64) -> i64 {
     ((i128::from(spot) - i128::from(cost)) * 10_000 / i128::from(spot)) as i64
 }
 
+/// Fills that already happened, not resting offers.
+pub struct Tape {
+    /// Trades in the document.
+    pub fills: usize,
+    /// Fills within 100 bps of the median. More than one means the price was paid again.
+    pub repeats: usize,
+    /// Median satoshis per XMR.
+    pub median_sats: u64,
+    /// Newest trade, unix seconds.
+    pub newest_s: u64,
+    /// Fills settled on chain.
+    pub block_chains: usize,
+    /// Fills settled by the instant chain method.
+    pub instant: usize,
+}
+
+/// Median price and how many fills repeated it. Bisq does not name the buyer.
+pub fn tape(body: &str) -> Result<Tape, ArbError> {
+    let value: Value = serde_json::from_str(body).map_err(|_| ArbError("tape"))?;
+    let rows = value.as_array().ok_or(ArbError("tape"))?;
+    if rows.is_empty() {
+        return Err(ArbError("tape"));
+    }
+    let mut prices = Vec::new();
+    let mut newest = 0_u64;
+    let mut block_chains = 0_usize;
+    let mut instant = 0_usize;
+    for row in rows {
+        prices.push(scaled(row["price"].as_str().ok_or(ArbError("tape"))?, 8)?);
+        let when = json_u64(&row["trade_date"]).unwrap_or(0);
+        let secs = if when > 1_000_000_000_000 { when / 1000 } else { when };
+        newest = newest.max(secs);
+        match row["payment_method"].as_str().unwrap_or("") {
+            "BLOCK_CHAINS" => block_chains += 1,
+            "BLOCK_CHAINS_INSTANT" => instant += 1,
+            _ => {}
+        }
+    }
+    prices.sort_unstable();
+    let median = prices[prices.len() / 2];
+    let repeats = prices.iter().filter(|price| premium_bps(median, **price).unsigned_abs() <= 100).count();
+    Ok(Tape { fills: prices.len(), repeats, median_sats: median, newest_s: newest, block_chains, instant })
+}
+
+fn json_u64(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+}
+
 fn extreme(rows: &[Value], highest: bool) -> Result<u64, ArbError> {
     let mut best: Option<u64> = None;
     for row in rows {
@@ -132,7 +180,7 @@ fn scaled(text: &str, places: u32) -> Result<u64, ArbError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bisq_xmr_btc, cost_sats, discount_bps, flat_offer, maker_round_bps, premium_bps, proceeds_sats, spot_sats};
+    use super::{bisq_xmr_btc, cost_sats, discount_bps, flat_offer, maker_round_bps, premium_bps, proceeds_sats, spot_sats, tape};
 
     #[test]
     fn a_cheap_ask_clears_and_the_live_shape_does_not() -> Result<(), String> {
@@ -158,6 +206,10 @@ mod tests {
         let back = u128::from(offer.pay_sats) * 1_000_000_000_000 / u128::from(offer.receive_atomic);
         if back < u128::from(spot) || back - u128::from(spot) > 1 {
             return Err(format!("rate drifted {back}"));
+        }
+        let filled = tape(r#"[{"price":"0.00780000","amount":"1","volume":"0.0078","payment_method":"BLOCK_CHAINS","trade_date":1797321600000},{"price":"0.00781000","amount":"1","volume":"0.0078","payment_method":"BLOCK_CHAINS_INSTANT","trade_date":1797321700000},{"price":"0.00990000","amount":"0.1","volume":"0.001","payment_method":"BLOCK_CHAINS","trade_date":1797321500000}]"#).map_err(|err| err.0.to_string())?;
+        if filled.fills != 3 || filled.repeats != 2 || filled.block_chains != 2 || filled.instant != 1 || filled.newest_s != 1_797_321_700 {
+            return Err(format!("tape {} {} {}", filled.fills, filled.repeats, filled.newest_s));
         }
         Ok(())
     }

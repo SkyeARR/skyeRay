@@ -15,7 +15,7 @@ use sha2::Digest as _;
 use cross_arb::{
     b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool,
     exact_input_single, inbound_is_ours, mainnet_address, naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, public_keys, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
-    sepolia_quote_call, settlement_tag, signed_transaction, stagenet_address, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
+    sepolia_quote_call, settlement_tag, sign as clsag_sign, signed_transaction, stagenet_address, ten_percent_floor, verify as clsag_verify, ClsagJob, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
 
@@ -920,8 +920,31 @@ fn xmr() -> Result<(), String> {
         Ok(tip) => tip.to_string(),
         Err(err) => format!("unavailable {err}"),
     };
-    println!("xmr net=mainnet address={} height={height} tx_pub={} one_time={} broadcast=0 reason=output key is built and no input ring has been scanned", record.address, hex(&tx_pub), hex(&once));
+    println!("xmr net=mainnet address={} height={height} tx_pub={} one_time={} clsag={} broadcast=0 reason=output key is built and no input ring has been scanned", record.address, hex(&tx_pub), hex(&once), clsag_probe()?);
     Ok(())
+}
+
+fn clsag_probe() -> Result<&'static str, String> {
+    use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
+    use curve25519_dalek::edwards::EdwardsPoint;
+    use curve25519_dalek::scalar::Scalar;
+    use curve25519_dalek::traits::Identity;
+    let point = |scalar: Scalar| (&scalar * ED25519_BASEPOINT_TABLE).compress().to_bytes();
+    let spend = Scalar::from(11_u64);
+    let blind = Scalar::from(5_u64);
+    let keys = [point(Scalar::from(2_u64)), point(spend), point(Scalar::from(3_u64))];
+    let commits = [point(Scalar::from(7_u64)), point(blind), point(Scalar::from(9_u64))];
+    let offset = EdwardsPoint::identity().compress().to_bytes();
+    let message = [4_u8; 32];
+    let seed = [8_u8; 32];
+    let spend_b = spend.to_bytes();
+    let blind_b = blind.to_bytes();
+    let sig = clsag_sign(ClsagJob { message: &message, spend: &spend_b, blind: &blind_b, real: 1, keys: &keys, commits: &commits, offset: &offset, seed: &seed }).map_err(|err| err.0.to_string())?;
+    if clsag_verify(&message, &sig, &keys, &commits, &offset).map_err(|err| err.0.to_string())? {
+        Ok("verified")
+    } else {
+        Err("clsag round did not close".into())
+    }
 }
 
 fn xmr_main_height() -> Result<u64, String> {

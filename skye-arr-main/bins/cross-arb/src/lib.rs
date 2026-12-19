@@ -4,6 +4,8 @@
 //! the swap back on the cheaper pool. The signet settlement is SHA-256 of the
 //! two signatures, not a second copy of the same-chain payment.
 
+pub use clsag::{sign, verify, Clsag, ClsagJob};
+mod clsag;
 mod evm;
 mod monero;
 mod signet;

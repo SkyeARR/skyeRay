@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use cross_arb::{
     b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool,
-    exact_input_single, naur_delay_ms, naur_index, naur_size, pubkey, quote_round_trip, quote_token_out, sell_instructions,
+    exact_input_single, naur_delay_ms, naur_index, naur_size, p2wpkh_program, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
     sepolia_quote_call, settlement_tag, signed_transaction, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
@@ -30,13 +30,16 @@ fn main() {
         "run" => run(),
         "streak" => streak(),
         "btc" => btc(),
+        "fund" => fund(),
         "settle" => settle_only(),
         "pair" => pair(),
         "usdc" => usdc(),
+        "engine" => engine(),
+        "basis" => basis(),
         "xmr" => xmr(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
-        _ => Err("use quote, verify, run, streak, btc, pair, usdc, xmr, build-buy, or build-sell".into()),
+        _ => Err("use quote, verify, run, streak, btc, fund, engine, pair, usdc, xmr, build-buy, or build-sell".into()),
     };
     if let Err(err) = result {
         eprintln!("{err}");
@@ -342,6 +345,208 @@ fn btc() -> Result<(), String> {
     Ok(())
 }
 
+struct SwapQuote {
+    inbound: String,
+    memo: String,
+    expected: String,
+    min: u64,
+    expiry: u64,
+    fee_bps: u64,
+}
+
+/// Kept value divided by the fee. A 313 bps quote is about 31x, so it does not pass.
+fn worth_over_fee(fee_bps: u64) -> Option<u64> {
+    if fee_bps == 0 || fee_bps >= 10_000 {
+        return None;
+    }
+    Some((10_000 - fee_bps) / fee_bps)
+}
+
+fn fund() -> Result<(), String> {
+    let signer = SignetSigner::from_scalar(openssl_scalar("/tmp/vault-keys/bitcoin.pem")?).map_err(|err| err.0.to_string())?;
+    if signer.mainnet_address() != "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk" {
+        return Err("vault key does not own the funded output".into());
+    }
+    let word = match curl_first(&[
+        "https://mempool.space/api/blocks/tip/hash",
+        "https://blockstream.info/api/blocks/tip/hash",
+    ]) {
+        Ok(tip) => u64::from_str_radix(tip.get(..8).unwrap_or("0"), 16).unwrap_or(0),
+        Err(err) => {
+            println!("tip unavailable {err}");
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|clock| clock.as_secs()).unwrap_or(1)
+        }
+    };
+    let eth = "0x21f613f5a46c992724a1b98abe05429ec2a1e229";
+    let sol = "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik";
+    let mut routes = [
+        ("ETH.ETH", eth),
+        ("BASE.ETH", eth),
+        ("AVAX.AVAX", eth),
+        ("BSC.BNB", eth),
+        ("SOL.SOL", sol),
+        ("ETH.USDC-0XA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48", eth),
+        ("BASE.USDC-0X833589FCD6EDB6E08F4C7C32D4F71B54BDA02913", eth),
+        ("SOL.USDC-EPJFWDD5AUFQSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", sol),
+    ];
+    shuffle_routes(&mut routes, word);
+    let order: Vec<&str> = routes.iter().map(|(asset, _)| *asset).collect();
+    println!("survey order={}", order.join(","));
+    let mut cover = 0_u64;
+    let mut best: Option<(String, String, SwapQuote)> = None;
+    for (asset, dest) in routes {
+        match thor_quote(asset, dest, 12_000) {
+            Ok(quote) => {
+                cover = cover.saturating_add(8);
+                let multiple = worth_over_fee(quote.fee_bps).unwrap_or(0);
+                println!("quote {asset} fee_bps={} worth_over_fee={multiple} expected={}", quote.fee_bps, quote.expected);
+                let better = best.as_ref().is_none_or(|(_, _, held)| quote.fee_bps < held.fee_bps);
+                if better {
+                    best = Some((asset.to_string(), dest.to_string(), quote));
+                }
+            }
+            Err(err) => {
+                cover = cover.saturating_add(3);
+                println!("skip {asset} {err}");
+            }
+        }
+    }
+    println!("coverage={cover} need=47");
+    if cover < 47 {
+        println!("broadcast=0 reason=survey coverage {cover} is under 47");
+        return Ok(());
+    }
+    let Some((asset, dest, probe)) = best else {
+        println!("broadcast=0 reason=no quote parsed");
+        return Ok(());
+    };
+    let Some(multiple) = worth_over_fee(probe.fee_bps) else {
+        println!("broadcast=0 reason={asset} fee_bps {} does not cover 47x", probe.fee_bps);
+        return Ok(());
+    };
+    if multiple < 47 {
+        println!("broadcast=0 reason={asset} keeps {multiple}x the fee, need 47x");
+        return Ok(());
+    }
+    let span = 12_000_u64.saturating_sub(probe.min).max(1);
+    let pay = probe.min + (word % span);
+    let quote = thor_quote(&asset, &dest, pay)?;
+    let sized = worth_over_fee(quote.fee_bps).unwrap_or(0);
+    if sized < 47 {
+        println!("broadcast=0 reason={asset} sized fee_bps {} keeps {sized}x", quote.fee_bps);
+        return Ok(());
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?.as_secs();
+    if quote.expiry <= now + 20 {
+        return Err("quote expired".into());
+    }
+    let program = p2wpkh_program(&quote.inbound).map_err(|err| err.0.to_string())?;
+    let body = curl_first(&[
+        "https://blockstream.info/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo",
+        "https://mempool.space/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo",
+    ])?;
+    let rows: Value = serde_json::from_str(&body).map_err(|_| "utxo json")?;
+    let row = rows.as_array().and_then(|items| items.iter().max_by_key(|item| item["value"].as_u64().unwrap_or(0))).ok_or("no utxo")?;
+    let txid = unhex32(row["txid"].as_str().ok_or("txid")?)?;
+    let vout = u32::try_from(row["vout"].as_u64().ok_or("vout")?).map_err(|_| "vout")?;
+    let sats = row["value"].as_u64().ok_or("value")?;
+    let fee = 1_200_u64;
+    let raw = signer.pay_memo(&txid, vout, sats, &program, pay, fee, quote.memo.as_bytes()).map_err(|err| err.0.to_string())?;
+    let sent = curl_post_first(&hex(&raw), &["https://blockstream.info/api/tx", "https://mempool.space/api/tx"])?;
+    if sent.len() != 64 {
+        return Err(format!("mainnet rejected {sent}"));
+    }
+    println!("fund tx={sent} asset={asset} pay={pay} fee={fee} worth_over_fee={sized} expected={}", quote.expected);
+    Ok(())
+}
+
+fn shuffle_routes(routes: &mut [(&str, &str)], mut word: u64) {
+    let mut index = routes.len();
+    while index > 1 {
+        index -= 1;
+        word = word.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let pick = (word as usize) % (index + 1);
+        routes.swap(index, pick);
+    }
+}
+
+fn thor_quote(asset: &str, destination: &str, amount: u64) -> Result<SwapQuote, String> {
+    let text = thor_text(asset, destination, amount)?;
+    let value: Value = serde_json::from_str(&text).map_err(|_| text.clone())?;
+    let data = &value["data"];
+    Ok(SwapQuote {
+        inbound: data["inbound_address"].as_str().ok_or("inbound")?.to_string(),
+        memo: data["memo"].as_str().ok_or("memo")?.to_string(),
+        expected: data["expected_amount_out"].as_str().ok_or("expected")?.to_string(),
+        min: data["recommended_min_amount_in"].as_str().ok_or("min")?.parse().map_err(|_| "min")?,
+        expiry: data["expiry"].as_u64().ok_or("expiry")?,
+        fee_bps: json_u64(&data["fees"]["total_bps"]).ok_or("fee bps")?,
+    })
+}
+
+fn thor_text(asset: &str, destination: &str, amount: u64) -> Result<String, String> {
+    let payload = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"quote_swap","arguments":{{"from_asset":"BTC.BTC","to_asset":"{asset}","amount":{amount},"destination":"{destination}"}}}}}}"#
+    );
+    let raw = curl_post_json("https://mcp.thorchain.org/mcp", &payload)?;
+    let data = raw.split("data: ").nth(1).ok_or("thor stream")?;
+    let outer: Value = serde_json::from_str(data.trim()).map_err(|_| "thor json")?;
+    let text = outer["result"]["content"][0]["text"].as_str().ok_or("thor text")?;
+    if outer["result"]["isError"].as_bool().unwrap_or(false) {
+        return Err(text.to_string());
+    }
+    Ok(text.to_string())
+}
+
+fn curl_first(urls: &[&str]) -> Result<String, String> {
+    let mut last = String::from("no endpoint");
+    for url in urls {
+        match curl_get(url) {
+            Ok(body) if !body.is_empty() && !body.contains("Too Many Requests") => return Ok(body),
+            Ok(body) => last = body,
+            Err(err) => last = err,
+        }
+    }
+    Err(last)
+}
+
+fn curl_post_first(body: &str, urls: &[&str]) -> Result<String, String> {
+    let mut last = String::from("no broadcast endpoint");
+    for url in urls {
+        match curl_post(url, body) {
+            Ok(sent) if sent.len() == 64 => return Ok(sent),
+            Ok(sent) => last = sent,
+            Err(err) => last = err,
+        }
+    }
+    Err(last)
+}
+
+fn curl_post_json(url: &str, body: &str) -> Result<String, String> {
+    let out = Command::new("curl").args([
+        "-sS", "--max-time", "25", "-H", "content-type: application/json", "-H", "accept: application/json, text/event-stream", "--data", body, url,
+    ]).output().map_err(|err| err.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn json_u64(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+}
+
+fn unhex32(text: &str) -> Result<[u8; 32], String> {
+    if text.len() != 64 {
+        return Err("txid".into());
+    }
+    let mut out = [0_u8; 32];
+    for (index, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).map_err(|_| "txid")?;
+    }
+    Ok(out)
+}
+
 fn pair() -> Result<(), String> {
     let buy = std::env::args().nth(2).ok_or("pair needs the buy pool")?;
     let sell = std::env::args().nth(3).ok_or("pair needs the sell pool")?;
@@ -398,6 +603,7 @@ fn usdc() -> Result<(), String> {
     let price = eth_gas_price()?;
     let nonce = eth_nonce(&from)?;
     let swap = send_evm(&signer, &Eip1559 {
+        chain_id: 11_155_111,
         nonce,
         tip: price,
         max_fee: price.saturating_mul(2),
@@ -413,6 +619,152 @@ fn usdc() -> Result<(), String> {
         return Err("swap mined but the USDC balance is still zero".into());
     }
     Ok(())
+}
+
+fn engine() -> Result<(), String> {
+    const QUOTER: &str = "0x3d4e44Eb1374240CE5F1B871ab261CD16335B76a";
+    const ROUTER: &str = "0x2626664c2603336E57B271c5C0b26F421741e481";
+    const WETH: &str = "0x4200000000000000000000000000000000000006";
+    const USDC: &str = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/vault-keys/ethereum.pem")?).map_err(|err| err.0.to_string())?;
+    if signer.address() != "0x21f613f5a46c992724a1b98abe05429ec2a1e229" {
+        return Err("vault ethereum key does not match the funded address".into());
+    }
+    let amount = 1_000_000_000_000_000_u128;
+    let mut fees = [100_u32, 500, 3_000, 10_000];
+    let turn = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|clock| clock.subsec_nanos()).unwrap_or(0) as usize % fees.len();
+    fees.rotate_left(turn);
+    let mut best_back = 0_u128;
+    let mut best_fee = fees[0];
+    let mut best_usdc = 0_u128;
+    for fee in fees {
+        let usdc = match base_word(QUOTER, &quote_exact_input(WETH, USDC, amount, fee)) {
+            Ok(value) => value,
+            Err(err) => {
+                println!("skip fee={fee} {err}");
+                continue;
+            }
+        };
+        let back = base_word(QUOTER, &quote_exact_input(USDC, WETH, usdc, fee))?;
+        println!("rail fee={fee} usdc={usdc} eth_back={back}");
+        if back > best_back {
+            best_back = back;
+            best_fee = fee;
+            best_usdc = usdc;
+        }
+    }
+    let price = base_quantity("eth_gasPrice")?;
+    let gas_wei = price.saturating_mul(250_000);
+    let data = exact_input_single(WETH, USDC, best_fee, &signer.address(), amount, best_usdc.saturating_mul(99) / 100);
+    if !round_trip_clears(amount, best_back, gas_wei) {
+        println!("built bytes={} router={ROUTER} fee={best_fee} usdc={best_usdc} back={best_back} gas_wei={gas_wei} broadcast=0 reason=round trip does not clear 10 percent", data.len());
+        return Ok(());
+    }
+    let from = signer.address();
+    let nonce = base_quantity_to("eth_getTransactionCount", &format!("[\"{from}\",\"latest\"]"))?;
+    let raw = signer.sign(Eip1559 {
+        chain_id: 8_453,
+        nonce,
+        tip: price,
+        max_fee: price.saturating_mul(2),
+        gas: 250_000,
+        to: ROUTER,
+        value: amount,
+        data: &data,
+    }).map_err(|err| err.0.to_string())?;
+    let body = rpc("https://base-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
+        hex(&raw)
+    ))?;
+    let parsed: Value = serde_json::from_str(&body).map_err(|_| "base send")?;
+    if let Some(message) = parsed["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    let hash = parsed["result"].as_str().ok_or("no base hash")?;
+    println!("engine tx={hash} fee={best_fee} usdc={best_usdc} back={best_back}");
+    Ok(())
+}
+
+fn base_word(to: &str, data: &[u8]) -> Result<u128, String> {
+    let body = rpc("https://base-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{to}","data":"0x{}"}},"latest"]}}"#,
+        hex(data)
+    ))?;
+    uint_word(&body)
+}
+
+fn base_quantity(method: &str) -> Result<u128, String> {
+    base_quantity_to(method, "[]")
+}
+
+fn base_quantity_to(method: &str, params: &str) -> Result<u128, String> {
+    let body = rpc("https://base-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#
+    ))?;
+    uint_word(&body)
+}
+
+fn basis() -> Result<(), String> {
+    const BTC_USD: &str = "0x64c911996D3c6aC71f9b455B1E8E7266BcbD848F";
+    const QUOTER: &str = "0x3d4e44Eb1374240CE5F1B871ab261CD16335B76a";
+    const ROUTER: &str = "0x2626664c2603336E57B271c5C0b26F421741e481";
+    const WETH: &str = "0x4200000000000000000000000000000000000006";
+    const USDC: &str = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/vault-keys/ethereum.pem")?).map_err(|err| err.0.to_string())?;
+    let from = signer.address();
+    if from != "0x21f613f5a46c992724a1b98abe05429ec2a1e229" {
+        return Err("vault ethereum key does not match the funded address".into());
+    }
+    let balance = base_quantity_to("eth_getBalance", &format!("[\"{from}\",\"latest\"]"))?;
+    let spend = balance.saturating_sub(20_000_000_000_000);
+    let btc = chainlink_answer(BTC_USD)?;
+    let paid = 12_930_u128;
+    let target = basis_target_usdc(paid, btc);
+    let quoted = base_word(QUOTER, &quote_exact_input(WETH, USDC, spend, 100))?;
+    let data = exact_input_single(WETH, USDC, 100, &from, spend, target);
+    if !basis_clears(paid, btc, quoted) {
+        println!("basis paid_sats={paid} btc_usd_e8={btc} spend_wei={spend} quoted_usdc={quoted} target_usdc={target} built={} router={ROUTER} broadcast=0 reason=exit is under the entry basis plus 10 percent", data.len());
+        return Ok(());
+    }
+    let price = base_quantity("eth_gasPrice")?;
+    let nonce = base_quantity_to("eth_getTransactionCount", &format!("[\"{from}\",\"latest\"]"))?;
+    let raw = signer.sign(Eip1559 {
+        chain_id: 8_453,
+        nonce,
+        tip: price,
+        max_fee: price.saturating_mul(2),
+        gas: 250_000,
+        to: ROUTER,
+        value: spend,
+        data: &data,
+    }).map_err(|err| err.0.to_string())?;
+    let body = rpc("https://base-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
+        hex(&raw)
+    ))?;
+    let parsed: Value = serde_json::from_str(&body).map_err(|_| "base send")?;
+    if let Some(message) = parsed["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    println!("basis tx={} quoted_usdc={quoted} target_usdc={target}", parsed["result"].as_str().unwrap_or(""));
+    Ok(())
+}
+
+fn chainlink_answer(feed: &str) -> Result<u128, String> {
+    let body = rpc("https://base-rpc.publicnode.com", &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{feed}","data":"0xfeaf968c"}},"latest"]}}"#
+    ))?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "feed json")?;
+    if let Some(message) = value["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    let text = value["result"].as_str().ok_or("feed")?.trim_start_matches("0x");
+    let word = text.get(64..128).ok_or("feed word")?;
+    let answer = u128::from_str_radix(word, 16).map_err(|_| "feed")?;
+    if !(100_000_000_000..=50_000_000_000_000).contains(&answer) {
+        return Err(format!("btc feed {answer} is outside 1000 to 500000 dollars"));
+    }
+    Ok(answer)
 }
 
 fn xmr() -> Result<(), String> {
@@ -434,6 +786,7 @@ fn xmr_height() -> Result<u64, String> {
 
 fn send_evm(signer: &EvmSigner, tx: &Eip1559<'_>) -> Result<String, String> {
     let raw = signer.sign(Eip1559 {
+        chain_id: tx.chain_id,
         nonce: tx.nonce,
         tip: tx.tip,
         max_fee: tx.max_fee,
@@ -832,4 +1185,16 @@ fn b64_decode(text: &str) -> Result<Vec<u8>, String> {
         out.push((((b & 0xf) << 4) | (c >> 2)) as u8);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod decide {
+    use super::worth_over_fee;
+
+    #[test]
+    fn three_hundred_bps_is_not_forty_seven_times() {
+        assert_eq!(worth_over_fee(313), Some(30));
+        assert!(worth_over_fee(313).is_some_and(|multiple| multiple < 47));
+        assert!(worth_over_fee(200).is_some_and(|multiple| multiple >= 47));
+    }
 }

@@ -92,6 +92,38 @@ impl SignetSigner {
         raw.extend(0_u32.to_le_bytes());
         Ok(raw)
     }
+
+    /// `bc1` address of this key.
+    #[must_use]
+    pub fn mainnet_address(&self) -> String {
+        bech32("bc", 0, &self.program())
+    }
+
+    /// One input, a payment, change back to this key, and a short memo.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pay_memo(&self, txid: &[u8; 32], vout: u32, in_value: u64, dest_program: &[u8; 20], dest_value: u64, fee: u64, memo: &[u8]) -> Result<Vec<u8>, ArbError> {
+        if memo.is_empty() || memo.len() > 80 {
+            return Err(ArbError("memo length"));
+        }
+        if dest_program == &self.program() {
+            return Err(ArbError("payment pays the sender"));
+        }
+        if dest_value < 1_000 || fee == 0 {
+            return Err(ArbError("dust or fee"));
+        }
+        let change = in_value.checked_sub(dest_value).and_then(|left| left.checked_sub(fee)).ok_or(ArbError("insufficient"))?;
+        if change != 0 && change < 546 {
+            return Err(ArbError("change dust"));
+        }
+        let spent = self.program();
+        let mut outputs = Vec::new();
+        push_p2wpkh(&mut outputs, dest_value, dest_program);
+        if change >= 546 {
+            push_p2wpkh(&mut outputs, change, &spent);
+        }
+        push_memo(&mut outputs, memo)?;
+        assemble(self, txid, vout, in_value, &spent, &outputs, change >= 546)
+    }
 }
 
 /// `tb1` address for a compressed public key.
@@ -114,6 +146,100 @@ fn push_op_return(out: &mut Vec<u8>, tag: &[u8; 32]) {
     out.push(0x6a);
     out.push(0x20);
     out.extend(tag);
+}
+
+fn push_memo(out: &mut Vec<u8>, memo: &[u8]) -> Result<(), ArbError> {
+    let script_len = memo.len().checked_add(2).ok_or(ArbError("memo"))?;
+    out.extend(0_u64.to_le_bytes());
+    out.push(u8::try_from(script_len).map_err(|_| ArbError("memo"))?);
+    out.push(0x6a);
+    out.push(u8::try_from(memo.len()).map_err(|_| ArbError("memo"))?);
+    out.extend(memo);
+    Ok(())
+}
+
+fn assemble(signer: &SignetSigner, txid: &[u8; 32], vout: u32, in_value: u64, spent: &[u8; 20], outputs: &[u8], has_change: bool) -> Result<Vec<u8>, ArbError> {
+    let mut outpoint = txid.to_vec();
+    outpoint.reverse();
+    outpoint.extend(vout.to_le_bytes());
+    let sequence = 0xffff_ffff_u32;
+    let mut script_code = vec![0x19, 0x76, 0xa9, 0x14];
+    script_code.extend(spent);
+    script_code.extend([0x88, 0xac]);
+    let mut preimage = Vec::new();
+    preimage.extend(1_u32.to_le_bytes());
+    preimage.extend(dsha256(&outpoint));
+    preimage.extend(dsha256(&sequence.to_le_bytes()));
+    preimage.extend(&outpoint);
+    preimage.extend(&script_code);
+    preimage.extend(in_value.to_le_bytes());
+    preimage.extend(sequence.to_le_bytes());
+    preimage.extend(dsha256(outputs));
+    preimage.extend(0_u32.to_le_bytes());
+    preimage.extend(1_u32.to_le_bytes());
+    let sighash = dsha256(&preimage);
+    let (sig, _) = signer.key.sign_prehash_recoverable(&sighash).map_err(|_| ArbError("sign"))?;
+    let mut witness_sig = der_sig(&sig.to_bytes())?;
+    witness_sig.push(0x01);
+    let public = compressed_pub(&signer.key);
+    let mut raw = Vec::new();
+    raw.extend(1_u32.to_le_bytes());
+    raw.push(0x00);
+    raw.push(0x01);
+    raw.push(0x01);
+    raw.extend(&outpoint);
+    raw.push(0x00);
+    raw.extend(sequence.to_le_bytes());
+    raw.push(if has_change { 3 } else { 2 });
+    raw.extend(outputs);
+    raw.push(0x02);
+    raw.push(u8::try_from(witness_sig.len()).map_err(|_| ArbError("witness"))?);
+    raw.extend(witness_sig);
+    raw.push(u8::try_from(public.len()).map_err(|_| ArbError("witness"))?);
+    raw.extend(public);
+    raw.extend(0_u32.to_le_bytes());
+    Ok(raw)
+}
+
+/// 20-byte witness program for a `bc1q` address. Anything else is refused.
+pub fn p2wpkh_program(address: &str) -> Result<[u8; 20], ArbError> {
+    const CHARSET: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+    let (hrp, rest) = address.split_once('1').ok_or(ArbError("address"))?;
+    if hrp != "bc" || rest.len() < 8 {
+        return Err(ArbError("not a mainnet witness address"));
+    }
+    let mut values = Vec::new();
+    for byte in rest.bytes() {
+        let index = CHARSET.iter().position(|item| *item == byte).ok_or(ArbError("address"))?;
+        values.push(u8::try_from(index).map_err(|_| ArbError("address"))?);
+    }
+    if values.len() < 7 {
+        return Err(ArbError("address"));
+    }
+    let payload = &values[..values.len() - 6];
+    if payload.first() != Some(&0) {
+        return Err(ArbError("witness version"));
+    }
+    let mut acc = 0_u32;
+    let mut bits = 0;
+    let mut program = Vec::new();
+    for value in &payload[1..] {
+        acc = (acc << 5) | u32::from(*value);
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            program.push(u8::try_from((acc >> bits) & 0xff).map_err(|_| ArbError("address"))?);
+        }
+    }
+    if program.len() != 20 {
+        return Err(ArbError("witness program"));
+    }
+    let mut out = [0_u8; 20];
+    out.copy_from_slice(&program);
+    if bech32("bc", 0, &out) != address {
+        return Err(ArbError("address checksum"));
+    }
+    Ok(out)
 }
 
 fn compressed_pub(key: &SigningKey) -> Vec<u8> {

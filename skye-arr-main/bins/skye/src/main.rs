@@ -1,6 +1,6 @@
-//! Desk process. It boots in-memory Solana, Bitcoin, and Ethereum factories, runs one safety-pipeline pass, and refuses broadcast and execute on those adapters.
+//! Desk process. With no arguments it boots and exits. `--run` boots, then stays up for the pass count.
 //!
-//! Posture: compose calls lineage then memory::boot and exits. lineage runs the historical bootstrap and the named intelligence once. wire(None) still returns None. Nothing in this function stays up or broadcasts.
+//! Posture: compose calls lineage then memory::boot. `--run` does that once, then reads the market and decides on every pass. A pass does not broadcast.
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod adapter_registry;
@@ -629,35 +629,135 @@ fn name_adapters() {
 }
 
 fn resident_exit() -> i32 {
-    let hold = std::env::var("SKYE_HOLD_SECS").ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(0).min(600);
-    let ticks = if hold > 0 {
-        hold
-    } else {
-        std::env::var("SKYE_TICKS").ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(1).clamp(1, 64)
-    };
+    if let Err(message) = compose() {
+        eprintln!("[skye] {message}");
+        return 2;
+    }
+    let ticks = std::env::var("SKYE_TICKS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(200)
+        .clamp(1, 400);
     let mut desk = resident::DeskLoop::new();
+    let mut reading = resident::Reading { pair: "xmr_btc", spot_sats: 0, bid_sats: 0, balance_sats: 0 };
     let mut index = 0_u64;
     while index < ticks {
-        if desk.tick("desk", false).is_err() {
-            eprintln!("[skye] resident tick refused");
-            return 2;
-        }
-        if hold > 0 {
-            println!("{}", desk.health());
-            let _ = std::io::Write::flush(&mut std::io::stdout());
-            std::thread::sleep(Duration::from_secs(1));
+        gather(index, &mut reading);
+        match desk.pass(&reading) {
+            Ok(act) => {
+                println!(
+                    "pass={} pair={} spot={} bid={} balance={} act={act} broadcast=0",
+                    index + 1,
+                    reading.pair,
+                    reading.spot_sats,
+                    reading.bid_sats,
+                    reading.balance_sats
+                );
+                let _ = std::io::Write::flush(&mut std::io::stdout());
+            }
+            Err(_) => {
+                eprintln!("[skye] resident pass refused");
+                return 2;
+            }
         }
         index = index.saturating_add(1);
     }
     println!("{}", desk.health());
     print!("{}", desk.metrics());
     let lines = desk.journal().to_vec();
-    if resident::replay(&lines) == 0 {
-        eprintln!("[skye] resident journal was empty");
+    if resident::replay(&lines) != ticks {
+        eprintln!("[skye] resident journal missed a pass");
         return 2;
     }
     desk.shutdown();
     0
+}
+
+fn gather(index: u64, reading: &mut resident::Reading) {
+    match index % 3 {
+        0 => {
+            reading.pair = "xmr_btc";
+            if let Some(spot) = kraken_spot() {
+                reading.spot_sats = spot;
+            }
+        }
+        1 => {
+            reading.pair = "bisq";
+            if let Some(bid) = bisq_bid() {
+                reading.bid_sats = bid;
+            }
+        }
+        _ => {
+            reading.pair = "btc";
+            if let Some(balance) = wallet_sats() {
+                reading.balance_sats = balance;
+            }
+        }
+    }
+}
+
+fn curl_body(url: &str) -> Option<String> {
+    let out = std::process::Command::new("curl")
+        .args(["-sS", "--max-time", "12", "-A", "skye/1", url])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn kraken_spot() -> Option<u64> {
+    let body = curl_body("https://api.kraken.com/0/public/Ticker?pair=XMRUSD,XXBTZUSD")?;
+    let xmr = kraken_last(&body, "XXMRZUSD")?;
+    let btc = kraken_last(&body, "XXBTZUSD")?;
+    if btc <= 0.0 {
+        return None;
+    }
+    let sats = xmr / btc * 100_000_000.0;
+    if !sats.is_finite() || sats <= 0.0 || sats > u64::MAX as f64 {
+        return None;
+    }
+    Some(sats as u64)
+}
+
+fn kraken_last(body: &str, pair: &str) -> Option<f64> {
+    let rest = body.get(body.find(pair)?..)?;
+    let marker = "\"c\":[\"";
+    let start = rest.find(marker)? + marker.len();
+    let slice = rest.get(start..)?;
+    let end = slice.find('"')?;
+    slice.get(..end)?.parse().ok()
+}
+
+fn bisq_bid() -> Option<u64> {
+    let body = curl_body("https://markets.bisq.network/api/offers?market=xmr_btc")?;
+    let rest = body.get(body.find("\"buys\"")?..)?;
+    let marker = "\"price\":\"";
+    let start = rest.find(marker)? + marker.len();
+    let slice = rest.get(start..)?;
+    let end = slice.find('"')?;
+    decimal_sats(slice.get(..end)?)
+}
+
+fn decimal_sats(text: &str) -> Option<u64> {
+    let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
+    if whole.is_empty() || !whole.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let major: u64 = whole.parse().ok()?;
+    let mut minor_text: String = frac.chars().filter(|ch| ch.is_ascii_digit()).take(8).collect();
+    while minor_text.len() < 8 {
+        minor_text.push('0');
+    }
+    let minor: u64 = minor_text.parse().ok()?;
+    major.checked_mul(100_000_000)?.checked_add(minor)
+}
+
+fn wallet_sats() -> Option<u64> {
+    const ADDRESS: &str = "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk";
+    let body = curl_body(&format!("https://mempool.emzy.de/api/address/{ADDRESS}"))?;
+    adapter_utxo::Esplora::confirmed_sats(&body).ok()
 }
 
 fn session_exit() -> i32 {

@@ -10,15 +10,17 @@ use std::process::Command;
 use adapter_utxo::RpcTransport;
 
 use serde_json::Value;
+use sha2::Digest as _;
 
 use cross_arb::{
     b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool,
-    exact_input_single, inbound_is_ours, naur_delay_ms, naur_index, naur_size, p2wpkh_program, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
+    exact_input_single, inbound_is_ours, mainnet_address, naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, public_keys, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
     sepolia_quote_call, settlement_tag, signed_transaction, stagenet_address, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
 
 const DEVNET: &str = "https://api.devnet.solana.com";
+const MAINNET_SOL: &str = "https://api.mainnet-beta.solana.com";
 const SIGNET: &str = "https://blockstream.info/signet/api";
 
 fn main() {
@@ -32,6 +34,7 @@ fn main() {
         "btc" => btc(),
         "fund" => fund(),
         "own" => own(),
+        "sol" => sol_main(),
         "settle" => settle_only(),
         "pair" => pair(),
         "usdc" => usdc(),
@@ -40,7 +43,7 @@ fn main() {
         "xmr" => xmr(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
-        _ => Err("use quote, verify, run, streak, btc, fund, own, engine, basis, pair, usdc, xmr, build-buy, or build-sell".into()),
+        _ => Err("use quote, verify, run, streak, btc, fund, own, sol, engine, basis, pair, usdc, xmr, build-buy, or build-sell".into()),
     };
     if let Err(err) = result {
         eprintln!("{err}");
@@ -489,11 +492,12 @@ fn own() -> Result<(), String> {
         return Err("own hashlock was classified as a foreign vault".into());
     }
     let xmr = stagenet_address(&signer.monero_seed()).map_err(|err| err.0.to_string())?;
+    let mainnet = vault_xmr().map(|record| record.address).unwrap_or_else(|_| "unverified".to_string());
     let height = match xmr_height() {
         Ok(tip) => tip.to_string(),
         Err(err) => format!("unavailable {err}"),
     };
-    println!("own btc={} hash={} locktime={} xmr={xmr} xmr_height={height} evm_hash={} rails=btc,evm,sol,xmr mainnet_xmr=refused broadcast=0 reason=the other leg is not in an escrow this key controls", htlc.address, hex(&htlc.secret_hash), htlc.locktime, hex(&htlc.secret_hash));
+    println!("own btc={} hash={} locktime={} xmr_stagenet={xmr} xmr_mainnet={mainnet} xmr_height={height} evm_hash={} rails=btc,evm,sol,xmr broadcast=0 reason=the other leg is not in an escrow this key controls", htlc.address, hex(&htlc.secret_hash), htlc.locktime, hex(&htlc.secret_hash));
     Ok(())
 }
 
@@ -794,12 +798,152 @@ fn chainlink_answer(feed: &str) -> Result<u128, String> {
     Ok(answer)
 }
 
-fn xmr() -> Result<(), String> {
-    let signer = SignetSigner::from_scalar(openssl_scalar("/tmp/vault-keys/bitcoin.pem")?).map_err(|err| err.0.to_string())?;
-    let address = stagenet_address(&signer.monero_seed()).map_err(|err| err.0.to_string())?;
-    let height = xmr_height()?;
-    println!("xmr net=stagenet address={address} height={height} broadcast=0 reason=mainnet spend is refused");
+fn sol_main() -> Result<(), String> {
+    let signer = SolanaSigner::from_seed(vault_sol_secret()?);
+    let owner = signer.public();
+    let address = b58_encode(&owner);
+    if address != "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik" {
+        return Err(format!("vault solana key is {address}"));
+    }
+    let block = blockhash_at(&[MAINNET_SOL, "https://solana-rpc.publicnode.com"])?;
+    let memo = cross_arb::Instruction {
+        program: pubkey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr").map_err(|err| err.0.to_string())?,
+        accounts: vec![cross_arb::AccountMeta { pubkey: owner, signer: true, writable: false }],
+        data: b"skyeray".to_vec(),
+    };
+    let message = compile_message(&owner, &[memo], &block).map_err(|err| err.0.to_string())?;
+    let raw = signed_transaction(&signer.sign(&message), &message);
+    let body = rpc_first(&[MAINNET_SOL, "https://solana-rpc.publicnode.com"], &format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"simulateTransaction","params":["{}",{{"encoding":"base64","sigVerify":true,"commitment":"confirmed"}}]}}"#,
+        b64(&raw)
+    ))?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "simulate json")?;
+    if let Some(message) = value["error"]["message"].as_str() {
+        return Err(message.to_string());
+    }
+    let err = &value["result"]["value"]["err"];
+    if !err.is_null() {
+        return Err(format!("mainnet simulation {err}"));
+    }
+    println!("sol cluster=mainnet-beta address={address} blockhash={} bytes={} simulated=ok broadcast=0", hex(&block), raw.len());
     Ok(())
+}
+
+fn blockhash_at(urls: &[&str]) -> Result<[u8; 32], String> {
+    let body = rpc_first(urls, r#"{"jsonrpc":"2.0","id":1,"method":"getLatestBlockhash","params":[{"commitment":"confirmed"}]}"#)?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "blockhash json")?;
+    let text = value["result"]["value"]["blockhash"].as_str().ok_or("no blockhash")?;
+    let bytes = b58_bytes(text)?;
+    bytes.try_into().map_err(|_| "blockhash length".into())
+}
+
+fn rpc_first(urls: &[&str], body: &str) -> Result<String, String> {
+    let mut last = String::from("no solana rpc");
+    for url in urls {
+        match rpc(url, body) {
+            Ok(text) if !text.is_empty() => return Ok(text),
+            Ok(_) => last = format!("{url} empty"),
+            Err(err) => last = err,
+        }
+    }
+    Err(last)
+}
+
+fn vault_sol_secret() -> Result<[u8; 32], String> {
+    let der = Command::new("openssl")
+        .args(["pkey", "-in", "/tmp/vault-keys/solana.pem", "-outform", "DER"])
+        .output()
+        .map_err(|err| err.to_string())?;
+    if !der.status.success() || der.stdout.len() < 32 {
+        return Err("openssl could not read the vault solana key".into());
+    }
+    let n = der.stdout.len();
+    let mut seed = [0_u8; 32];
+    seed.copy_from_slice(&der.stdout[n - 32..]);
+    Ok(seed)
+}
+
+struct XmrRecord {
+    address: String,
+    spend: [u8; 32],
+    view: [u8; 32],
+}
+
+fn vault_xmr() -> Result<XmrRecord, String> {
+    let text = std::fs::read_to_string("/tmp/vault-keys/monero.txt").map_err(|err| err.to_string())?;
+    let mut address = String::new();
+    let mut spend = None;
+    let mut view = None;
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key {
+            "address" => address = value.to_string(),
+            "spend" => spend = Some(parse_hex32(value)?),
+            "view" => view = Some(parse_hex32(value)?),
+            _ => {}
+        }
+    }
+    let spend = spend.ok_or("xmr spend")?;
+    let view = view.ok_or("xmr view")?;
+    let built = mainnet_address(&spend, &view).map_err(|err| err.0.to_string())?;
+    if built != address {
+        return Err(format!("monero builder produced {built}"));
+    }
+    Ok(XmrRecord { address, spend, view })
+}
+
+fn parse_hex32(text: &str) -> Result<[u8; 32], String> {
+    if text.len() != 64 {
+        return Err("xmr key length".into());
+    }
+    let mut out = [0_u8; 32];
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < 32 {
+        let pair = std::str::from_utf8(&bytes[index * 2..index * 2 + 2]).map_err(|_| "xmr key")?;
+        out[index] = u8::from_str_radix(pair, 16).map_err(|_| "xmr key")?;
+        index += 1;
+    }
+    Ok(out)
+}
+
+fn xmr() -> Result<(), String> {
+    let record = vault_xmr()?;
+    let (spend_pub, view_pub) = public_keys(&record.spend, &record.view);
+    let digest = sha2::Sha256::digest(record.address.as_bytes());
+    let mut secret = [0_u8; 32];
+    secret.copy_from_slice(&digest);
+    let (tx_pub, once) = one_time_output(&view_pub, &spend_pub, &secret).map_err(|err| err.0.to_string())?;
+    let height = match xmr_main_height() {
+        Ok(tip) => tip.to_string(),
+        Err(err) => format!("unavailable {err}"),
+    };
+    println!("xmr net=mainnet address={} height={height} tx_pub={} one_time={} broadcast=0 reason=output key is built and no input ring has been scanned", record.address, hex(&tx_pub), hex(&once));
+    Ok(())
+}
+
+fn xmr_main_height() -> Result<u64, String> {
+    let urls = ["https://node.monero.love/json_rpc", "http://node0.eu.monero.love:18089/json_rpc"];
+    let mut last = String::from("no monero node");
+    for url in urls {
+        let body = match curl_post(url, r#"{"jsonrpc":"2.0","id":"0","method":"get_info"}"#) {
+            Ok(body) => body,
+            Err(err) => {
+                last = err;
+                continue;
+            }
+        };
+        let value: Value = serde_json::from_str(&body).map_err(|_| "xmr json")?;
+        let net = value["result"]["nettype"].as_str().unwrap_or("");
+        if net != "mainnet" {
+            last = format!("{url} nettype {net}");
+            continue;
+        }
+        return value["result"]["height"].as_u64().ok_or("xmr height".into());
+    }
+    Err(last)
 }
 
 fn xmr_height() -> Result<u64, String> {

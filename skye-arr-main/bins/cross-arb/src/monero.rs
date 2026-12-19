@@ -1,27 +1,56 @@
-//! Stagenet Monero rail. Mainnet network bytes are refused.
+//! Monero address and one-time output builder. Mainnet is network byte `0x12`.
 
 use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
+use curve25519_dalek::edwards::CompressedEdwardsY;
 use curve25519_dalek::scalar::Scalar;
 use sha3::{Digest, Keccak256};
 
 use crate::ArbError;
 
+const MAINNET: u8 = 0x12;
 const STAGENET: u8 = 0x18;
 const ALPHABET: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
-/// Standard stagenet address derived from `seed`. Mainnet encoding is not produced.
+/// Standard stagenet address. The view key is Keccak of the spend scalar.
 pub fn stagenet_address(seed: &[u8; 32]) -> Result<String, ArbError> {
-    monero_address(STAGENET, seed)
-}
-
-fn monero_address(network: u8, seed: &[u8; 32]) -> Result<String, ArbError> {
-    if network != STAGENET {
-        return Err(ArbError("mainnet monero spend is refused"));
-    }
     let spend = Scalar::from_bytes_mod_order(*seed);
     let view = Scalar::from_bytes_mod_order(keccak(&spend.to_bytes()));
-    let spend_pub = (&spend * ED25519_BASEPOINT_TABLE).compress().to_bytes();
-    let view_pub = (&view * ED25519_BASEPOINT_TABLE).compress().to_bytes();
+    keyed_address(STAGENET, &spend, &view)
+}
+
+/// Mainnet address from the spend and view scalars.
+pub fn mainnet_address(spend: &[u8; 32], view: &[u8; 32]) -> Result<String, ArbError> {
+    keyed_address(MAINNET, &Scalar::from_bytes_mod_order(*spend), &Scalar::from_bytes_mod_order(*view))
+}
+
+/// Public keys for a spend scalar and a view scalar.
+pub fn public_keys(spend: &[u8; 32], view: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
+    let spend = &Scalar::from_bytes_mod_order(*spend) * ED25519_BASEPOINT_TABLE;
+    let view = &Scalar::from_bytes_mod_order(*view) * ED25519_BASEPOINT_TABLE;
+    (spend.compress().to_bytes(), view.compress().to_bytes())
+}
+
+/// Transaction public key and the one-time output key for output index 0.
+pub fn one_time_output(view_pub: &[u8; 32], spend_pub: &[u8; 32], tx_secret: &[u8; 32]) -> Result<([u8; 32], [u8; 32]), ArbError> {
+    let secret = Scalar::from_bytes_mod_order(*tx_secret);
+    let tx_pub = (&secret * ED25519_BASEPOINT_TABLE).compress().to_bytes();
+    let view = CompressedEdwardsY(*view_pub).decompress().ok_or(ArbError("view point"))?;
+    let spend = CompressedEdwardsY(*spend_pub).decompress().ok_or(ArbError("spend point"))?;
+    let shared = (secret * view).compress().to_bytes();
+    let mut material = Vec::with_capacity(33);
+    material.extend(shared);
+    material.push(0);
+    let hs = Scalar::from_bytes_mod_order(keccak(&material));
+    let once = &hs * ED25519_BASEPOINT_TABLE + spend;
+    Ok((tx_pub, once.compress().to_bytes()))
+}
+
+fn keyed_address(network: u8, spend: &Scalar, view: &Scalar) -> Result<String, ArbError> {
+    if network != MAINNET && network != STAGENET {
+        return Err(ArbError("monero network"));
+    }
+    let spend_pub = (spend * ED25519_BASEPOINT_TABLE).compress().to_bytes();
+    let view_pub = (view * ED25519_BASEPOINT_TABLE).compress().to_bytes();
     let mut payload = Vec::with_capacity(69);
     payload.push(network);
     payload.extend(spend_pub);
@@ -93,8 +122,20 @@ mod tests {
         if checksum[..4] != raw[65..] {
             return Err("checksum".into());
         }
-        if super::monero_address(0x12, &seed).is_ok() {
-            return Err("mainnet was encoded".into());
+        let zero = super::Scalar::from_bytes_mod_order([1_u8; 32]);
+        if super::keyed_address(0, &zero, &zero).is_ok() {
+            return Err("unknown network was encoded".into());
+        }
+        let spend = [9_u8; 32];
+        let view = [3_u8; 32];
+        let mainnet = super::mainnet_address(&spend, &view).map_err(|err| err.0.to_string())?;
+        if mainnet.len() != 95 || !mainnet.starts_with('4') {
+            return Err(mainnet);
+        }
+        let (spend_pub, view_pub) = super::public_keys(&spend, &view);
+        let (_tx, once) = super::one_time_output(&view_pub, &spend_pub, &[1_u8; 32]).map_err(|err| err.0.to_string())?;
+        if super::CompressedEdwardsY(once).decompress().is_none() {
+            return Err("one-time point".into());
         }
         if stagenet_address(&seed).map_err(|err| err.0.to_string())? != address {
             return Err("unstable".into());

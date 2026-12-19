@@ -9,6 +9,7 @@ mod arb;
 mod bootstrap;
 mod integration_manager;
 mod memory;
+mod pattern;
 mod resident;
 mod runner;
 mod tape;
@@ -656,6 +657,8 @@ fn resident_exit() -> i32 {
         debug: "0",
     };
     let mut tape_book = tape::Tape::new();
+    let mut patterns = pattern::Patterns::new();
+    let mut verified = false;
     let started = Instant::now();
     let deadline = started + Duration::from_secs(run_secs);
     let mut index = 0_u64;
@@ -688,8 +691,14 @@ fn resident_exit() -> i32 {
         match desk.pass(&reading) {
             Ok(act) => {
                 if let Some(quote) = &quote {
+                    let (name, seen, armed) = patterns.observe(pattern::Move {
+                        btc: (quote.btc, quote.btc_d),
+                        eth: (quote.eth, quote.eth_d),
+                        sol: (quote.sol, quote.sol_d),
+                        xmr: (quote.xmr, quote.xmr_d),
+                    });
                     println!(
-                        "pass={} btc={} btc_d={} eth={} eth_d={} sol={} sol_d={} xmr={} xmr_d={} prints={} debug={} act={act}",
+                        "pass={} label=skye btc={} btc_d={} eth={} eth_d={} sol={} sol_d={} xmr={} xmr_d={} prints={} pattern={name} seen={seen} armed={} debug={} act={act}",
                         index + 1,
                         quote.text[0],
                         money(quote.btc_d),
@@ -700,8 +709,18 @@ fn resident_exit() -> i32 {
                         quote.text[3],
                         money(quote.xmr_d),
                         quote.prints,
+                        u8::from(armed),
                         reading.debug
                     );
+                    if armed && !verified {
+                        for stage in [pattern::Stage::Quote, pattern::Stage::Call, pattern::Stage::Mev, pattern::Stage::Build, pattern::Stage::Sign, pattern::Stage::Submit] {
+                            match patterns.verify(stage) {
+                                Ok(record) => println!("verify label={} pattern={} stage={}", record.label, record.pattern, record.stage),
+                                Err(reason) => println!("verify refused {reason}"),
+                            }
+                        }
+                        verified = true;
+                    }
                 } else {
                     println!("pass={} tape=miss debug=miss act={act}", index + 1);
                 }

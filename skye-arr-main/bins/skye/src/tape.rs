@@ -6,6 +6,10 @@ use std::process::Command;
 pub(crate) struct Quote {
     /// Last BTCUSD, scaled by 1e8.
     pub(crate) btc: i64,
+    /// Last ETHUSD, scaled by 1e8.
+    pub(crate) eth: i64,
+    /// Last SOLUSD, scaled by 1e8.
+    pub(crate) sol: i64,
     /// Last XMRUSD, scaled by 1e8.
     pub(crate) xmr: i64,
     /// Change in the BTC last trade.
@@ -55,6 +59,8 @@ impl Tape {
         self.trades = Some(counts);
         Some(Quote {
             btc: px[0],
+            eth: px[1],
+            sol: px[2],
             xmr: px[3],
             btc_d: deltas[0],
             eth_d: deltas[1],

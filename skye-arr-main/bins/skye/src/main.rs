@@ -657,8 +657,8 @@ fn resident_exit() -> i32 {
         debug: "0",
     };
     let mut tape_book = tape::Tape::new();
-    let mut patterns = pattern::Patterns::new();
-    let mut verified = false;
+    let mut holders = pattern::Desk::new();
+    ingest(&mut holders);
     let started = Instant::now();
     let deadline = started + Duration::from_secs(run_secs);
     let mut index = 0_u64;
@@ -691,14 +691,12 @@ fn resident_exit() -> i32 {
         match desk.pass(&reading) {
             Ok(act) => {
                 if let Some(quote) = &quote {
-                    let (name, seen, armed) = patterns.observe(pattern::Move {
-                        btc: (quote.btc, quote.btc_d),
-                        eth: (quote.eth, quote.eth_d),
-                        sol: (quote.sol, quote.sol_d),
-                        xmr: (quote.xmr, quote.xmr_d),
-                    });
+                    let (pattern, orderly, silent, hush, unusual, jammed) = match holders.card() {
+                        Some(card) => (card.answer, card.orderly, card.silent, card.hush, card.unusual, card.jammed),
+                        None => ("unsealed", 0, 0, 0, 0, 0),
+                    };
                     println!(
-                        "pass={} label=skye btc={} btc_d={} eth={} eth_d={} sol={} sol_d={} xmr={} xmr_d={} prints={} pattern={name} seen={seen} armed={} debug={} act={act}",
+                        "pass={} label=skye btc={} btc_d={} eth={} eth_d={} sol={} sol_d={} xmr={} xmr_d={} prints={} card={pattern} orderly={orderly} silent={silent} hush={hush} unusual={unusual} jammed={jammed} debug={} act={act}",
                         index + 1,
                         quote.text[0],
                         money(quote.btc_d),
@@ -709,18 +707,8 @@ fn resident_exit() -> i32 {
                         quote.text[3],
                         money(quote.xmr_d),
                         quote.prints,
-                        u8::from(armed),
                         reading.debug
                     );
-                    if armed && !verified {
-                        for stage in [pattern::Stage::Quote, pattern::Stage::Call, pattern::Stage::Mev, pattern::Stage::Build, pattern::Stage::Sign, pattern::Stage::Submit] {
-                            match patterns.verify(stage) {
-                                Ok(record) => println!("verify label={} pattern={} stage={}", record.label, record.pattern, record.stage),
-                                Err(reason) => println!("verify refused {reason}"),
-                            }
-                        }
-                        verified = true;
-                    }
                 } else {
                     println!("pass={} tape=miss debug=miss act={act}", index + 1);
                 }
@@ -748,6 +736,60 @@ fn resident_exit() -> i32 {
     }
     desk.shutdown();
     0
+}
+
+fn ingest(desk: &mut pattern::Desk) {
+    let Ok(path) = std::env::var("SKYE_HOLDERS") else {
+        return;
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(kind) = parts.next() else {
+            continue;
+        };
+        match kind {
+            "raise" => {
+                desk.note(pattern::Fact::Raise);
+            }
+            "prepare" => {
+                let now = parts.next().and_then(|value| value.parse::<u64>().ok()).unwrap_or(0);
+                let _ = desk.prepare(now);
+            }
+            "submit" => {
+                let now = parts.next().and_then(|value| value.parse::<u64>().ok()).unwrap_or(0);
+                let _ = desk.submit(now);
+            }
+            "revise" => {
+                let _ = desk.revise(parts.next().unwrap_or("none"));
+            }
+            "orderly" | "silent" | "group" | "buy" => {
+                let Some(holder) = holder_from(&mut parts) else {
+                    continue;
+                };
+                let fact = match kind {
+                    "buy" => pattern::Fact::Buy { holder },
+                    "silent" => pattern::Fact::Exit { conduct: pattern::Conduct::Silent, holder },
+                    "group" => pattern::Fact::Exit { conduct: pattern::Conduct::Group, holder },
+                    _ => pattern::Fact::Exit { conduct: pattern::Conduct::Orderly, holder },
+                };
+                desk.note(fact);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn holder_from<'a>(parts: &mut impl Iterator<Item = &'a str>) -> Option<pattern::Holder> {
+    let balance = parts.next()?.parse().ok()?;
+    let tokens = parts.next()?.parse().ok()?;
+    let nfts = parts.next()?.parse().ok()?;
+    let buys = parts.next()?.parse().ok()?;
+    let in_profit = parts.next()? == "1";
+    let hush = parts.next()? == "1";
+    Some(pattern::Holder { balance, tokens, nfts, buys, in_profit, hush })
 }
 
 fn money(delta: i64) -> String {

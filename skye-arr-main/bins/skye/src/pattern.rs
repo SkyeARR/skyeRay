@@ -1,200 +1,291 @@
-//! Known ascending leg patterns. Quote, call, build, sign, and submit stay closed until one recurs.
+//! Holder legs. A price print is not a leg and cannot seal or revise this desk.
 //!
-//! An up leg is the only market that rose on that tick. Three legs match a known pattern when they
-//! arrive in that order and each rise is larger than the one before it. The first completion is
-//! only a sighting. The second arms the desk. Nothing here writes an OP_RETURN or a memo.
+//! A serious holder has a balance and either tokens or a unique nft. Thirteen serious holders
+//! leaving in an orderly way seal `orderly-dozen`. A silent exit is kept and does not count.
+//! A group exit is a jam and does not count. A wallet that is in profit, quiet, and buying
+//! heavily is underlined on the card as an exit tell. The sealed card cannot be replaced.
+//! Call, post, build, and sign have to be ready before the first raise. Submit is allowed
+//! only after that, and only before the ttl. Nothing here is broadcast.
 
-/// The four markets, in catalog order.
+/// Thirteen serious holders leaving in order.
+pub(crate) const DOZEN: u8 = 13;
+const HIGH_BUYS: u32 = 8;
+const TTL: u64 = 60;
+
+/// How a holder left. A jam is not a leg.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Leg {
-    Btc,
-    Eth,
-    Sol,
-    Xmr,
+pub(crate) enum Conduct {
+    /// Left alone. Recorded, not counted.
+    Silent,
+    /// Left inside a burst of other transactions. Ignored.
+    Group,
+    /// Left in sequence, without a jam.
+    Orderly,
 }
 
-/// A stage that is closed until the pattern has recurred and the earlier stages have passed.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Stage {
-    /// Read a price for the armed pattern.
-    Quote,
-    /// Call the route that the quote named.
-    Call,
-    /// Build the route. This is not a memo.
-    Mev,
-    /// Assemble the transaction.
-    Build,
-    /// Sign the assembled transaction.
-    Sign,
-    /// Submit the signed transaction.
-    Submit,
+/// One other wallet. The fields are its behavior, not a market price.
+#[derive(Clone, Copy)]
+pub(crate) struct Holder {
+    /// Balance still in the wallet before the event.
+    pub(crate) balance: u128,
+    /// Fungible token positions.
+    pub(crate) tokens: u32,
+    /// Unique nfts. Zero means none.
+    pub(crate) nfts: u32,
+    /// Buys in the recent window.
+    pub(crate) buys: u32,
+    /// The wallet is ahead of its entries.
+    pub(crate) in_profit: bool,
+    /// The wallet has gone quiet.
+    pub(crate) hush: bool,
 }
 
-/// What a stage may return after the gate is open. The label is text. The body is not a tag.
-pub(crate) struct Record {
-    /// Desk label.
-    pub(crate) label: &'static str,
-    /// The pattern that armed the desk.
-    pub(crate) pattern: &'static str,
-    /// The stage that just verified.
-    pub(crate) stage: &'static str,
+/// A fact about other holders. A raise is the later move, not the decision.
+#[derive(Clone, Copy)]
+pub(crate) enum Fact {
+    /// A holder left.
+    Exit {
+        /// How they left.
+        conduct: Conduct,
+        /// What they held.
+        holder: Holder,
+    },
+    /// A heavy buy by a wallet that may already be quiet and in profit.
+    Buy {
+        /// The wallet that bought.
+        holder: Holder,
+    },
+    /// The first aggressive lift. It is late if preparation has not happened.
+    Raise,
 }
 
-/// One tick of last-trade changes. Prices and deltas are scaled by 1e8.
-pub(crate) struct Move {
-    /// BTC last and its change.
-    pub(crate) btc: (i64, i64),
-    /// ETH last and its change.
-    pub(crate) eth: (i64, i64),
-    /// SOL last and its change.
-    pub(crate) sol: (i64, i64),
-    /// XMR last and its change.
-    pub(crate) xmr: (i64, i64),
+/// The card written at the seal. Its fields do not change after that.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Card {
+    /// The only answer this desk will give.
+    pub(crate) answer: &'static str,
+    /// Serious orderly exits at the seal.
+    pub(crate) orderly: u8,
+    /// Silent exits recorded and not counted.
+    pub(crate) silent: u8,
+    /// Underlined hush-and-profit tells at the seal.
+    pub(crate) hush: u8,
+    /// Underlined unusual buy counts at the seal.
+    pub(crate) unusual: u8,
+    /// Group exits seen and ignored.
+    pub(crate) jammed: u8,
 }
 
-const KNOWN: [(&[Leg], &str); 4] = [
-    (&[Leg::Btc, Leg::Eth, Leg::Sol], "btc-eth-sol"),
-    (&[Leg::Eth, Leg::Sol, Leg::Xmr], "eth-sol-xmr"),
-    (&[Leg::Btc, Leg::Sol, Leg::Xmr], "btc-sol-xmr"),
-    (&[Leg::Sol, Leg::Eth, Leg::Btc], "sol-eth-btc"),
-];
-
-/// Remembers sightings. Armed only after the same known pattern completes twice.
-pub(crate) struct Patterns {
-    legs: Vec<(Leg, i64)>,
-    seen: [u8; 4],
-    armed: Option<usize>,
-    verified: u8,
+/// Sealed holder desk.
+pub(crate) struct Desk {
+    orderly: u8,
+    silent: u8,
+    jammed: u8,
+    hush: u8,
+    unusual: u8,
+    card: Option<Card>,
+    ready: bool,
+    late: bool,
+    ttl: u64,
 }
 
-impl Patterns {
-    /// No sightings.
+impl Desk {
+    /// Empty card.
     pub(crate) fn new() -> Self {
-        Self { legs: Vec::new(), seen: [0; 4], armed: None, verified: 0 }
+        Self { orderly: 0, silent: 0, jammed: 0, hush: 0, unusual: 0, card: None, ready: false, late: false, ttl: 0 }
     }
 
-    /// Take one tick. Returns the pattern name once it has been seen, and whether the desk is armed.
-    pub(crate) fn observe(&mut self, tick: Move) -> (&'static str, u8, bool) {
-        if let Some((leg, bps)) = clean_leg(&tick) {
-            self.legs.push((leg, bps));
-            if self.legs.len() > 3 {
-                self.legs.remove(0);
-            }
-            if self.legs.len() == 3 {
-                if let Some(index) = known(&self.legs) {
-                    self.seen[index] = self.seen[index].saturating_add(1);
-                    if self.seen[index] >= 2 {
-                        self.armed = Some(index);
-                    }
-                    self.legs.clear();
-                    return (KNOWN[index].1, self.seen[index], self.armed == Some(index));
+    /// Record a holder fact. A sealed answer is left as it was.
+    pub(crate) fn note(&mut self, fact: Fact) -> &'static str {
+        match fact {
+            Fact::Raise => {
+                if !self.ready {
+                    self.late = true;
                 }
+                "raise"
+            }
+            Fact::Exit { conduct, holder } => self.exit(conduct, holder),
+            Fact::Buy { holder } => self.buy(holder),
+        }
+    }
+
+    /// Mark call, post, build, and sign ready. Refuses after a raise, and before a seal.
+    pub(crate) fn prepare(&mut self, now: u64) -> Result<&'static str, &'static str> {
+        if self.card.is_none() {
+            return Err("not sealed");
+        }
+        if self.late {
+            return Err("raise already completed; preparing now is theater");
+        }
+        if self.ready {
+            return Ok(self.card.map(|card| card.answer).unwrap_or("orderly-dozen"));
+        }
+        self.ready = true;
+        self.ttl = now.saturating_add(TTL);
+        self.card.map(|card| card.answer).ok_or("not sealed")
+    }
+
+    /// Allow a submit only while the preparation is still inside its ttl.
+    pub(crate) fn submit(&mut self, now: u64) -> Result<&'static str, &'static str> {
+        let card = self.card.ok_or("not sealed")?;
+        if self.late {
+            return Err("raise already completed; preparing now is theater");
+        }
+        if !self.ready {
+            return Err("not ready");
+        }
+        if now > self.ttl {
+            return Err("ttl elapsed");
+        }
+        Ok(card.answer)
+    }
+
+    /// A sealed answer stays. There is no second answer.
+    pub(crate) fn revise(&mut self, answer: &str) -> Result<(), &'static str> {
+        if self.card.is_some() {
+            let _ = answer;
+            return Err("sealed answer cannot be reverted");
+        }
+        Err("not sealed")
+    }
+
+    /// The sealed card, if the dozen has completed.
+    pub(crate) fn card(&self) -> Option<Card> {
+        self.card
+    }
+
+    fn exit(&mut self, conduct: Conduct, holder: Holder) -> &'static str {
+        if self.card.is_some() {
+            return "sealed";
+        }
+        match conduct {
+            Conduct::Group => {
+                self.jammed = self.jammed.saturating_add(1);
+                "jam ignored"
+            }
+            Conduct::Silent => {
+                self.silent = self.silent.saturating_add(1);
+                "silent recorded"
+            }
+            Conduct::Orderly => {
+                if !serious(holder) {
+                    return "dust ignored";
+                }
+                self.underline(holder);
+                self.orderly = self.orderly.saturating_add(1);
+                if self.orderly >= DOZEN {
+                    self.seal();
+                    return "sealed";
+                }
+                "orderly"
             }
         }
-        match self.armed {
-            Some(index) => (KNOWN[index].1, self.seen[index], true),
-            None => ("none", 0, false),
+    }
+
+    fn buy(&mut self, holder: Holder) -> &'static str {
+        if self.card.is_some() {
+            return "sealed";
+        }
+        if holder.buys >= HIGH_BUYS {
+            self.unusual = self.unusual.saturating_add(1);
+        }
+        self.underline(holder);
+        if holder.buys >= HIGH_BUYS { "unusual buy" } else { "buy" }
+    }
+
+    fn underline(&mut self, holder: Holder) {
+        if serious(holder) && holder.in_profit && holder.hush {
+            self.hush = self.hush.saturating_add(1);
         }
     }
 
-    /// Verify the next stage. Refuses until the same ascending pattern has recurred.
-    pub(crate) fn verify(&mut self, stage: Stage) -> Result<Record, &'static str> {
-        let index = self.armed.ok_or("ascending leg pattern has not recurred")?;
-        let need = match stage {
-            Stage::Quote => 0,
-            Stage::Call => 1,
-            Stage::Mev => 2,
-            Stage::Build => 3,
-            Stage::Sign => 4,
-            Stage::Submit => 5,
-        };
-        if self.verified != need {
-            return Err("earlier stage is not verified");
+    fn seal(&mut self) {
+        if self.card.is_some() {
+            return;
         }
-        self.verified = self.verified.saturating_add(1);
-        Ok(Record { label: "skye", pattern: KNOWN[index].1, stage: stage_name(stage) })
+        self.card = Some(Card {
+            answer: "orderly-dozen",
+            orderly: self.orderly,
+            silent: self.silent,
+            hush: self.hush,
+            unusual: self.unusual,
+            jammed: self.jammed,
+        });
     }
 }
 
-fn stage_name(stage: Stage) -> &'static str {
-    match stage {
-        Stage::Quote => "quote",
-        Stage::Call => "call",
-        Stage::Mev => "mev",
-        Stage::Build => "build",
-        Stage::Sign => "sign",
-        Stage::Submit => "submit",
-    }
-}
-
-fn clean_leg(tick: &Move) -> Option<(Leg, i64)> {
-    let rows = [(Leg::Btc, tick.btc), (Leg::Eth, tick.eth), (Leg::Sol, tick.sol), (Leg::Xmr, tick.xmr)];
-    let mut up: Option<(Leg, i64)> = None;
-    for (leg, (price, delta)) in rows {
-        let bps = rise_bps(price, delta)?;
-        if bps > 0 {
-            if up.is_some() {
-                return None;
-            }
-            up = Some((leg, bps));
-        }
-    }
-    up
-}
-
-fn rise_bps(price: i64, delta: i64) -> Option<i64> {
-    if price <= 0 {
-        return None;
-    }
-    Some(i64::try_from(i128::from(delta).saturating_mul(10_000).saturating_div(i128::from(price))).unwrap_or(0))
-}
-
-fn known(legs: &[(Leg, i64)]) -> Option<usize> {
-    if legs.len() != 3 || !(legs[0].1 < legs[1].1 && legs[1].1 < legs[2].1) {
-        return None;
-    }
-    KNOWN.iter().position(|(order, _)| order[0] == legs[0].0 && order[1] == legs[1].0 && order[2] == legs[2].0)
+fn serious(holder: Holder) -> bool {
+    holder.balance > 0 && (holder.tokens > 0 || holder.nfts > 0)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Move, Patterns, Stage};
+    use super::{Card, Conduct, Desk, Fact, Holder, DOZEN};
 
-    fn up(btc: i64, eth: i64, sol: i64, xmr: i64) -> Move {
-        Move { btc: (10_000, btc), eth: (10_000, eth), sol: (10_000, sol), xmr: (10_000, xmr) }
+    fn serious() -> Holder {
+        Holder { balance: 1_000, tokens: 4, nfts: 1, buys: 0, in_profit: false, hush: false }
     }
 
-    #[test]
-    fn one_ascent_does_not_arm_and_the_repeat_does() {
-        let mut desk = Patterns::new();
-        assert_eq!(desk.observe(up(10, 0, 0, 0)).0, "none");
-        assert_eq!(desk.observe(up(0, 20, 0, 0)).0, "none");
-        assert_eq!(desk.observe(up(0, 0, 30, 0)), ("btc-eth-sol", 1, false));
-        assert_eq!(desk.observe(up(10, 0, 0, 0)).0, "none");
-        assert_eq!(desk.observe(up(0, 20, 0, 0)).0, "none");
-        assert_eq!(desk.observe(up(0, 0, 40, 0)), ("btc-eth-sol", 2, true));
-        assert!(desk.verify(Stage::Quote).is_ok());
-        assert!(desk.verify(Stage::Submit).is_err());
-        assert!(desk.verify(Stage::Call).is_ok());
-        assert!(desk.verify(Stage::Mev).is_ok());
-        assert!(desk.verify(Stage::Build).is_ok());
-        assert!(desk.verify(Stage::Sign).is_ok());
-        let record = desk.verify(Stage::Submit).unwrap();
-        assert_eq!(record.label, "skye");
-        assert_eq!(record.pattern, "btc-eth-sol");
-        assert_eq!(record.stage, "submit");
+    fn hush_buyer() -> Holder {
+        Holder { balance: 50_000, tokens: 20, nfts: 3, buys: 9, in_profit: true, hush: true }
     }
 
-    #[test]
-    fn a_flat_or_unknown_sequence_never_opens_the_desk() {
-        let mut desk = Patterns::new();
-        assert!(desk.verify(Stage::Quote).is_err());
-        let (name, _, armed) = desk.observe(up(10, 5, 0, 0));
-        assert_eq!(name, "none");
-        assert!(!armed);
-        for tick in [up(30, 0, 0, 0), up(0, 20, 0, 0), up(0, 0, 10, 0)] {
-            assert!(!desk.observe(tick).2);
+    fn dozen(desk: &mut Desk) {
+        for _ in 0..DOZEN {
+            desk.note(Fact::Exit { conduct: Conduct::Orderly, holder: serious() });
         }
-        assert!(desk.verify(Stage::Quote).is_err());
+    }
+
+    #[test]
+    fn thirteen_orderly_exits_seal_once_and_cannot_be_rewritten() {
+        let mut desk = Desk::new();
+        for _ in 0..12 {
+            assert_eq!(desk.note(Fact::Exit { conduct: Conduct::Orderly, holder: serious() }), "orderly");
+        }
+        assert!(desk.card().is_none());
+        assert_eq!(desk.note(Fact::Exit { conduct: Conduct::Orderly, holder: serious() }), "sealed");
+        assert_eq!(
+            desk.card(),
+            Some(Card { answer: "orderly-dozen", orderly: 13, silent: 0, hush: 0, unusual: 0, jammed: 0 })
+        );
+        assert_eq!(desk.revise("hush-exit"), Err("sealed answer cannot be reverted"));
+        assert_eq!(desk.note(Fact::Exit { conduct: Conduct::Orderly, holder: serious() }), "sealed");
+        assert_eq!(desk.card().unwrap().orderly, 13);
+        assert_eq!(desk.card().unwrap().answer, "orderly-dozen");
+    }
+
+    #[test]
+    fn jams_silence_and_dust_do_not_count_and_tells_stay_on_the_card() {
+        let mut desk = Desk::new();
+        assert_eq!(desk.note(Fact::Exit { conduct: Conduct::Group, holder: serious() }), "jam ignored");
+        assert_eq!(desk.note(Fact::Exit { conduct: Conduct::Silent, holder: serious() }), "silent recorded");
+        let dust = Holder { balance: 0, tokens: 0, nfts: 0, buys: 0, in_profit: false, hush: false };
+        assert_eq!(desk.note(Fact::Exit { conduct: Conduct::Orderly, holder: dust }), "dust ignored");
+        assert_eq!(desk.note(Fact::Buy { holder: hush_buyer() }), "unusual buy");
+        dozen(&mut desk);
+        let card = desk.card().unwrap();
+        assert_eq!(card.answer, "orderly-dozen");
+        assert_eq!(card.orderly, 13);
+        assert_eq!(card.silent, 1);
+        assert_eq!(card.jammed, 1);
+        assert_eq!(card.unusual, 1);
+        assert_eq!(card.hush, 1);
+    }
+
+    #[test]
+    fn preparation_is_before_the_raise_and_submit_dies_with_the_ttl() {
+        let mut desk = Desk::new();
+        assert_eq!(desk.prepare(0), Err("not sealed"));
+        dozen(&mut desk);
+        assert_eq!(desk.note(Fact::Raise), "raise");
+        assert_eq!(desk.prepare(10), Err("raise already completed; preparing now is theater"));
+        assert_eq!(desk.submit(10), Err("raise already completed; preparing now is theater"));
+
+        let mut ready = Desk::new();
+        dozen(&mut ready);
+        assert_eq!(ready.prepare(10), Ok("orderly-dozen"));
+        assert_eq!(ready.submit(70), Ok("orderly-dozen"));
+        assert_eq!(ready.submit(71), Err("ttl elapsed"));
+        assert_eq!(ready.card().unwrap().answer, "orderly-dozen");
     }
 }

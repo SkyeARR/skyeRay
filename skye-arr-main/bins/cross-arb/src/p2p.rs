@@ -42,6 +42,26 @@ pub fn cost_sats(price_sats: u64, fee_bps: u64) -> u64 {
     price_sats.saturating_mul(10_000 + fee_bps) / 10_000
 }
 
+/// What a seller keeps after a fee charged in basis points.
+pub fn proceeds_sats(price_sats: u64, fee_bps: u64) -> u64 {
+    price_sats.saturating_mul(10_000_u64.saturating_sub(fee_bps)) / 10_000
+}
+
+/// Positive when `got` is above `basis`, in basis points of `basis`.
+pub fn premium_bps(basis: u64, got: u64) -> i64 {
+    if basis == 0 {
+        return 0;
+    }
+    ((i128::from(got) - i128::from(basis)) * 10_000 / i128::from(basis)) as i64
+}
+
+/// Bisq's own maker recipe: bid 3% under spot, ask 3% over, two maker fees.
+pub fn maker_round_bps(spot_sats: u64) -> i64 {
+    let buy = spot_sats.saturating_mul(97) / 100;
+    let sell = spot_sats.saturating_mul(103) / 100;
+    premium_bps(cost_sats(buy, 15), proceeds_sats(sell, 15))
+}
+
 /// Positive when `cost` is below `spot`, in basis points.
 pub fn discount_bps(spot: u64, cost: u64) -> i64 {
     if spot == 0 {
@@ -95,7 +115,7 @@ fn scaled(text: &str, places: u32) -> Result<u64, ArbError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bisq_xmr_btc, cost_sats, discount_bps, spot_sats};
+    use super::{bisq_xmr_btc, cost_sats, discount_bps, maker_round_bps, premium_bps, proceeds_sats, spot_sats};
 
     #[test]
     fn a_cheap_ask_clears_and_the_live_shape_does_not() -> Result<(), String> {
@@ -108,6 +128,11 @@ mod tests {
         let cost = cost_sats(book.ask_sats, 115);
         if discount_bps(spot, cost) >= 1_000 {
             return Err("live ask cleared".into());
+        }
+        let joined = premium_bps(spot, proceeds_sats(book.bid_sats, 15));
+        let round = maker_round_bps(spot);
+        if joined <= 0 || round < 500 {
+            return Err(format!("join={joined} round={round}"));
         }
         if discount_bps(200, cost_sats(50, 0)) < 1_000 {
             return Err("half price did not clear".into());

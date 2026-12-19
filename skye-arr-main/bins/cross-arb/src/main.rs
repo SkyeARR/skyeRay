@@ -14,7 +14,7 @@ use sha2::Digest as _;
 
 use cross_arb::{
     b58_encode, bisq_xmr_btc, buy_floor, buy_instructions, clears_ten_percent, compile_message, cost_sats, decode_pool, discount_bps,
-    exact_input_single, inbound_is_ours, mainnet_address, naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, public_keys, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
+    exact_input_single, inbound_is_ours, mainnet_address, maker_round_bps, naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, premium_bps, proceeds_sats, public_keys, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
     sepolia_quote_call, settlement_tag, sign as clsag_sign, signed_transaction, spot_sats, stagenet_address, ten_percent_floor, verify as clsag_verify, ClsagJob, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
@@ -919,18 +919,22 @@ fn p2p() -> Result<(), String> {
     let spot_px = spot_sats(xmr_cents, btc_usd).map_err(|err| err.0.to_string())?;
     let cost = cost_sats(book.ask_sats, 115);
     let discount = discount_bps(spot_px, cost);
+    let join = premium_bps(spot_px, proceeds_sats(book.bid_sats, 15));
+    let round = maker_round_bps(spot_px);
     let record = vault_xmr()?;
     let (spend_pub, view_pub) = public_keys(&record.spend, &record.view);
     let digest = sha2::Sha256::digest(format!("bisq-{}-{}", book.ask_sats, book.ask_min_atomic).as_bytes());
     let mut secret = [0_u8; 32];
     secret.copy_from_slice(&digest);
     let (tx_pub, once) = one_time_output(&view_pub, &spend_pub, &secret).map_err(|err| err.0.to_string())?;
-    let reason = if discount >= 1_000 {
+    let reason = if join > 0 {
+        "a maker sell at the live bid clears spot after the 0.15 percent fee, and no xmr input is scanned"
+    } else if discount >= 1_000 {
         "price clears but the bitcoin deposit still belongs to Bisq"
     } else {
         "ask is above spot after the 1.15 percent taker fee"
     };
-    println!("p2p venue=bisq pair=xmr_btc bids={} asks={} bid_sats={} ask_sats={} spot_sats={spot_px} taker_cost_sats={cost} discount_bps={discount} xmr_atomic={} tx_pub={} one_time={} clsag={} haveno={} broadcast=0 reason={reason}", book.bids, book.asks, book.bid_sats, book.ask_sats, book.ask_min_atomic, hex(&tx_pub), hex(&once), clsag_probe()?, haveno_book());
+    println!("p2p venue=bisq pair=xmr_btc bids={} asks={} bid_sats={} ask_sats={} spot_sats={spot_px} taker_buy_bps={discount} maker_join_bps={join} maker_round_bps={round} xmr_atomic={} tx_pub={} one_time={} clsag={} haveno={} broadcast=0 reason={reason}", book.bids, book.asks, book.bid_sats, book.ask_sats, book.ask_min_atomic, hex(&tx_pub), hex(&once), clsag_probe()?, haveno_book());
     Ok(())
 }
 

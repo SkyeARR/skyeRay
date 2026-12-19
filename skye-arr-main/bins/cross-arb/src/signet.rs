@@ -341,6 +341,88 @@ fn bech32_polymod(hrp: &str, data: &[u8]) -> u32 {
     chk ^ 1
 }
 
+/// THORChain Asgard inbound. Paying it gives them custody of the bitcoin.
+pub const FOREIGN_VAULT: &str = "bc1q94d269y7agguvnt0vsh58equln7ra3wmdvjmr7";
+
+/// A refundable Bitcoin script we control on both paths.
+pub struct OwnHtlc {
+    /// P2WSH address of the script.
+    pub address: String,
+    /// SHA-256 of the preimage. The preimage stays derived from this key.
+    pub secret_hash: [u8; 32],
+    /// Absolute locktime after which the refund path is valid.
+    pub locktime: u32,
+}
+
+impl SignetSigner {
+    /// Hashlock we can claim or refund. It is not a third-party vault.
+    #[must_use]
+    pub fn own_htlc(&self) -> OwnHtlc {
+        let public = compressed_pub(&self.key);
+        let mut claim = [0_u8; 33];
+        claim.copy_from_slice(&public);
+        let material: [&[u8]; 2] = [&public, b"skyeray-own-swap"];
+        let preimage = Sha256::digest(material.concat());
+        let mut secret_hash = [0_u8; 32];
+        secret_hash.copy_from_slice(&Sha256::digest(preimage));
+        let locktime = 1_800_000_000;
+        let script = htlc_script(&secret_hash, &claim, &claim, locktime);
+        let program = Sha256::digest(&script);
+        OwnHtlc { address: bech32("bc", 0, &program), secret_hash, locktime }
+    }
+
+    /// Seed for the stagenet Monero rail. Not a mainnet spend key export.
+    #[must_use]
+    pub fn monero_seed(&self) -> [u8; 32] {
+        let public = compressed_pub(&self.key);
+        let material: [&[u8]; 2] = [&public, b"skyeray-monero-stagenet"];
+        let digest = Sha256::digest(material.concat());
+        let mut out = [0_u8; 32];
+        out.copy_from_slice(&digest);
+        out
+    }
+}
+
+/// True only for our hashlock, and never for the Asgard address.
+#[must_use]
+pub fn inbound_is_ours(inbound: &str, own: &str) -> bool {
+    inbound == own && inbound != FOREIGN_VAULT
+}
+
+/// `OP_IF` hashlock, `OP_ELSE` refund after `locktime`.
+#[must_use]
+pub fn htlc_script(secret_hash: &[u8; 32], claim: &[u8; 33], refund: &[u8; 33], locktime: u32) -> Vec<u8> {
+    let mut script = vec![0x63, 0xa8, 0x20];
+    script.extend(secret_hash);
+    script.push(0x88);
+    script.push(0x21);
+    script.extend(claim);
+    script.push(0xac);
+    script.push(0x67);
+    push_num(&mut script, locktime);
+    script.extend([0xb1, 0x75, 0x21]);
+    script.extend(refund);
+    script.push(0xac);
+    script.push(0x68);
+    script
+}
+
+fn push_num(script: &mut Vec<u8>, value: u32) {
+    if value == 0 {
+        script.push(0x00);
+        return;
+    }
+    let bytes = value.to_le_bytes();
+    let mut body: Vec<u8> = bytes.into_iter().rev().skip_while(|byte| *byte == 0).collect();
+    body.reverse();
+    if body.last().is_some_and(|byte| byte & 0x80 != 0) {
+        body.push(0x00);
+    }
+    let len = u8::try_from(body.len()).unwrap_or(0);
+    script.push(len);
+    script.extend(body);
+}
+
 #[cfg(test)]
 mod tests {
     use super::SignetSigner;
@@ -356,6 +438,23 @@ mod tests {
         }
         if signer.address() == crate::signet_address(&[7_u8; 32]) {
             return Err("destination collided".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn asgard_is_never_our_inbound() -> Result<(), String> {
+        let signer = SignetSigner::from_scalar([4_u8; 32]).map_err(|err| err.0.to_string())?;
+        let own = signer.own_htlc();
+        let script = super::htlc_script(&own.secret_hash, &[2_u8; 33], &[3_u8; 33], own.locktime);
+        if script.first() != Some(&0x63) || script.last() != Some(&0x68) {
+            return Err("script shape".into());
+        }
+        if own.address == super::FOREIGN_VAULT || !own.address.starts_with("bc1q") || own.address.len() < 60 {
+            return Err(own.address);
+        }
+        if super::inbound_is_ours(super::FOREIGN_VAULT, super::FOREIGN_VAULT) || !super::inbound_is_ours(&own.address, &own.address) {
+            return Err("custody check".into());
         }
         Ok(())
     }

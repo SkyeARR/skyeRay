@@ -133,6 +133,7 @@ name = "adapter-utxo"
 version = "0.1.0"
 dependencies = [
  "port-chain",
+ "serde_json",
 ]
 
 [[package]]
@@ -456,6 +457,8 @@ dependencies = [
 name = "cross-arb"
 version = "0.1.0"
 dependencies = [
+ "adapter-utxo",
+ "curve25519-dalek",
  "ed25519-dalek",
  "k256",
  "ripemd",

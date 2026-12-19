@@ -5,11 +5,13 @@
 //! two signatures, not a second copy of the same-chain payment.
 
 mod evm;
+mod monero;
 mod signet;
 mod sol_signer;
 
 pub use evm::{basis_clears, basis_target_usdc, erc20_approve, erc20_transfer, exact_input_single, permit2_approve, quote_exact_input, round_trip_clears, Eip1559, EvmSigner};
-pub use signet::{p2wpkh_program, signet_address, SignetSigner};
+pub use monero::stagenet_address;
+pub use signet::{htlc_script, inbound_is_ours, p2wpkh_program, signet_address, SignetSigner, FOREIGN_VAULT};
 pub use sol_signer::SolanaSigner;
 use ed25519_dalek::VerifyingKey;
 use sha2::Sha256;

@@ -13,8 +13,8 @@ use serde_json::Value;
 
 use cross_arb::{
     b58_encode, buy_floor, buy_instructions, clears_ten_percent, compile_message, decode_pool,
-    exact_input_single, naur_delay_ms, naur_index, naur_size, p2wpkh_program, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
-    sepolia_quote_call, settlement_tag, signed_transaction, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner,
+    exact_input_single, inbound_is_ours, naur_delay_ms, naur_index, naur_size, p2wpkh_program, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions,
+    sepolia_quote_call, settlement_tag, signed_transaction, stagenet_address, ten_percent_floor, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
     RECORDED_ROUTES, RECORDED_SOL_OUT,
 };
 
@@ -31,6 +31,7 @@ fn main() {
         "streak" => streak(),
         "btc" => btc(),
         "fund" => fund(),
+        "own" => own(),
         "settle" => settle_only(),
         "pair" => pair(),
         "usdc" => usdc(),
@@ -39,7 +40,7 @@ fn main() {
         "xmr" => xmr(),
         "build-buy" => build("buy"),
         "build-sell" => build("sell"),
-        _ => Err("use quote, verify, run, streak, btc, fund, engine, pair, usdc, xmr, build-buy, or build-sell".into()),
+        _ => Err("use quote, verify, run, streak, btc, fund, own, engine, basis, pair, usdc, xmr, build-buy, or build-sell".into()),
     };
     if let Err(err) = result {
         eprintln!("{err}");
@@ -367,6 +368,8 @@ fn fund() -> Result<(), String> {
     if signer.mainnet_address() != "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk" {
         return Err("vault key does not own the funded output".into());
     }
+    let own = signer.own_htlc();
+    println!("own_htlc={}", own.address);
     let word = match curl_first(&[
         "https://mempool.space/api/blocks/tip/hash",
         "https://blockstream.info/api/blocks/tip/hash",
@@ -399,7 +402,8 @@ fn fund() -> Result<(), String> {
             Ok(quote) => {
                 cover = cover.saturating_add(8);
                 let multiple = worth_over_fee(quote.fee_bps).unwrap_or(0);
-                println!("quote {asset} fee_bps={} worth_over_fee={multiple} expected={}", quote.fee_bps, quote.expected);
+                let kind = if quote.inbound == FOREIGN_VAULT { "asgard" } else { "other" };
+                println!("quote {asset} fee_bps={} worth_over_fee={multiple} expected={} inbound_kind={kind}", quote.fee_bps, quote.expected);
                 let better = best.as_ref().is_none_or(|(_, _, held)| quote.fee_bps < held.fee_bps);
                 if better {
                     best = Some((asset.to_string(), dest.to_string(), quote));
@@ -425,7 +429,8 @@ fn fund() -> Result<(), String> {
         return Ok(());
     };
     if multiple < 47 {
-        println!("broadcast=0 reason={asset} keeps {multiple}x the fee, need 47x");
+        let kind = if probe.inbound == FOREIGN_VAULT { "asgard" } else { "foreign" };
+        println!("broadcast=0 reason={asset} keeps {multiple}x the fee, need 47x inbound_kind={kind}");
         return Ok(());
     }
     let span = 12_000_u64.saturating_sub(probe.min).max(1);
@@ -439,6 +444,10 @@ fn fund() -> Result<(), String> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?.as_secs();
     if quote.expiry <= now + 20 {
         return Err("quote expired".into());
+    }
+    if !inbound_is_ours(&quote.inbound, &own.address) {
+        println!("broadcast=0 inbound={} own={} reason=refusing foreign custody", quote.inbound, own.address);
+        return Ok(());
     }
     let program = p2wpkh_program(&quote.inbound).map_err(|err| err.0.to_string())?;
     let body = curl_first(&[
@@ -468,6 +477,24 @@ fn shuffle_routes(routes: &mut [(&str, &str)], mut word: u64) {
         let pick = (word as usize) % (index + 1);
         routes.swap(index, pick);
     }
+}
+
+fn own() -> Result<(), String> {
+    let signer = SignetSigner::from_scalar(openssl_scalar("/tmp/vault-keys/bitcoin.pem")?).map_err(|err| err.0.to_string())?;
+    if signer.mainnet_address() != "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk" {
+        return Err("vault key does not own the funded output".into());
+    }
+    let htlc = signer.own_htlc();
+    if !inbound_is_ours(&htlc.address, &htlc.address) {
+        return Err("own hashlock was classified as a foreign vault".into());
+    }
+    let xmr = stagenet_address(&signer.monero_seed()).map_err(|err| err.0.to_string())?;
+    let height = match xmr_height() {
+        Ok(tip) => tip.to_string(),
+        Err(err) => format!("unavailable {err}"),
+    };
+    println!("own btc={} hash={} locktime={} xmr={xmr} xmr_height={height} evm_hash={} rails=btc,evm,sol,xmr mainnet_xmr=refused broadcast=0 reason=the other leg is not in an escrow this key controls", htlc.address, hex(&htlc.secret_hash), htlc.locktime, hex(&htlc.secret_hash));
+    Ok(())
 }
 
 fn thor_quote(asset: &str, destination: &str, amount: u64) -> Result<SwapQuote, String> {
@@ -768,8 +795,10 @@ fn chainlink_answer(feed: &str) -> Result<u128, String> {
 }
 
 fn xmr() -> Result<(), String> {
+    let signer = SignetSigner::from_scalar(openssl_scalar("/tmp/vault-keys/bitcoin.pem")?).map_err(|err| err.0.to_string())?;
+    let address = stagenet_address(&signer.monero_seed()).map_err(|err| err.0.to_string())?;
     let height = xmr_height()?;
-    println!("xmr net=stagenet height={height} broadcast=0 reason=no funded stagenet wallet and mainnet spend is refused");
+    println!("xmr net=stagenet address={address} height={height} broadcast=0 reason=mainnet spend is refused");
     Ok(())
 }
 

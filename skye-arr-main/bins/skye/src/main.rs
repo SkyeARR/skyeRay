@@ -15,7 +15,7 @@ mod runner;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -638,6 +638,7 @@ fn resident_exit() -> i32 {
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(200)
         .clamp(1, 400);
+    let run_secs = std::env::var("SKYE_RUN_SECS").ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(0).min(900);
     let mut desk = resident::DeskLoop::new();
     let mut reading = resident::Reading {
         pair: "xmr_btc",
@@ -646,18 +647,41 @@ fn resident_exit() -> i32 {
         ask_sats: 0,
         btc_sats: 0,
         eth_wei: 0,
+        base_wei: 0,
         sol_lamports: 0,
         usdc_atomic: 0,
         tx_sats: 0,
         yield_bps: 0,
+        debug: "0",
     };
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(run_secs);
     let mut index = 0_u64;
-    while index < ticks {
-        gather(index, &mut reading);
+    let mut last_act = "none";
+    while if run_secs == 0 { index < ticks } else { Instant::now() < deadline } {
+        let before_btc = reading.btc_sats;
+        let before_eth = reading.eth_wei;
+        let before_base = reading.base_wei;
+        let before_sol = reading.sol_lamports;
+        let before_yield = reading.yield_bps;
+        let fetched = gather(index, &mut reading);
+        let act = resident::decide(reading.spot_sats, reading.bid_sats, reading.yield_bps, reading.tx_sats != 0);
+        reading.debug = if !fetched {
+            "miss"
+        } else if reading.btc_sats != before_btc || reading.eth_wei != before_eth || reading.base_wei != before_base || reading.sol_lamports != before_sol {
+            "balance"
+        } else if resident::in_ten_percent(before_yield) != resident::in_ten_percent(reading.yield_bps) {
+            "range"
+        } else if last_act != "none" && act != last_act {
+            "act"
+        } else {
+            "0"
+        };
+        last_act = act;
         match desk.pass(&reading) {
             Ok(act) => {
                 println!(
-                    "pass={} pair={} spot={} bid={} ask={} btc={} eth={} sol={} usdc={} xmr=unscanned tx={} yield_bps={} range={} act={act} broadcast=0",
+                    "pass={} pair={} spot={} bid={} ask={} btc={} eth={} base={} sol={} usdc={} xmr=unscanned tx={} yield_bps={} range={} act={act} debug={} broadcast=0",
                     index + 1,
                     reading.pair,
                     reading.spot_sats,
@@ -665,11 +689,13 @@ fn resident_exit() -> i32 {
                     reading.ask_sats,
                     reading.btc_sats,
                     reading.eth_wei,
+                    reading.base_wei,
                     reading.sol_lamports,
                     reading.usdc_atomic,
                     reading.tx_sats,
                     reading.yield_bps,
-                    u8::from(resident::in_ten_percent(reading.yield_bps))
+                    u8::from(resident::in_ten_percent(reading.yield_bps)),
+                    reading.debug
                 );
                 let _ = std::io::Write::flush(&mut std::io::stdout());
             }
@@ -679,11 +705,17 @@ fn resident_exit() -> i32 {
             }
         }
         index = index.saturating_add(1);
+        if run_secs > 0 {
+            let target = started + Duration::from_secs(index);
+            if let Some(rest) = target.checked_duration_since(Instant::now()) {
+                std::thread::sleep(rest);
+            }
+        }
     }
     println!("{}", desk.health());
     print!("{}", desk.metrics());
     let lines = desk.journal().to_vec();
-    if resident::replay(&lines) != ticks {
+    if resident::replay(&lines) != index || index == 0 {
         eprintln!("[skye] resident journal missed a pass");
         return 2;
     }
@@ -691,59 +723,65 @@ fn resident_exit() -> i32 {
     0
 }
 
-fn gather(index: u64, reading: &mut resident::Reading) {
-    match index % 8 {
+fn gather(index: u64, reading: &mut resident::Reading) -> bool {
+    match index % 9 {
         0 => {
             reading.pair = "xmr_btc";
-            if let Some(spot) = kraken_spot() {
-                reading.spot_sats = spot;
-                if reading.tx_sats != 0 {
-                    reading.yield_bps = resident::yield_bps(reading.spot_sats, reading.tx_sats);
-                }
+            let Some(spot) = kraken_spot() else { return false };
+            reading.spot_sats = spot;
+            if reading.tx_sats != 0 {
+                reading.yield_bps = resident::yield_bps(reading.spot_sats, reading.tx_sats);
             }
+            true
         }
         1 => {
             reading.pair = "bisq";
-            if let Some(bid) = bisq_side("\"buys\"") {
-                reading.bid_sats = bid;
-            }
+            let Some(bid) = bisq_side("\"buys\"") else { return false };
+            reading.bid_sats = bid;
+            true
         }
         2 => {
             reading.pair = "book";
-            if let Some(ask) = kraken_book() {
-                reading.ask_sats = ask;
-            }
+            let Some(ask) = kraken_book() else { return false };
+            reading.ask_sats = ask;
+            true
         }
         3 => {
             reading.pair = "btc";
-            if let Some(balance) = btc_sats() {
-                reading.btc_sats = balance;
-            }
+            let Some(balance) = btc_sats() else { return false };
+            reading.btc_sats = balance;
+            true
         }
         4 => {
             reading.pair = "eth";
-            if let Some(wei) = eth_wei() {
-                reading.eth_wei = wei;
-            }
+            let Some(wei) = eth_wei() else { return false };
+            reading.eth_wei = wei;
+            true
         }
         5 => {
-            reading.pair = "sol";
-            if let Some(lamports) = sol_lamports() {
-                reading.sol_lamports = lamports;
-            }
+            reading.pair = "base";
+            let Some(wei) = base_wei() else { return false };
+            reading.base_wei = wei;
+            true
         }
         6 => {
+            reading.pair = "sol";
+            let Some(lamports) = sol_lamports() else { return false };
+            reading.sol_lamports = lamports;
+            true
+        }
+        7 => {
             reading.pair = "usdc";
-            if let Some(atomic) = usdc_atomic() {
-                reading.usdc_atomic = atomic;
-            }
+            let Some(atomic) = usdc_atomic() else { return false };
+            reading.usdc_atomic = atomic;
+            true
         }
         _ => {
             reading.pair = "trades";
-            if let Some(price) = latest_trade() {
-                reading.tx_sats = price;
-                reading.yield_bps = resident::yield_bps(reading.spot_sats, price);
-            }
+            let Some(price) = latest_trade() else { return false };
+            reading.tx_sats = price;
+            reading.yield_bps = resident::yield_bps(reading.spot_sats, price);
+            true
         }
     }
 }
@@ -822,6 +860,15 @@ fn eth_wei() -> Option<u128> {
     const ADDRESS: &str = "0x21f613f5a46c992724a1b98abe05429ec2a1e229";
     let body = curl_post(
         "https://ethereum-rpc.publicnode.com",
+        &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":["{ADDRESS}","latest"]}}"#),
+    )?;
+    json_result_hex(&body)
+}
+
+fn base_wei() -> Option<u128> {
+    const ADDRESS: &str = "0x21f613f5a46c992724a1b98abe05429ec2a1e229";
+    let body = curl_post(
+        "https://base-rpc.publicnode.com",
         &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":["{ADDRESS}","latest"]}}"#),
     )?;
     json_result_hex(&body)

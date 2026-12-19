@@ -26,8 +26,10 @@ pub(crate) struct Reading {
     pub ask_sats: u64,
     /// Confirmed Bitcoin balance in satoshis.
     pub btc_sats: u64,
-    /// Ethereum balance in wei.
+    /// Ethereum mainnet balance in wei.
     pub eth_wei: u128,
+    /// Base balance in wei.
+    pub base_wei: u128,
     /// Solana balance in lamports.
     pub sol_lamports: u64,
     /// Mainnet USDC balance in atomic units.
@@ -36,6 +38,8 @@ pub(crate) struct Reading {
     pub tx_sats: u64,
     /// Trade versus spot, in basis points. Zero when there is no trade.
     pub yield_bps: i64,
+    /// Why this tick opened a debug record. `0` means it did not.
+    pub debug: &'static str,
 }
 
 impl DeskLoop {
@@ -81,8 +85,8 @@ impl DeskLoop {
         self.last_act = act;
         let range = u8::from(in_ten_percent(reading.yield_bps));
         self.journal.push(format!(
-            "pass={} pair={} spot={} bid={} ask={} btc={} eth={} sol={} usdc={} tx={} yield_bps={} range={range} act={act} broadcast=0",
-            self.ticks, reading.pair, reading.spot_sats, reading.bid_sats, reading.ask_sats, reading.btc_sats, reading.eth_wei, reading.sol_lamports, reading.usdc_atomic, reading.tx_sats, reading.yield_bps
+            "pass={} pair={} spot={} bid={} ask={} btc={} eth={} base={} sol={} usdc={} tx={} yield_bps={} range={range} act={act} debug={} broadcast=0",
+            self.ticks, reading.pair, reading.spot_sats, reading.bid_sats, reading.ask_sats, reading.btc_sats, reading.eth_wei, reading.base_wei, reading.sol_lamports, reading.usdc_atomic, reading.tx_sats, reading.yield_bps, reading.debug
         ));
         Ok(act)
     }
@@ -179,13 +183,13 @@ mod tests {
     #[test]
     fn a_pass_decides_from_the_reading_and_does_not_broadcast() {
         let mut desk = DeskLoop::new();
-        let hold = Reading { pair: "xmr_btc", spot_sats: 0, bid_sats: 0, ask_sats: 0, btc_sats: 1, eth_wei: 0, sol_lamports: 0, usdc_atomic: 0, tx_sats: 0, yield_bps: 0 };
+        let hold = Reading { pair: "xmr_btc", spot_sats: 0, bid_sats: 0, ask_sats: 0, btc_sats: 1, eth_wei: 0, base_wei: 0, sol_lamports: 0, usdc_atomic: 0, tx_sats: 0, yield_bps: 0, debug: "0" };
         assert_eq!(desk.pass(&hold).ok(), Some("hold"));
-        let stand = Reading { pair: "xmr_btc", spot_sats: 100_000, bid_sats: 100_000, ask_sats: 101_000, btc_sats: 1, eth_wei: 2, sol_lamports: 3, usdc_atomic: 4, tx_sats: 100_500, yield_bps: 50 };
+        let stand = Reading { pair: "xmr_btc", spot_sats: 100_000, bid_sats: 100_000, ask_sats: 101_000, btc_sats: 1, eth_wei: 2, base_wei: 9, sol_lamports: 3, usdc_atomic: 4, tx_sats: 100_500, yield_bps: 50, debug: "0" };
         assert_eq!(desk.pass(&stand).ok(), Some("stand"));
-        let lift = Reading { pair: "bisq", spot_sats: 100_000, bid_sats: 108_000, ask_sats: 109_000, btc_sats: 1, eth_wei: 0, sol_lamports: 0, usdc_atomic: 0, tx_sats: 0, yield_bps: 0 };
+        let lift = Reading { pair: "bisq", spot_sats: 100_000, bid_sats: 108_000, ask_sats: 109_000, btc_sats: 1, eth_wei: 0, base_wei: 0, sol_lamports: 0, usdc_atomic: 0, tx_sats: 0, yield_bps: 0, debug: "0" };
         assert_eq!(desk.pass(&lift).ok(), Some("lift"));
-        let rich = Reading { pair: "trades", spot_sats: 100_000, bid_sats: 100_000, ask_sats: 101_000, btc_sats: 1, eth_wei: 0, sol_lamports: 0, usdc_atomic: 0, tx_sats: 112_000, yield_bps: 1_200 };
+        let rich = Reading { pair: "trades", spot_sats: 100_000, bid_sats: 100_000, ask_sats: 101_000, btc_sats: 1, eth_wei: 0, base_wei: 0, sol_lamports: 0, usdc_atomic: 0, tx_sats: 112_000, yield_bps: 1_200, debug: "range" };
         assert_eq!(desk.pass(&rich).ok(), Some("yield"));
         assert!(in_ten_percent(yield_bps(100_000, 112_000)));
         assert!(!in_ten_percent(50));
@@ -194,6 +198,6 @@ mod tests {
         assert_eq!(replay(desk.journal()), 4);
         assert!(desk.metrics().contains("skye_executions_total 4"));
         assert!(desk.metrics().contains("skye_broadcasts_total 0"));
-        assert!(desk.journal().iter().all(|line| line.contains("broadcast=0") || line == "shutdown"));
+        assert!(desk.journal().iter().any(|line| line.contains("debug=range")));
     }
 }

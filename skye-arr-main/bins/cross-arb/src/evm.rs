@@ -11,8 +11,6 @@ use sha3::{Digest, Keccak256};
 
 use crate::ArbError;
 
-const CHAIN_ID: u128 = 11_155_111;
-
 /// Sepolia signer for one funded account.
 pub struct EvmSigner {
     key: SigningKey,
@@ -20,6 +18,8 @@ pub struct EvmSigner {
 
 /// One type-2 transaction before it is signed.
 pub struct Eip1559<'a> {
+    /// EIP-155 chain id. Sepolia is 11155111, Base is 8453, mainnet is 1.
+    pub chain_id: u128,
     /// Account nonce.
     pub nonce: u128,
     /// Priority fee, wei.
@@ -53,7 +53,7 @@ impl EvmSigner {
     /// Sign a type-2 transaction.
     pub fn sign(&self, tx: Eip1559<'_>) -> Result<Vec<u8>, ArbError> {
         let to_bytes = hex_bytes(tx.to)?;
-        let fields = fields(tx.nonce, tx.tip, tx.max_fee, tx.gas, &to_bytes, tx.value, tx.data);
+        let fields = fields(&tx, &to_bytes);
         let mut payload = vec![0x02];
         payload.extend(rlp_list(&fields));
         let digest = Keccak256::digest(&payload);
@@ -84,7 +84,34 @@ pub fn exact_input_single(token_in: &str, token_out: &str, fee: u32, recipient: 
     out
 }
 
-/// `approve(address,uint256)` for the WETH allowance to Permit2.
+/// `transfer(address,uint256)` for a stablecoin.
+#[must_use]
+pub fn erc20_transfer(to: &str, amount: u128) -> Vec<u8> {
+    let mut out = selector("transfer(address,uint256)").to_vec();
+    out.extend(word_address(to));
+    out.extend(word_uint(amount));
+    out
+}
+
+/// QuoterV2 `quoteExactInputSingle` calldata. The first returned word is the amount out.
+#[must_use]
+pub fn quote_exact_input(token_in: &str, token_out: &str, amount_in: u128, fee: u32) -> Vec<u8> {
+    let mut out = selector("quoteExactInputSingle((address,address,uint256,uint24,uint160))").to_vec();
+    out.extend(word_address(token_in));
+    out.extend(word_address(token_out));
+    out.extend(word_uint(amount_in));
+    out.extend(word_uint(u128::from(fee)));
+    out.extend(word_uint(0));
+    out
+}
+
+/// True only when the asset that comes back clears 10% after the input and the gas.
+#[must_use]
+pub fn round_trip_clears(amount_in: u128, amount_back: u128, gas_wei: u128) -> bool {
+    let cost = amount_in.saturating_add(gas_wei);
+    amount_back.saturating_mul(100) >= cost.saturating_mul(110)
+}
+/// `approve(address,uint256)` for an ERC-20 allowance.
 #[must_use]
 pub fn erc20_approve(spender: &str, amount: u128) -> Vec<u8> {
     let mut out = selector("approve(address,uint256)").to_vec();
@@ -107,16 +134,16 @@ pub fn permit2_approve(token: &str, spender: &str, amount: u128, expiration: u12
     out
 }
 
-fn fields(nonce: u128, tip: u128, max_fee: u128, gas: u128, to: &[u8], value: u128, data: &[u8]) -> Vec<u8> {
+fn fields(tx: &Eip1559<'_>, to: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend(rlp_uint(CHAIN_ID));
-    out.extend(rlp_uint(nonce));
-    out.extend(rlp_uint(tip));
-    out.extend(rlp_uint(max_fee));
-    out.extend(rlp_uint(gas));
+    out.extend(rlp_uint(tx.chain_id));
+    out.extend(rlp_uint(tx.nonce));
+    out.extend(rlp_uint(tx.tip));
+    out.extend(rlp_uint(tx.max_fee));
+    out.extend(rlp_uint(tx.gas));
     out.extend(rlp_bytes(to));
-    out.extend(rlp_uint(value));
-    out.extend(rlp_bytes(data));
+    out.extend(rlp_uint(tx.value));
+    out.extend(rlp_bytes(tx.data));
     out.extend(rlp_list(&[]));
     out
 }
@@ -214,7 +241,7 @@ fn hex_bytes(text: &str) -> Result<Vec<u8>, ArbError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{exact_input_single, selector};
+    use super::{erc20_transfer, exact_input_single, quote_exact_input, round_trip_clears, selector, Eip1559, EvmSigner};
 
     #[test]
     fn router_selector_is_the_published_one() -> Result<(), String> {
@@ -232,6 +259,43 @@ mod tests {
         );
         if call.len() != 4 + 32 * 7 {
             return Err(format!("{}", call.len()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stable_transfer_and_base_chain_id() -> Result<(), String> {
+        let data = erc20_transfer("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 1_000_000);
+        if data[..4] != [0xa9, 0x05, 0x9c, 0xbb] {
+            return Err(format!("{:02x?}", &data[..4]));
+        }
+        let quote = quote_exact_input(
+            "0x4200000000000000000000000000000000000006",
+            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            1_000_000_000_000_000,
+            500,
+        );
+        if quote[..4] != [0xc6, 0xa5, 0x02, 0x6a] {
+            return Err(format!("{:02x?}", &quote[..4]));
+        }
+        let mut scalar = [0_u8; 32];
+        scalar[31] = 1;
+        let signer = EvmSigner::from_scalar(scalar).map_err(|err| err.0.to_string())?;
+        let raw = signer.sign(Eip1559 {
+            chain_id: 8_453,
+            nonce: 0,
+            tip: 1,
+            max_fee: 2,
+            gas: 60_000,
+            to: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            value: 0,
+            data: &data,
+        }).map_err(|err| err.0.to_string())?;
+        if raw.first() != Some(&0x02) || !raw.windows(3).any(|window| window == [0x82, 0x21, 0x05]) {
+            return Err(format!("base encoding {}", raw.len()));
+        }
+        if round_trip_clears(1_000, 999, 0) || !round_trip_clears(1_000, 1_200, 0) {
+            return Err("gate".into());
         }
         Ok(())
     }

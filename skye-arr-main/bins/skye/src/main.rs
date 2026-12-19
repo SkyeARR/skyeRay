@@ -10,6 +10,7 @@ mod bootstrap;
 mod integration_manager;
 mod memory;
 mod pattern;
+mod quote;
 mod resident;
 mod runner;
 mod tape;
@@ -635,6 +636,8 @@ fn resident_exit() -> i32 {
         eprintln!("[skye] {message}");
         return 2;
     }
+    println!("{}", quote::probe());
+    let _ = std::io::Write::flush(&mut std::io::stdout());
     let ticks = std::env::var("SKYE_TICKS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())

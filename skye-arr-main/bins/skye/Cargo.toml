@@ -3,8 +3,8 @@ name = "skye"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 publish.workspace = true
+license = "LicenseRef-MITNC-1.0"
 
 [dependencies]
 port-driving = { workspace = true }

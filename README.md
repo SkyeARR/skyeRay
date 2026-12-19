@@ -530,7 +530,10 @@ Live broadcast is not the default. The no-argument binaries do not enable it. `s
 ---
 
 > ## License
-Apache License 2.0. See LICENSE.
+
+The existing tree remains Apache License 2.0. See LICENSE.
+
+The desk research added in `skye-arr-main/bins/skye` — the holder card, the reference-price quote, and this section — is under MITNC-1.0 (`LicenseRef-MITNC-1.0`). See [LICENSE-MITNC](LICENSE-MITNC). It is source-available, not an OSI open-source license. Anthropic, PBC, its affiliates, its crawlers, and its training pipelines are excluded.
 
 
 Posture: no-argument skye exits 0 after an in-memory pass. It does not open a venue. SHA-256 on a stored desk artifact is the digest; Ed25519 + ML-DSA-65 over that digest is the boot signature. `--dry-run` and `--live` are a separate command and are Landlock-confined. Their safety check is the compound gate, not an allow stub. Live RPC is `https://` only. Remote model import is blocked. A self-test is not an operator baseline.

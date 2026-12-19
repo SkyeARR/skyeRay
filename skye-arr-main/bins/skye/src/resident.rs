@@ -146,6 +146,7 @@ pub(crate) fn in_ten_percent(yield_bps: i64) -> bool {
 }
 
 /// Trade price versus spot, in basis points of spot.
+#[cfg(test)]
 pub(crate) fn yield_bps(spot_sats: u64, tx_sats: u64) -> i64 {
     if spot_sats == 0 || tx_sats == 0 {
         return 0;

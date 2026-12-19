@@ -730,6 +730,12 @@ fn b58_decode(text: &str) -> Result<Vec<u8>, ArbError> {
     Ok(out)
 }
 
+/// 32-byte Solana blockhash.
+pub fn blockhash_bytes(text: &str) -> Result<[u8; 32], ArbError> {
+    let bytes = b58_decode(text)?;
+    bytes.try_into().map_err(|_| ArbError("blockhash"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

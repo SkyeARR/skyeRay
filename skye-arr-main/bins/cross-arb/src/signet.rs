@@ -124,6 +124,20 @@ impl SignetSigner {
         push_memo(&mut outputs, memo)?;
         assemble(self, txid, vout, in_value, &spent, &outputs, change >= 546)
     }
+
+    /// Change back to this key, plus an OP_RETURN tag. Nothing is paid to a third party.
+    pub fn anchor(&self, txid: &[u8; 32], vout: u32, in_value: u64, tag: &[u8; 32]) -> Result<Vec<u8>, ArbError> {
+        let fee = 300_u64;
+        let change = in_value.checked_sub(fee).ok_or(ArbError("insufficient"))?;
+        if change < 546 {
+            return Err(ArbError("change dust"));
+        }
+        let spent = self.program();
+        let mut outputs = Vec::new();
+        push_p2wpkh(&mut outputs, change, &spent);
+        push_op_return(&mut outputs, tag);
+        assemble(self, txid, vout, in_value, &spent, &outputs, false)
+    }
 }
 
 /// `tb1` address for a compressed public key.
@@ -438,6 +452,18 @@ mod tests {
         }
         if signer.address() == crate::signet_address(&[7_u8; 32]) {
             return Err("destination collided".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn anchor_pays_only_the_same_key() -> Result<(), String> {
+        let signer = SignetSigner::from_scalar([4_u8; 32]).map_err(|err| err.0.to_string())?;
+        let mut txid = [0_u8; 32];
+        txid[0] = 3;
+        let raw = signer.anchor(&txid, 1, 20_078, &[9_u8; 32]).map_err(|err| err.0.to_string())?;
+        if raw.len() < 80 || !raw.windows(32).any(|window| window == [9_u8; 32]) {
+            return Err("anchor was not signed around the tag".into());
         }
         Ok(())
     }

@@ -30,6 +30,7 @@ adapter-observe = { workspace = true }
 domain-foundation = { path = "../../domains/foundation", version = "0.1.0" }
 domain-execution = { path = "../../domains/execution", version = "0.1.0" }
 domain-advisory = { path = "../../domains/advisory", version = "0.1.0" }
+cross-arb = { path = "../cross-arb" }
 
 [dev-dependencies]
 tempfile = { workspace = true }

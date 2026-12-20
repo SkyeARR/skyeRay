@@ -2,9 +2,11 @@
 //!
 //! The live readers in `bins/skye` (`quote`, `tape`) and `bins/cross-arb` dial
 //! with `curl` and did not page or share a budget. This crate is what they call
-//! before that dial. Books are Coinbase and Binance. Kraken is not a venue
-//! here. It does not add an HTTP stack: ADR 0001 keeps the hand-rolled client
-//! and `curl` on the desk. It does not send an order and it does not broadcast.
+//! before that dial. The price lines are Coinbase, Binance's market-data host,
+//! CoinGecko, and Kraken public REST. The RPC lines are the hosts the desk
+//! already dials, and only read methods. It does not add an HTTP stack: ADR
+//! 0001 keeps the hand-rolled client and `curl` on the desk. It does not send
+//! an order and it does not broadcast.
 //!
 //! Pacing is `tokio-rate-limit` (sync, per host) and `async-throttle-rs` (async
 //! page loop). Quotes are `market-maker-rs`. Every FIX 4.4 message type is the
@@ -19,6 +21,7 @@
 
 mod archive;
 mod fixgate;
+mod lines;
 mod maker;
 mod pace;
 mod rpc;
@@ -26,9 +29,13 @@ mod venues;
 
 pub use archive::{BookArchive, BookRow, record_top};
 pub use fixgate::{admit_fix, encode_heartbeat, fix44_msg_types};
+pub use lines::{
+    Asset, Chain, Fire, Shot, agree, btc_shots, desk_assets, parse_shot, rpc_balance, rpc_shots,
+    ticker_shots, wallet_assets,
+};
 pub use maker::{cross_chain_edge_bps, inventory_quotes};
 pub use pace::{Permit, admit, host_key};
-pub use rpc::rpc_read_body;
+pub use rpc::{rpc_read_body, rpc_submit_body};
 pub use venues::{
     Book, PagePace, PublicTrade, Venue, page_trades, page_trades_paced, parse_trades_page,
     public_get, trades_url,
@@ -147,7 +154,7 @@ pub const CRATE_AUDIT: &[CrateDecision] = &[
         linked: false,
         pages: true,
         paces: true,
-        reason: "MIT community client for a venue this desk does not read. It also depends on hyper-tls and native-tls, which ADR 0001 refuses.",
+        reason: "MIT community client. Not linked: it depends on hyper-tls and native-tls, which ADR 0001 refuses. Public REST is the Kraken fire line in this crate.",
     },
     CrateDecision {
         name: "chainrpc",

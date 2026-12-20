@@ -1,7 +1,7 @@
 //! Three-provider price quorum. No network. Callers pass already-read quotes.
 //!
 //! ETH is Chainlink, Uniswap TWAP, and Coinbase. BTC is Coinbase, Binance, and
-//! CoinGecko. SOL is Pyth, Jupiter, and Birdeye. A set whose spread is more than
+//! CoinGecko. The live BTC print also asks Kraken, on its own fire line. SOL is Pyth, Jupiter, and Birdeye. A set whose spread is more than
 //! 6% of the median is refused. An outlier against two tight quotes is named
 //! as a flash-loan print. An empty source is untagged and refused.
 

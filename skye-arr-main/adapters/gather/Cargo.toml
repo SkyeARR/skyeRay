@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Paced public gather: Coinbase and Binance pages, a local book archive, FIX 4.4, read-only RPC bodies"
+description = "Paced public fire lines: Coinbase, Binance market data, CoinGecko, Kraken, and read-only RPC"
 
 [dependencies]
 async-throttle-rs = "0.1.1"

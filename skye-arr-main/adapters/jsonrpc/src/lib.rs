@@ -27,9 +27,9 @@ use serde::Deserialize;
 pub use consensus::Audit;
 pub use consensus::ConsensusError;
 pub use consensus::ProviderReply;
+pub use consensus::SOLANA_MAX_SLOT_LAG;
 pub use consensus::SolanaAdmission;
 pub use consensus::SolanaPeerView;
-pub use consensus::SOLANA_MAX_SLOT_LAG;
 pub use consensus::admit_solana_peers;
 pub use consensus::bitcoin_read;
 pub use consensus::ethereum_read;
@@ -42,6 +42,11 @@ pub use desk::CircuitBreaker;
 pub use desk::ReadProvider;
 pub use desk::RpcCall;
 pub use desk::TlsTransport;
+pub use desk::append_audit;
+pub use desk::guarded_broadcast;
+pub use desk::live_broadcast;
+pub use desk::solana_status_is_final;
+pub use rate_budget::Pathway;
 pub use rate_budget::calls_per_window;
 pub use rate_budget::default_dial_url;
 pub use rate_budget::default_pathway;
@@ -49,13 +54,8 @@ pub use rate_budget::distinct_rates;
 pub use rate_budget::reset_wait;
 pub use rate_budget::sustainable_scaled;
 pub use rate_budget::urls_needed;
-pub use rate_budget::Pathway;
-pub use desk::append_audit;
-pub use desk::guarded_broadcast;
-pub use desk::live_broadcast;
-pub use desk::solana_status_is_final;
-pub use tls::HttpsEndpoint;
 pub use tls::ALLOWED_METHODS;
+pub use tls::HttpsEndpoint;
 pub use tls::RpcMethod;
 pub use venue::BLOCKSTREAM_ORIGIN;
 pub use venue::DeadlineSplit;
@@ -209,11 +209,10 @@ impl HttpJsonRpc {
     }
 
     fn call(&self, method: &str, params_json: &str) -> Result<RpcOutcome, RpcClientError> {
-        if tls::RpcMethod::parse(method).is_err() {
-            return Err(RpcClientError::Refused("method rejected"));
-        }
+        let method = tls::RpcMethod::parse(method)?;
         let body = format!(
-            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"{method}\",\"params\":{params_json}}}"
+            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"{}\",\"params\":{params_json}}}",
+            method.as_str()
         );
         let response = http_post(&self.host, self.port, &body, self.timeout)?;
         parse_rpc_envelope(&response)
@@ -405,9 +404,8 @@ mod tests {
 
     #[test]
     fn unavailable_does_not_publish_the_transport_string() {
-        let leaked = RpcClientError::Unavailable(
-            "connect /tmp/secret.pem: permission denied".into(),
-        );
+        let leaked =
+            RpcClientError::Unavailable("connect /tmp/secret.pem: permission denied".into());
         let public = closed_error_text(&leaked);
         assert_eq!(public, "unavailable");
         assert!(!public.contains("secret"));

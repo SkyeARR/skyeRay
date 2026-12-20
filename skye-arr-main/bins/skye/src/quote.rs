@@ -229,7 +229,8 @@ pub(crate) fn probe() -> String {
         None => (0.0, 0.0, 0, 0, 0),
     };
     let mid = if live == 1 { (bid + ask) / 2.0 } else { 0.0 };
-    let last = last_trade().unwrap_or(0.0);
+    let (fired, fires) = fire_last();
+    let last = fired.unwrap_or(0.0);
     let gap_bps = if mid > 0.0 && last > 0.0 {
         ((last - mid) / mid * 10_000.0).round() as i64
     } else {
@@ -302,7 +303,7 @@ pub(crate) fn probe() -> String {
     );
     let sol = lamports("3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik");
     let line = format!(
-        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 kernel={} A={:.6} k={:.6} bins={} post_usd={:.4} lambda_post={posted:.3e} fee_usd={fee_price:.2} pnl_per_s={pnl:.6} gross_milli={gross_milli} post_milli={post_milli} post_capture_bps={post_capture} covers_fees={} hurdle_bps=1000 hurdle_short_bps={shortfall} maker_fee_bps=40 taker_fee_bps=80 dial_gamma=0.1 dial_usd={dial:.4} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit=refused reason={gate} broadcast=0",
+        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} fires={fires} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 kernel={} A={:.6} k={:.6} bins={} post_usd={:.4} lambda_post={posted:.3e} fee_usd={fee_price:.2} pnl_per_s={pnl:.6} gross_milli={gross_milli} post_milli={post_milli} post_capture_bps={post_capture} covers_fees={} hurdle_bps=1000 hurdle_short_bps={shortfall} maker_fee_bps=40 taker_fee_bps=80 dial_gamma=0.1 dial_usd={dial:.4} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit=refused reason={gate} broadcast=0",
         choice.kernel,
         choice.arrival,
         choice.sensitivity,
@@ -334,7 +335,8 @@ struct Exposure {
 }
 
 fn live_choice() -> Choice {
-    let Some(body) = curl("https://api.binance.com/api/v3/aggTrades?symbol=BTCUSDT&limit=1000")
+    let Some(body) =
+        curl("https://data-api.binance.vision/api/v3/aggTrades?symbol=BTCUSDT&limit=1000")
     else {
         return empty_choice();
     };
@@ -704,9 +706,25 @@ fn level(body: &str) -> Option<(f64, u64)> {
     Some((price, whole as u64))
 }
 
-fn last_trade() -> Option<f64> {
-    let body = curl("https://api.exchange.coinbase.com/products/BTC-USD/ticker")?;
-    quoted(&body, "\"price\":\"").and_then(|text| text.parse().ok())
+fn fire_last() -> (Option<f64>, u8) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
+    let mut prices = Vec::new();
+    for shot in adapter_gather::btc_shots() {
+        let Some(body) = curl(shot.url) else {
+            continue;
+        };
+        if let Ok(price) =
+            adapter_gather::parse_shot(shot.fire, adapter_gather::Asset::Btc, &body, now)
+        {
+            prices.push(price);
+        }
+    }
+    let count = u8::try_from(prices.len()).unwrap_or(0);
+    let last = adapter_gather::agree(&prices).map(|price| price as f64 / 100_000_000.0);
+    (last, count)
 }
 
 fn day_range() -> Option<f64> {
@@ -745,9 +763,11 @@ fn leading_after(body: &str, marker: &str) -> u64 {
 }
 
 fn wei(url: &str, address: &str) -> u128 {
-    let body = format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":["{address}","latest"]}}"#
-    );
+    let Ok(body) =
+        adapter_gather::rpc_read_body("eth_getBalance", &format!("[\"{address}\",\"latest\"]"))
+    else {
+        return 0;
+    };
     let Some(raw) = curl_post(url, &body) else {
         return 0;
     };
@@ -758,8 +778,9 @@ fn wei(url: &str, address: &str) -> u128 {
 }
 
 fn lamports(address: &str) -> u64 {
-    let body =
-        format!(r#"{{"jsonrpc":"2.0","id":1,"method":"getBalance","params":["{address}"]}}"#);
+    let Ok(body) = adapter_gather::rpc_read_body("getBalance", &format!("[\"{address}\"]")) else {
+        return 0;
+    };
     let Some(raw) = curl_post("https://solana-rpc.publicnode.com", &body) else {
         return 0;
     };

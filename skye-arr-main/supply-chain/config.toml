@@ -727,3 +727,133 @@ criteria = "safe-to-deploy"
 [[exemptions.zmij]]
 version = "1.0.23"
 criteria = "safe-to-deploy"
+
+# adapter-gather, 2026-12-20. Waivers, not audits. cargo vet certify was not run.
+[[exemptions.async-throttle-rs]]
+version = "0.1.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.const-oid]]
+version = "0.10.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.const-random]]
+version = "0.1.20"
+criteria = "safe-to-deploy"
+
+[[exemptions.const-random-macro]]
+version = "0.1.18"
+criteria = "safe-to-deploy"
+
+[[exemptions.crossbeam]]
+version = "0.8.5"
+criteria = "safe-to-deploy"
+
+[[exemptions.crossbeam-queue]]
+version = "0.3.14"
+criteria = "safe-to-deploy"
+
+[[exemptions.crossbeam-skiplist]]
+version = "0.1.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.financial_types]]
+version = "0.3.4"
+criteria = "safe-to-deploy"
+
+[[exemptions.fix44]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.fix_codegen]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.flurry]]
+version = "0.5.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.jiff]]
+version = "1.1.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.jiff-core]]
+version = "1.1.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.jiff-static]]
+version = "1.1.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.market-maker-rs]]
+version = "0.10.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.nu-ansi-term]]
+version = "0.50.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.orderbook-rs]]
+version = "0.15.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.portable-atomic-util]]
+version = "0.2.8"
+criteria = "safe-to-deploy"
+
+[[exemptions.pricelevel]]
+version = "0.10.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.roxmltree]]
+version = "0.21.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.rust_decimal]]
+version = "1.43.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.rust_decimal_macros]]
+version = "1.40.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.seize]]
+version = "0.3.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.serde_fix]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.sha1_smol]]
+version = "1.0.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.sharded-slab]]
+version = "0.1.7"
+criteria = "safe-to-deploy"
+
+[[exemptions.thread_local]]
+version = "1.1.10"
+criteria = "safe-to-deploy"
+
+[[exemptions.tokio-rate-limit]]
+version = "0.12.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.tracing-log]]
+version = "0.2.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.tracing-subscriber]]
+version = "0.3.24"
+criteria = "safe-to-deploy"
+
+[[exemptions.ulid]]
+version = "3.0.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.uuid]]
+version = "1.26.1"
+criteria = "safe-to-deploy"
+

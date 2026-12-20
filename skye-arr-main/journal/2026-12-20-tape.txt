@@ -1,0 +1,14 @@
+2026-12-20 public tape
+
+Kraken public Trades is 1000 rows per call. Support article
+"What are the API rate limits?" (updated 2026-12-14) says one public call
+a second stays inside the limit. Trades and OHLC are limited per IP and pair.
+
+No official Kraken Rust SDK. kraken-async-rs and krakenrs still return one
+page. rustrade-data is a live stream. nautilus_trader is Python.
+market-maker-rs, oxarchive, chainrpc, and digdigdig3 are not dependencies.
+
+bins/skye/src/archive.rs pages with since, one in-flight call, 1100ms gap,
+and merges into SKYE_TAPE. The fit window is the newest 20000 rows.
+SKYE_TAPE_PULL=1 on skye --run. broadcast stays 0.
+The card stays unsealed. A longer tape is not a fee-covered quote.

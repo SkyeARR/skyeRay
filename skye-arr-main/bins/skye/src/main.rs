@@ -6,6 +6,7 @@
 mod adapter_registry;
 mod app;
 mod arb;
+mod archive;
 mod bootstrap;
 mod integration_manager;
 mod memory;

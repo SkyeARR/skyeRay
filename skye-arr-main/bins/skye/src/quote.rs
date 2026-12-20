@@ -186,10 +186,10 @@ pub(crate) fn redact_confidential(line: &str, machine_id: &str) -> String {
 /// One live book check. Parameters are the paper's constants, not a fit. Nothing is submitted.
 pub(crate) fn probe() -> String {
     let book = depth();
-    let (bid, ask, bid_size, ask_size, live) = match book {
-        Some((bid, ask, bid_size, ask_size)) if bid > 0.0 && ask > bid => (bid, ask, bid_size, ask_size, 1),
-        Some((bid, ask, bid_size, ask_size)) => (bid, ask, bid_size, ask_size, 0),
-        None => (0.0, 0.0, 0, 0, 0),
+    let (bid, ask, bid_size, ask_size, live, book_crc) = match book {
+        Some((bid, ask, bid_size, ask_size, crc)) if bid > 0.0 && ask > bid => (bid, ask, bid_size, ask_size, 1, crc),
+        Some((bid, ask, bid_size, ask_size, crc)) => (bid, ask, bid_size, ask_size, 0, crc),
+        None => (0.0, 0.0, 0, 0, 0, 0),
     };
     let mid = if live == 1 { (bid + ask) / 2.0 } else { 0.0 };
     let last = last_trade().unwrap_or(0.0);
@@ -231,12 +231,15 @@ pub(crate) fn probe() -> String {
     let base = wei("https://base-rpc.publicnode.com", "0x21f613f5a46c992724a1b98abe05429ec2a1e229");
     let sol = lamports("3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik");
     let line = format!(
-        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 kernel={} A={:.6} k={:.6} bins={} post_usd={:.4} lambda_post={posted:.3e} fee_usd={fee_price:.2} pnl_per_s={pnl:.6} gross_milli={gross_milli} post_milli={post_milli} post_capture_bps={post_capture} covers_fees={} hurdle_bps=1000 hurdle_short_bps={shortfall} maker_fee_bps=40 taker_fee_bps=80 dial_gamma=0.1 dial_usd={dial:.4} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit=refused reason={gate} broadcast=0",
+        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 kernel={} A={:.6} k={:.6} bins={} post_usd={:.4} tape_rows={} fit_rows={} page_full={} venue_page=1000 book_crc={book_crc} lambda_post={posted:.3e} fee_usd={fee_price:.2} pnl_per_s={pnl:.6} gross_milli={gross_milli} post_milli={post_milli} post_capture_bps={post_capture} covers_fees={} hurdle_bps=1000 hurdle_short_bps={shortfall} maker_fee_bps=40 taker_fee_bps=80 dial_gamma=0.1 dial_usd={dial:.4} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit=refused reason={gate} broadcast=0",
         choice.kernel,
         choice.arrival,
         choice.sensitivity,
         choice.bins,
         choice.post,
+        choice.tape_rows,
+        choice.fit_rows,
+        choice.page_full,
         u8::from(fee_covered),
         u8::from(against_flow(ofi, true))
     );
@@ -254,6 +257,12 @@ struct Choice {
     bins: u8,
     post: f64,
     sigma: f64,
+    /// Rows in the local tape, or in the single response when no tape is set.
+    tape_rows: u64,
+    /// Rows that entered the fit. At most [`crate::archive::FIT_CAP`].
+    fit_rows: u64,
+    /// 1 when the last pull filled the venue page of 1000.
+    page_full: u8,
 }
 
 struct Exposure {
@@ -263,18 +272,71 @@ struct Exposure {
 }
 
 fn live_choice() -> Choice {
+    let mut page_note = 0u8;
+    if let Ok(path) = std::env::var("SKYE_TAPE") {
+        let path = std::path::PathBuf::from(path);
+        if std::env::var("SKYE_TAPE_PULL").ok().as_deref() == Some("1") {
+            if let Some(full) = pull_tape(&path) {
+                page_note = u8::from(full);
+            }
+        }
+        let stored = crate::archive::load(&path);
+        let tape_rows = u64::try_from(stored.len()).unwrap_or(u64::MAX);
+        if stored.len() >= 30 {
+            let window = crate::archive::fit_window(&stored);
+            let prints: Vec<(f64, f64)> = window.iter().map(|row| (row.price, row.time)).collect();
+            let mut choice = choose_kernel(&prints);
+            choice.tape_rows = tape_rows;
+            choice.fit_rows = u64::try_from(prints.len()).unwrap_or(0);
+            choice.page_full = page_note;
+            return choice;
+        }
+    }
     let Some(body) = curl("https://api.kraken.com/0/public/Trades?pair=XBTUSD") else {
         return empty_choice();
     };
     let prints = trade_prints(&body);
     if prints.len() < 30 {
-        return empty_choice();
+        let mut choice = empty_choice();
+        choice.tape_rows = u64::try_from(prints.len()).unwrap_or(0);
+        return choice;
     }
-    choose_kernel(&prints)
+    let mut choice = choose_kernel(&prints);
+    let rows = u64::try_from(prints.len()).unwrap_or(0);
+    choice.tape_rows = rows;
+    choice.fit_rows = rows;
+    choice
+}
+
+/// One public page into `SKYE_TAPE`, at most once per [`crate::archive::PUBLIC_GAP_MS`].
+/// `Some(true)` when that page filled the venue cap.
+fn pull_tape(path: &std::path::Path) -> Option<bool> {
+    let cursor = crate::archive::cursor_path(path);
+    let (last_ms, since) = crate::archive::read_cursor(&cursor);
+    let now = crate::archive::now_ms();
+    crate::archive::CallBudget { last_ms }.admit(now).ok()?;
+    let _flight = crate::archive::Flight::try_open()?;
+    let lookback = std::env::var("SKYE_TAPE_LOOKBACK_SECS").ok().and_then(|text| text.parse::<u64>().ok()).unwrap_or(6 * 3_600);
+    let since = since.or_else(|| Some(crate::archive::nanos_before(now, lookback)));
+    let url = crate::archive::trades_url("XBTUSD", since)?;
+    let body = curl(&url)?;
+    let page = crate::archive::parse_page(&body)?;
+    if page.prints.is_empty() {
+        crate::archive::write_cursor(&cursor, now, since).ok()?;
+        return Some(false);
+    }
+    crate::archive::append(path, &page.prints).ok()?;
+    let previous = since.unwrap_or(0);
+    let next = match crate::archive::next_since(page.last) {
+        Some(cursor) if cursor > previous => cursor,
+        _ => previous,
+    };
+    crate::archive::write_cursor(&cursor, now, Some(next)).ok()?;
+    Some(crate::archive::venue_capped(page.prints.len()))
 }
 
 fn empty_choice() -> Choice {
-    Choice { kernel: "none", arrival: 0.0, sensitivity: 0.0, bins: 0, post: 0.0, sigma: 0.0 }
+    Choice { kernel: "none", arrival: 0.0, sensitivity: 0.0, bins: 0, post: 0.0, sigma: 0.0, tape_rows: 0, fit_rows: 0, page_full: 0 }
 }
 
 fn choose_kernel(prints: &[(f64, f64)]) -> Choice {
@@ -294,6 +356,9 @@ fn choose_kernel(prints: &[(f64, f64)]) -> Choice {
             bins: count,
             post: 1.0 / fit.sensitivity,
             sigma,
+            tape_rows: 0,
+            fit_rows: 0,
+            page_full: 0,
         },
         (_, Some((fit, _))) => Choice {
             kernel: "poisson-power",
@@ -302,6 +367,9 @@ fn choose_kernel(prints: &[(f64, f64)]) -> Choice {
             bins: count,
             post: power_post(fit.sensitivity, empirical),
             sigma,
+            tape_rows: 0,
+            fit_rows: 0,
+            page_full: 0,
         },
         (Some((fit, _)), None) => Choice {
             kernel: "poisson-exp",
@@ -310,11 +378,14 @@ fn choose_kernel(prints: &[(f64, f64)]) -> Choice {
             bins: count,
             post: 1.0 / fit.sensitivity,
             sigma,
+            tape_rows: 0,
+            fit_rows: 0,
+            page_full: 0,
         },
-        (None, None) => ordinary.map(|fit| Choice { kernel: "log-linear", arrival: fit.arrival, sensitivity: fit.sensitivity, bins: fit.points, post: 1.0 / fit.sensitivity, sigma }).unwrap_or(if empirical > 0.0 {
-            Choice { kernel: "empirical", arrival: 0.0, sensitivity: 0.0, bins: count, post: empirical, sigma }
+        (None, None) => ordinary.map(|fit| Choice { kernel: "log-linear", arrival: fit.arrival, sensitivity: fit.sensitivity, bins: fit.points, post: 1.0 / fit.sensitivity, sigma, tape_rows: 0, fit_rows: 0, page_full: 0 }).unwrap_or(if empirical > 0.0 {
+            Choice { kernel: "empirical", arrival: 0.0, sensitivity: 0.0, bins: count, post: empirical, sigma, tape_rows: 0, fit_rows: 0, page_full: 0 }
         } else {
-            Choice { kernel: "none", arrival: 0.0, sensitivity: 0.0, bins: count, post: 0.0, sigma }
+            Choice { kernel: "none", arrival: 0.0, sensitivity: 0.0, bins: count, post: 0.0, sigma, tape_rows: 0, fit_rows: 0, page_full: 0 }
         }),
     }
 }
@@ -514,27 +585,28 @@ fn other_mid() -> Option<f64> {
     Some((bid + ask) / 2.0)
 }
 
-fn depth() -> Option<(f64, f64, u64, u64)> {
-    let body = curl("https://api.kraken.com/0/public/Depth?pair=XBTUSD&count=5")?;
+fn depth() -> Option<(f64, f64, u64, u64, u32)> {
+    let body = curl("https://api.kraken.com/0/public/Depth?pair=XBTUSD&count=10")?;
     let rest = body.get(body.find("XXBTZUSD")?..)?;
     let bids = rest.get(rest.find("\"bids\":")?..)?;
     let asks = rest.get(rest.find("\"asks\":")?..)?;
-    let (bid, bid_size) = level(bids)?;
-    let (ask, ask_size) = level(asks)?;
-    Some((bid, ask, bid_size, ask_size))
+    let (bid, bid_size, bid_px, bid_qty) = level(bids)?;
+    let (ask, ask_size, ask_px, ask_qty) = level(asks)?;
+    let crc = crate::archive::book_crc32([(ask_px.as_str(), ask_qty.as_str())], [(bid_px.as_str(), bid_qty.as_str())]);
+    Some((bid, ask, bid_size, ask_size, crc))
 }
 
-fn level(body: &str) -> Option<(f64, u64)> {
+fn level(body: &str) -> Option<(f64, u64, String, String)> {
     let price = quoted(body, "[[\"")?;
     let after = body.get(body.find("[[\"")? + 3 + price.len()..)?;
     let size = quoted(after, "\",\"")?;
-    let price: f64 = price.parse().ok()?;
-    let size: f64 = size.parse().ok()?;
-    let whole = size.floor();
+    let parsed: f64 = price.parse().ok()?;
+    let size_n: f64 = size.parse().ok()?;
+    let whole = size_n.floor();
     if whole < 0.0 || whole > 1.0e12 {
         return None;
     }
-    Some((price, whole as u64))
+    Some((parsed, whole as u64, price, size))
 }
 
 fn last_trade() -> Option<f64> {

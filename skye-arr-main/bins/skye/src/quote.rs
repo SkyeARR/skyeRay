@@ -135,15 +135,15 @@ pub(crate) fn cross_chain_bps(left: f64, right: f64, cost_bps: i64) -> Option<i6
     Some(gap.saturating_sub(cost_bps))
 }
 
-/// Submit only after the holder card is sealed and the better edge clears 10%.
+/// Submit only after the holder card is sealed and the better tradable edge clears 10%.
+/// A far theoretical quote is not a tradable edge.
 pub(crate) fn submit_gate(edge_bps: i64, sealed: bool) -> &'static str {
-    if !sealed {
-        return "card-unsealed";
+    match (sealed, edge_bps >= 1_000) {
+        (true, true) => "submit",
+        (false, true) => "card-unsealed",
+        (true, false) => "edge-below-1000",
+        (false, false) => "card-unsealed+edge-below-1000",
     }
-    if edge_bps < 1_000 {
-        return "edge-below-1000";
-    }
-    "submit"
 }
 pub(crate) fn against_flow(imbalance_bps: i64, buying: bool) -> bool {
     (buying && imbalance_bps < 0) || (!buying && imbalance_bps > 0)
@@ -173,17 +173,22 @@ pub(crate) fn probe() -> String {
     let reference = reference_step(mid, 0.0, 0.0);
     let ofi = book_imbalance(bid_size, ask_size).unwrap_or(0);
     let flowed = imbalance_step(f64::from(i16::try_from(ofi).unwrap_or(0)) / 10_000.0, 0.5, 0.0, 0.0, 0.0);
-    let fit = sample_prints();
-    let fitted = u8::from(fit.is_some());
-    let (arrival, sensitivity, bins, bid_distance, ask_distance, bid_intensity, ask_intensity, sigma) = match fit {
-        Some(sample) => {
-            let liquidity = Liquidity { arrival: sample.fit.arrival, sensitivity: sample.fit.sensitivity, aversion: 0.1 };
-            let (bid_distance, ask_distance) = asymptotic_distances(0, sample.sigma, liquidity).unwrap_or((0.0, 0.0));
-            let bid_intensity = intensity(liquidity, bid_distance.max(0.0)).unwrap_or(0.0);
-            let ask_intensity = intensity(liquidity, ask_distance.max(0.0)).unwrap_or(0.0);
-            (sample.fit.arrival, sample.fit.sensitivity, sample.fit.points, bid_distance, ask_distance, bid_intensity, ask_intensity, sample.sigma)
-        }
-        None => (0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, range),
+    let choice = live_choice();
+    let sigma = if choice.sigma > 0.0 { choice.sigma } else { range };
+    let post_capture = if mid > 0.0 && choice.post > 0.0 { ((choice.post / mid) * 10_000.0).round() as i64 - 25 } else { 0 };
+    let exponential_kernel = choice.kernel == "poisson-exp" || choice.kernel == "log-linear";
+    let dial = if exponential_kernel && sigma > 0.0 {
+        let liquidity = Liquidity { arrival: choice.arrival, sensitivity: choice.sensitivity, aversion: 0.1 };
+        asymptotic_distances(0, sigma, liquidity).map(|(bid_distance, _)| bid_distance).unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    let posted = if exponential_kernel {
+        intensity(Liquidity { arrival: choice.arrival, sensitivity: choice.sensitivity, aversion: 0.1 }, choice.post.max(0.0)).unwrap_or(0.0)
+    } else if choice.kernel == "poisson-power" && choice.post >= 0.0 {
+        choice.arrival * (1.0 + choice.post).powf(-choice.sensitivity)
+    } else {
+        0.0
     };
     let (same_maker, same_taker) = same_chain_bps(bid, ask, 25, 40).unwrap_or((0, 0));
     let other = other_mid();
@@ -195,7 +200,12 @@ pub(crate) fn probe() -> String {
     let base = wei("https://base-rpc.publicnode.com", "0x21f613f5a46c992724a1b98abe05429ec2a1e229");
     let sol = lamports("3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik");
     let line = format!(
-        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 fitted={fitted} method=time-to-hit A={arrival:.6} k={sensitivity:.6} bins={bins} bid_distance={bid_distance:.6} ask_distance={ask_distance:.6} lambda_b={bid_intensity:.3e} lambda_a={ask_intensity:.3e} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit=refused reason={gate} broadcast=0",
+        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 kernel={} A={:.6} k={:.6} bins={} post_usd={:.4} post_capture_bps={post_capture} lambda_post={posted:.3e} dial_gamma=0.1 dial_usd={dial:.4} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit=refused reason={gate} broadcast=0",
+        choice.kernel,
+        choice.arrival,
+        choice.sensitivity,
+        choice.bins,
+        choice.post,
         u8::from(against_flow(ofi, true))
     );
     redact_confidential(&line, &read_machine_id())
@@ -205,27 +215,163 @@ fn read_machine_id() -> String {
     std::fs::read_to_string("/etc/machine-id").unwrap_or_default()
 }
 
-struct Sample {
-    fit: Fit,
+struct Choice {
+    kernel: &'static str,
+    arrival: f64,
+    sensitivity: f64,
+    bins: u8,
+    post: f64,
     sigma: f64,
 }
 
-fn sample_prints() -> Option<Sample> {
-    let body = curl("https://api.kraken.com/0/public/Trades?pair=XBTUSD")?;
+struct Exposure {
+    delta: f64,
+    count: u32,
+    total: f64,
+}
+
+fn live_choice() -> Choice {
+    let Some(body) = curl("https://api.kraken.com/0/public/Trades?pair=XBTUSD") else {
+        return empty_choice();
+    };
     let prints = trade_prints(&body);
     if prints.len() < 30 {
-        return None;
+        return empty_choice();
     }
-    let levels = [1.0, 2.0, 5.0, 10.0, 25.0];
-    let mut points = Vec::new();
-    for delta in levels {
-        if let Some(lambda) = time_to_hit(&prints, delta) {
-            points.push((delta, lambda));
+    choose_kernel(&prints)
+}
+
+fn empty_choice() -> Choice {
+    Choice { kernel: "none", arrival: 0.0, sensitivity: 0.0, bins: 0, post: 0.0, sigma: 0.0 }
+}
+
+fn choose_kernel(prints: &[(f64, f64)]) -> Choice {
+    let bins = exposures(prints);
+    let sigma = path_sigma(prints).unwrap_or(0.0);
+    let count = u8::try_from(bins.len()).unwrap_or(0);
+    let exponential = poisson_exponential(&bins);
+    let power = poisson_power(&bins);
+    let empirical = empirical_post(&bins).unwrap_or(0.0);
+    let points: Vec<(f64, f64)> = bins.iter().filter(|bin| bin.total > 0.0 && bin.count > 0).map(|bin| (bin.delta, f64::from(bin.count) / bin.total)).collect();
+    let ordinary = fit_intensity(&points);
+    match (exponential, power) {
+        (Some((fit, left)), Some((_other, right))) if left >= right => Choice {
+            kernel: "poisson-exp",
+            arrival: fit.arrival,
+            sensitivity: fit.sensitivity,
+            bins: count,
+            post: 1.0 / fit.sensitivity,
+            sigma,
+        },
+        (_, Some((fit, _))) => Choice {
+            kernel: "poisson-power",
+            arrival: fit.arrival,
+            sensitivity: fit.sensitivity,
+            bins: count,
+            post: power_post(fit.sensitivity, empirical),
+            sigma,
+        },
+        (Some((fit, _)), None) => Choice {
+            kernel: "poisson-exp",
+            arrival: fit.arrival,
+            sensitivity: fit.sensitivity,
+            bins: count,
+            post: 1.0 / fit.sensitivity,
+            sigma,
+        },
+        (None, None) => ordinary.map(|fit| Choice { kernel: "log-linear", arrival: fit.arrival, sensitivity: fit.sensitivity, bins: fit.points, post: 1.0 / fit.sensitivity, sigma }).unwrap_or(if empirical > 0.0 {
+            Choice { kernel: "empirical", arrival: 0.0, sensitivity: 0.0, bins: count, post: empirical, sigma }
+        } else {
+            Choice { kernel: "none", arrival: 0.0, sensitivity: 0.0, bins: count, post: 0.0, sigma }
+        }),
+    }
+}
+
+fn power_post(sensitivity: f64, empirical: f64) -> f64 {
+    if sensitivity > 1.0 { 1.0 / (sensitivity - 1.0) } else { empirical }
+}
+
+fn exposures(prints: &[(f64, f64)]) -> Vec<Exposure> {
+    let mut out = Vec::new();
+    for delta in [0.1, 0.2, 0.5, 1.0, 2.0, 5.0] {
+        if let Some((count, total)) = hit_exposure(prints, delta) {
+            out.push(Exposure { delta, count, total });
         }
     }
-    let fit = fit_intensity(&points)?;
-    let sigma = path_sigma(&prints)?;
-    Some(Sample { fit, sigma })
+    out
+}
+
+/// Poisson MLE for λ = A exp(-k δ). Rejected unless it beats a flat intensity on the likelihood-ratio test.
+fn poisson_exponential(bins: &[Exposure]) -> Option<(Fit, f64)> {
+    scan_kernel(bins, true)
+}
+
+/// Poisson MLE for λ = A (1+δ)^(-k). Same likelihood-ratio bar. No regression.
+fn poisson_power(bins: &[Exposure]) -> Option<(Fit, f64)> {
+    scan_kernel(bins, false)
+}
+
+fn scan_kernel(bins: &[Exposure], exponential: bool) -> Option<(Fit, f64)> {
+    let observations: f64 = bins.iter().map(|bin| f64::from(bin.count)).sum();
+    if bins.len() < 3 || observations < 15.0 {
+        return None;
+    }
+    let flat = likelihood(bins, observations / bins.iter().map(|bin| bin.total).sum::<f64>(), 0.0, true);
+    let mut best_arrival = 0.0;
+    let mut best_sensitivity = 0.0;
+    let mut best = f64::NEG_INFINITY;
+    let mut step = 0;
+    while step < 40 {
+        let sensitivity = if exponential { 0.05 + f64::from(step) * 0.1 } else { 0.25 + f64::from(step) * 0.2 };
+        let weight: f64 = bins.iter().map(|bin| bin.total * kernel(1.0, sensitivity, bin.delta, exponential)).sum();
+        if weight > 0.0 {
+            let arrival = observations / weight;
+            let score = likelihood(bins, arrival, sensitivity, exponential);
+            if score > best {
+                best = score;
+                best_arrival = arrival;
+                best_sensitivity = sensitivity;
+            }
+        }
+        step += 1;
+    }
+    if best_sensitivity <= 0.0 || best <= flat + 1.92 {
+        return None;
+    }
+    Some((Fit { arrival: best_arrival, sensitivity: best_sensitivity, points: u8::try_from(bins.len()).unwrap_or(0) }, best))
+}
+
+fn kernel(arrival: f64, sensitivity: f64, delta: f64, exponential: bool) -> f64 {
+    if exponential { arrival * (-sensitivity * delta).exp() } else { arrival * (1.0 + delta).powf(-sensitivity) }
+}
+
+fn likelihood(bins: &[Exposure], arrival: f64, sensitivity: f64, exponential: bool) -> f64 {
+    let mut score = 0.0;
+    for bin in bins {
+        let rate = kernel(arrival, sensitivity, bin.delta, exponential);
+        if rate <= 0.0 {
+            return f64::NEG_INFINITY;
+        }
+        score += f64::from(bin.count) * rate.ln() - rate * bin.total;
+    }
+    score
+}
+
+/// The measured distance that maximizes δ λ(δ). No parameter is fitted.
+fn empirical_post(bins: &[Exposure]) -> Option<f64> {
+    let mut best_delta = 0.0;
+    let mut best_score = f64::MIN;
+    for bin in bins {
+        if bin.total <= 0.0 || bin.count == 0 {
+            continue;
+        }
+        let score = bin.delta * f64::from(bin.count) / bin.total;
+        if score > best_score {
+            best_score = score;
+            best_delta = bin.delta;
+        }
+    }
+    if best_delta > 0.0 { Some(best_delta) } else { None }
 }
 
 fn path_sigma(prints: &[(f64, f64)]) -> Option<f64> {
@@ -263,30 +409,26 @@ fn path_sigma(prints: &[(f64, f64)]) -> Option<f64> {
     if sigma.is_finite() && sigma > 0.0 { Some(sigma) } else { None }
 }
 
-/// Mean time until a later print is at least `delta` away from this print. Intensity is the reciprocal.
-fn time_to_hit(prints: &[(f64, f64)], delta: f64) -> Option<f64> {
+fn hit_exposure(prints: &[(f64, f64)], delta: f64) -> Option<(u32, f64)> {
     if delta <= 0.0 {
         return None;
     }
-    let mut waits = Vec::new();
+    let mut count = 0u32;
+    let mut total = 0.0;
     for (index, (price, time)) in prints.iter().enumerate() {
         let Some((_, hit)) = prints.get(index + 1..).and_then(|rest| rest.iter().find(|(next, _)| (next - price).abs() >= delta)) else {
             continue;
         };
         let wait = hit - time;
         if wait > 0.0 {
-            waits.push(wait);
+            count = count.saturating_add(1);
+            total += wait;
         }
-        if waits.len() == 200 {
+        if count == 200 {
             break;
         }
     }
-    if waits.len() < 5 {
-        return None;
-    }
-    let sum: f64 = waits.iter().sum();
-    let mean = sum / f64::from(u32::try_from(waits.len()).unwrap_or(1));
-    if mean <= 0.0 { None } else { Some(1.0 / mean) }
+    if count < 5 || total <= 0.0 { None } else { Some((count, total)) }
 }
 
 fn trade_prints(body: &str) -> Vec<(f64, f64)> {
@@ -507,9 +649,42 @@ mod tests {
         assert_eq!(super::submit_gate(920, true), "edge-below-1000");
         assert_eq!(super::submit_gate(1_000, false), "card-unsealed");
         assert_eq!(super::submit_gate(1_000, true), "submit");
+        assert_eq!(super::submit_gate(-50, false), "card-unsealed+edge-below-1000");
+        let flat = [
+            super::Exposure { delta: 1.0, count: 20, total: 20.0 },
+            super::Exposure { delta: 2.0, count: 20, total: 20.0 },
+            super::Exposure { delta: 5.0, count: 20, total: 20.0 },
+        ];
+        assert!(super::poisson_exponential(&flat).is_none());
+        let decay = [
+            super::Exposure { delta: 0.2, count: 148, total: 50.0 },
+            super::Exposure { delta: 0.5, count: 94, total: 50.0 },
+            super::Exposure { delta: 1.0, count: 45, total: 50.0 },
+            super::Exposure { delta: 2.0, count: 10, total: 50.0 },
+        ];
+        let exponential = super::poisson_exponential(&decay).unwrap().0;
+        assert!((exponential.sensitivity - 1.5).abs() < 0.35);
+        assert!((exponential.arrival - 4.0).abs() < 1.0);
+        let power_bins = [
+            super::Exposure { delta: 0.2, count: 174, total: 50.0 },
+            super::Exposure { delta: 0.5, count: 111, total: 50.0 },
+            super::Exposure { delta: 1.0, count: 63, total: 50.0 },
+            super::Exposure { delta: 2.0, count: 28, total: 50.0 },
+        ];
+        let power = super::poisson_power(&power_bins).unwrap().0;
+        assert!((power.sensitivity - 2.0).abs() < 0.45);
+        assert!((super::power_post(power.sensitivity, 0.0) - 1.0).abs() < 0.5);
+        let measured = [
+            super::Exposure { delta: 0.1, count: 10, total: 10.0 },
+            super::Exposure { delta: 0.5, count: 20, total: 20.0 },
+            super::Exposure { delta: 1.0, count: 10, total: 100.0 },
+        ];
+        assert_eq!(super::empirical_post(&measured), Some(0.5));
         let sample = r#"XXBTZUSD":[["10000.0","1",10.0,"b","m","",1],["10001.0","1",11.0,"b","m","",2],["10002.0","1",13.0,"b","m","",3],["10003.0","1",16.0,"b","m","",4],["10004.0","1",20.0,"b","m","",5],["10010.0","1",30.0,"b","m","",6]]"#;
         let prints = super::trade_prints(sample);
         assert_eq!(prints.len(), 6);
-        assert!(super::time_to_hit(&prints, 1.0).unwrap() > super::time_to_hit(&prints, 5.0).unwrap());
+        let near = super::hit_exposure(&prints, 1.0).unwrap();
+        let far = super::hit_exposure(&prints, 5.0).unwrap();
+        assert!(f64::from(near.0) / near.1 > f64::from(far.0) / far.1);
     }
 }

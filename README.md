@@ -342,6 +342,13 @@ SKYE_JOURNAL_DIR=/tmp/skye-journal \
   cargo run -p skye -- --dry-run
 
 # Resident loop. Journals ticks, prints health and metrics, does not broadcast.
+# SKYE_TAPE=/tmp/skye-xbt.tape SKYE_TAPE_PULL=1 pages Kraken public Trades
+# into that file (one call per 1.5s, one in flight, `last` reused as `since`).
+# The response is 1000 rows. A repeated trade id is dropped. The file is not
+# cut at 1000. SKYE_TAPE_LOOKBACK_SECS defaults to 21600.
+# The fit uses the newest 20000 stored prints. book_crc is the WS v2 checksum
+# of the top of book. The official kraken-sdk 0.2.0 is a git crate; deny.toml
+# blocks unknown git, so it is not linked. Broadcast stays off.
 cargo run -p skye -- --run
 
 # Bounded scout. 60–480 seconds. Does not broadcast and is not Landlock-confined.

@@ -13,10 +13,15 @@ use serde_json::Value;
 use sha2::Digest as _;
 
 use cross_arb::{
-    b58_encode, bisq_xmr_btc, buy_floor, buy_instructions, clears_ten_percent, compile_message, cost_sats, decode_pool, discount_bps,
-    exact_input_single, inbound_is_ours, mainnet_address, maker_round_bps, naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, premium_bps, proceeds_sats, public_keys, pubkey, quote_exact_input, quote_round_trip, quote_token_out, round_trip_clears, basis_clears, basis_target_usdc, sell_instructions, flat_offer,
-    sepolia_quote_call, settlement_tag, sign as clsag_sign, signed_transaction, spot_sats, stagenet_address, tape, ten_percent_floor, verify as clsag_verify, ClsagJob, Eip1559, EvmSigner, SignetSigner, SolanaSigner, FOREIGN_VAULT,
-    RECORDED_ROUTES, RECORDED_SOL_OUT,
+    ClsagJob, Eip1559, EvmSigner, FOREIGN_VAULT, RECORDED_ROUTES, RECORDED_SOL_OUT, SignetSigner,
+    SolanaSigner, b58_encode, basis_clears, basis_target_usdc, bisq_xmr_btc, buy_floor,
+    buy_instructions, clears_ten_percent, compile_message, cost_sats, decode_pool, discount_bps,
+    exact_input_single, flat_offer, inbound_is_ours, mainnet_address, maker_round_bps,
+    naur_delay_ms, naur_index, naur_size, one_time_output, p2wpkh_program, premium_bps,
+    proceeds_sats, pubkey, public_keys, quote_exact_input, quote_round_trip, quote_token_out,
+    round_trip_clears, sell_instructions, sepolia_quote_call, settlement_tag, sign as clsag_sign,
+    signed_transaction, spot_sats, stagenet_address, tape, ten_percent_floor,
+    verify as clsag_verify,
 };
 
 const DEVNET: &str = "https://api.devnet.solana.com";
@@ -60,8 +65,8 @@ fn quote() -> Result<(), String> {
         if buy.mint_b != sell.mint_b {
             return Err("the two pools are not the same mint".into());
         }
-        let sol_back = quote_round_trip(u128::from(route.lamports), &buy, &sell)
-            .ok_or("quote overflow")?;
+        let sol_back =
+            quote_round_trip(u128::from(route.lamports), &buy, &sell).ok_or("quote overflow")?;
         let all_in = u128::from(route.lamports) + 10_000;
         println!(
             "buy={} sell={} lamports={} quote_sol={} clears={}",
@@ -77,19 +82,62 @@ fn quote() -> Result<(), String> {
 
 fn verify() -> Result<(), String> {
     let rows = [
-        ("5StxMFd1UYs8iRjQvrmjaq2cyoZqHWs272pA4RvzsE7YxV6fgBDqkReiZi8Wp3oBv8he2ajG5xvFaXZAteMd6W8H", "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt", 11_742_i128, 0_i128),
-        ("2o294zw8UjrcGdey7Zkp71opU7ywmB4cYA87h16SDdDyAu8UHSt9y5Pf7f2hbbetppRraQKQSkwMACuCWfYPoNvU", "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt", -11_742, 405_958),
-        ("4t2S2ok2yZCkkstnAZFQjVZXegmVSnY2G2RTSGi7Xba4YZYgWbgoGgsMQkUmejBvfHKQTwyAGWjiNMUQxZw7nA5r", "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT", 341_706_105, 0),
-        ("5LK3LvspssmG1PL8keWPb7CpPUYpWNjRuNTwqdvqHgMZwk6xrFx25LWWr17UUq98sZqxuVi24h3MQAA9nhqVDu3V", "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT", -341_706_105, 388_783),
-        ("4rZ9d79oaAAPb6v9VdXJoVhSMHoaVSVoZiTWEkUgpWH4m3Ziph4WSfNByRdRe3Cesj6pu8gPKgUWZbUGSAjbwqfY", "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt", 11_740, 0),
-        ("2vfM2xgKhN5BUnN8WSqnvgjKjoSjmWhodcAM5QVfoX9taxzCAcj4uCQCjv9ZUmkb6CBaoBkqp2B6S31xBbgNHFFu", "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt", -11_740, 404_582),
-        ("tcrQ1kkc2rPSa1wBXTGGZusRywjGq15a48418bMkBCSvhz6UxspBm15oFtwWNcknZgmze9EGeaawRseLQrPfn7p", "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT", 341_517_636, 0),
-        ("2hM5dDNME3y6Uz7UXzQqkaVtJi7Y6mJKCswyUi4cMMLB4g1tGpSULKHy4Vz3S2h6pY1sYyJDHheo68Hwgvivybfr", "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT", -341_517_636, 380_483),
+        (
+            "5StxMFd1UYs8iRjQvrmjaq2cyoZqHWs272pA4RvzsE7YxV6fgBDqkReiZi8Wp3oBv8he2ajG5xvFaXZAteMd6W8H",
+            "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt",
+            11_742_i128,
+            0_i128,
+        ),
+        (
+            "2o294zw8UjrcGdey7Zkp71opU7ywmB4cYA87h16SDdDyAu8UHSt9y5Pf7f2hbbetppRraQKQSkwMACuCWfYPoNvU",
+            "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt",
+            -11_742,
+            405_958,
+        ),
+        (
+            "4t2S2ok2yZCkkstnAZFQjVZXegmVSnY2G2RTSGi7Xba4YZYgWbgoGgsMQkUmejBvfHKQTwyAGWjiNMUQxZw7nA5r",
+            "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT",
+            341_706_105,
+            0,
+        ),
+        (
+            "5LK3LvspssmG1PL8keWPb7CpPUYpWNjRuNTwqdvqHgMZwk6xrFx25LWWr17UUq98sZqxuVi24h3MQAA9nhqVDu3V",
+            "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT",
+            -341_706_105,
+            388_783,
+        ),
+        (
+            "4rZ9d79oaAAPb6v9VdXJoVhSMHoaVSVoZiTWEkUgpWH4m3Ziph4WSfNByRdRe3Cesj6pu8gPKgUWZbUGSAjbwqfY",
+            "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt",
+            11_740,
+            0,
+        ),
+        (
+            "2vfM2xgKhN5BUnN8WSqnvgjKjoSjmWhodcAM5QVfoX9taxzCAcj4uCQCjv9ZUmkb6CBaoBkqp2B6S31xBbgNHFFu",
+            "78hXj4xEaJAFkBkU4soXWLk2gXUtttVJBVPvoNm3jMJt",
+            -11_740,
+            404_582,
+        ),
+        (
+            "tcrQ1kkc2rPSa1wBXTGGZusRywjGq15a48418bMkBCSvhz6UxspBm15oFtwWNcknZgmze9EGeaawRseLQrPfn7p",
+            "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT",
+            341_517_636,
+            0,
+        ),
+        (
+            "2hM5dDNME3y6Uz7UXzQqkaVtJi7Y6mJKCswyUi4cMMLB4g1tGpSULKHy4Vz3S2h6pY1sYyJDHheo68Hwgvivybfr",
+            "ELuta3bqKcG1csU3Ag8Fo3KHm4f3Fr3h1x5TUGojKNkT",
+            -341_517_636,
+            380_483,
+        ),
     ];
     for (sig, mint, token_delta, sol_delta) in rows {
-        let body = rpc(DEVNET, &format!(
-            r#"{{"jsonrpc":"2.0","id":1,"method":"getTransaction","params":["{sig}",{{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}}]}}"#
-        ))?;
+        let body = rpc(
+            DEVNET,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"getTransaction","params":["{sig}",{{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}}]}}"#
+            ),
+        )?;
         let value: Value = serde_json::from_str(&body).map_err(|_| "solana json")?;
         if !value["result"]["meta"]["err"].is_null() {
             return Err(format!("{sig} has an error"));
@@ -102,10 +150,22 @@ fn verify() -> Result<(), String> {
         println!("verified {sig} token={got_token} sol={got_sol}");
     }
     for (txid, tag) in [
-        ("7e9b83691b8a9498285c8c19f12be1c789c54e215e6c3b668b9a02e47e099f9f", "f024f87a2aae8861f34fdde366fad6c59cbb8fe8e287f138eacb273ed77ca115"),
-        ("8147d5f6d6cab08185a14a180db9dcc3f3c8ede283233fac2d1f4865853c59df", "8c4625f83afea982084d383fcbaa92c399a0ca7bf023dd3a0c4868787ab7293a"),
-        ("a1123b424e8905b5e5ed0282a0420b69a5d91c1d7eb8b8157c03cbb647c2a4fa", "47015a26603329eb7227d8b2311f1e8b9b349d1d5d4786181b13220b551aa2f6"),
-        ("87afebe69be69d5bbf84d1819899781f07ae39593c6e389955f0f6181bf79c10", "40b10f1428f474ab43be3e3f9162c56a48a23aba7db7a0aaa41fe3b8603e03d2"),
+        (
+            "7e9b83691b8a9498285c8c19f12be1c789c54e215e6c3b668b9a02e47e099f9f",
+            "f024f87a2aae8861f34fdde366fad6c59cbb8fe8e287f138eacb273ed77ca115",
+        ),
+        (
+            "8147d5f6d6cab08185a14a180db9dcc3f3c8ede283233fac2d1f4865853c59df",
+            "8c4625f83afea982084d383fcbaa92c399a0ca7bf023dd3a0c4868787ab7293a",
+        ),
+        (
+            "a1123b424e8905b5e5ed0282a0420b69a5d91c1d7eb8b8157c03cbb647c2a4fa",
+            "47015a26603329eb7227d8b2311f1e8b9b349d1d5d4786181b13220b551aa2f6",
+        ),
+        (
+            "87afebe69be69d5bbf84d1819899781f07ae39593c6e389955f0f6181bf79c10",
+            "40b10f1428f474ab43be3e3f9162c56a48a23aba7db7a0aaa41fe3b8603e03d2",
+        ),
     ] {
         let body = curl_get(&format!("{SIGNET}/tx/{txid}"))?;
         if !body.contains(&format!("6a20{tag}")) {
@@ -125,22 +185,37 @@ fn build(side: &str) -> Result<(), String> {
     let route = RECORDED_ROUTES[0];
     let buy = fetch_pool(route.buy_pool)?;
     let sell = fetch_pool(route.sell_pool)?;
-    let sol_back = quote_round_trip(u128::from(route.lamports), &buy, &sell).ok_or("quote overflow")?;
+    let sol_back =
+        quote_round_trip(u128::from(route.lamports), &buy, &sell).ok_or("quote overflow")?;
     if !clears_ten_percent(sol_back, u128::from(route.lamports) + 10_000) {
         return Err("10% gate held, transaction was not built".into());
     }
     let owner = sol_owner()?;
     let blockhash = latest_blockhash()?;
-    let token = quote_token_out(u128::from(route.lamports), buy.sqrt_price, u128::from(buy.fee_rate)).ok_or("quote overflow")?;
+    let token = quote_token_out(
+        u128::from(route.lamports),
+        buy.sqrt_price,
+        u128::from(buy.fee_rate),
+    )
+    .ok_or("quote overflow")?;
     let min_token = u64::try_from(buy_floor(token).ok_or("floor")?).map_err(|_| "floor")?;
-    let min_sol = u64::try_from(ten_percent_floor(u128::from(route.lamports) + 10_000).ok_or("floor")?).map_err(|_| "floor")?;
+    let min_sol =
+        u64::try_from(ten_percent_floor(u128::from(route.lamports) + 10_000).ok_or("floor")?)
+            .map_err(|_| "floor")?;
     let instructions = if side == "buy" {
-        buy_instructions(&owner, &buy, route.lamports, min_token, route.sell_pool).map_err(|err| err.0.to_string())?
+        buy_instructions(&owner, &buy, route.lamports, min_token, route.sell_pool)
+            .map_err(|err| err.0.to_string())?
     } else {
-        let amount = std::env::args().nth(2).ok_or("build-sell needs the token amount")?.parse::<u64>().map_err(|_| "token amount")?;
-        sell_instructions(&owner, &sell, amount, min_sol, route.buy_pool).map_err(|err| err.0.to_string())?
+        let amount = std::env::args()
+            .nth(2)
+            .ok_or("build-sell needs the token amount")?
+            .parse::<u64>()
+            .map_err(|_| "token amount")?;
+        sell_instructions(&owner, &sell, amount, min_sol, route.buy_pool)
+            .map_err(|err| err.0.to_string())?
     };
-    let message = compile_message(&owner, &instructions, &blockhash).map_err(|err| err.0.to_string())?;
+    let message =
+        compile_message(&owner, &instructions, &blockhash).map_err(|err| err.0.to_string())?;
     let signature = SolanaSigner::from_seed(sol_secret()?).sign(&message);
     println!("{}", b64(&signed_transaction(&signature, &message)));
     Ok(())
@@ -150,54 +225,83 @@ fn run() -> Result<(), String> {
     let owner = sol_owner()?;
     let signer = SolanaSigner::from_seed(sol_secret()?);
     let owner_text = b58_encode(&owner);
-    match eth_quote(&sepolia_quote_call(50_000_000_000_000, 500).map_err(|err| err.0.to_string())?) {
-        Ok(quoted) => println!("eth token=usdc quoted={quoted} endpoint=publicnode infura=not-required gate=held reason=one pool is not a 10 percent round trip"),
+    match eth_quote(&sepolia_quote_call(50_000_000_000_000, 500).map_err(|err| err.0.to_string())?)
+    {
+        Ok(quoted) => println!(
+            "eth token=usdc quoted={quoted} endpoint=publicnode infura=not-required gate=held reason=one pool is not a 10 percent round trip"
+        ),
         Err(err) => println!("eth endpoint=publicnode infura=not-required quote={err}"),
     }
     let start = sol_lamports(&owner_text)?;
     for route in RECORDED_ROUTES {
         let buy = fetch_pool(route.buy_pool)?;
         let sell = fetch_pool(route.sell_pool)?;
-        let sol_back = quote_round_trip(u128::from(route.lamports), &buy, &sell).ok_or("quote overflow")?;
+        let sol_back =
+            quote_round_trip(u128::from(route.lamports), &buy, &sell).ok_or("quote overflow")?;
         let all_in = u128::from(route.lamports) + 10_000;
         if !clears_ten_percent(sol_back, all_in) {
             return Err(format!("{} gate held quote={sol_back}", route.buy_pool));
         }
-        let token = quote_token_out(u128::from(route.lamports), buy.sqrt_price, u128::from(buy.fee_rate)).ok_or("quote overflow")?;
+        let token = quote_token_out(
+            u128::from(route.lamports),
+            buy.sqrt_price,
+            u128::from(buy.fee_rate),
+        )
+        .ok_or("quote overflow")?;
         let min_token = u64::try_from(buy_floor(token).ok_or("floor")?).map_err(|_| "floor")?;
-        let min_sol = u64::try_from(ten_percent_floor(all_in).ok_or("floor")?).map_err(|_| "floor")?;
+        let min_sol =
+            u64::try_from(ten_percent_floor(all_in).ok_or("floor")?).map_err(|_| "floor")?;
         let before = token_amount(&owner, &buy.mint_b)?;
-        let wsol = pubkey("So11111111111111111111111111111111111111112").map_err(|err| err.0.to_string())?;
+        let wsol = pubkey("So11111111111111111111111111111111111111112")
+            .map_err(|err| err.0.to_string())?;
         let before_sol = sol_lamports(&owner_text)?;
         let before_wsol = token_amount(&owner, &wsol)?;
-        let buy_sig = submit(&signer, &buy_instructions(&owner, &buy, route.lamports, min_token, route.sell_pool).map_err(|err| err.0.to_string())?)?;
-        let got = token_amount(&owner, &buy.mint_b)?.checked_sub(before).ok_or("buy balance")?;
+        let buy_sig = submit(
+            &signer,
+            &buy_instructions(&owner, &buy, route.lamports, min_token, route.sell_pool)
+                .map_err(|err| err.0.to_string())?,
+        )?;
+        let got = token_amount(&owner, &buy.mint_b)?
+            .checked_sub(before)
+            .ok_or("buy balance")?;
         if got == 0 {
             return Err(format!("{buy_sig} bought nothing"));
         }
-        let sell_sig = submit(&signer, &sell_instructions(&owner, &sell, got, min_sol, route.buy_pool).map_err(|err| err.0.to_string())?)?;
+        let sell_sig = submit(
+            &signer,
+            &sell_instructions(&owner, &sell, got, min_sol, route.buy_pool)
+                .map_err(|err| err.0.to_string())?,
+        )?;
         let native_net = i128::from(sol_lamports(&owner_text)?) - i128::from(before_sol);
         let wsol_net = i128::from(token_amount(&owner, &wsol)?) - i128::from(before_wsol);
         let net = native_net + wsol_net;
         let signet = settle_tag(&settlement_tag(&buy_sig, &sell_sig))?;
         let gained = u128::try_from(net).unwrap_or(0);
         let cleared = clears_ten_percent(gained, u128::from(route.lamports));
-        println!("arb buy={buy_sig} sell={sell_sig} token={got} native={native_net} wsol={wsol_net} net={net} clears={cleared} signet={signet}");
+        println!(
+            "arb buy={buy_sig} sell={sell_sig} token={got} native={native_net} wsol={wsol_net} net={net} clears={cleared} signet={signet}"
+        );
         if !cleared {
             return Err(format!("fill did not clear 10 percent net={net}"));
         }
     }
     let end = sol_lamports(&owner_text)?;
-    println!("profit start={start} end={end} net={}", i128::from(end) - i128::from(start));
+    println!(
+        "profit start={start} end={end} net={}",
+        i128::from(end) - i128::from(start)
+    );
     Ok(())
 }
 
 fn sol_lamports(owner: &str) -> Result<u64, String> {
-    let body = rpc(DEVNET, &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"getBalance","params":["{owner}"]}}"#
-    ))?;
+    let body = rpc(
+        DEVNET,
+        &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"getBalance","params":["{owner}"]}}"#),
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "lamport json")?;
-    value["result"]["value"].as_u64().ok_or_else(|| "lamports".into())
+    value["result"]["value"]
+        .as_u64()
+        .ok_or_else(|| "lamports".into())
 }
 
 fn streak() -> Result<(), String> {
@@ -206,7 +310,11 @@ fn streak() -> Result<(), String> {
     let stark = stark_height(&key)?;
     let xmr_tip = xmr_height()?;
     println!("lane {infura} starknet={stark} xmr={xmr_tip}");
-    let want = std::env::var("SKYE_STREAK").ok().and_then(|value| value.parse::<u32>().ok()).unwrap_or(3).clamp(1, 6);
+    let want = std::env::var("SKYE_STREAK")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(3)
+        .clamp(1, 6);
     let owner = sol_owner()?;
     let signer = SolanaSigner::from_seed(sol_secret()?);
     let mut streak = 0_u32;
@@ -281,8 +389,11 @@ fn dial(network: &str, key: &str) -> Result<String, String> {
 
 fn infura_call(key: &str, host: &str, method: &str, params: &str) -> Result<String, String> {
     let url = format!("https://{host}/v3/{key}");
-    let body = curl_json(&url, &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#))
-        .map_err(|err| scrub(key, err))?;
+    let body = curl_json(
+        &url,
+        &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#),
+    )
+    .map_err(|err| scrub(key, err))?;
     let clean = scrub(key, body);
     if clean.contains("project ID") || clean.contains("Forbidden") {
         return Err("rejected by project settings".into());
@@ -291,12 +402,20 @@ fn infura_call(key: &str, host: &str, method: &str, params: &str) -> Result<Stri
     if let Some(message) = value["error"]["message"].as_str() {
         return Err(scrub(key, message.to_string()));
     }
-    value["result"].as_str().map(str::to_string).ok_or_else(|| "infura result".into())
+    value["result"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "infura result".into())
 }
 
 fn stark_height(key: &str) -> Result<String, String> {
     if !key.is_empty() {
-        if let Ok(height) = infura_call(key, "starknet-sepolia.infura.io", "starknet_blockNumber", "[]") {
+        if let Ok(height) = infura_call(
+            key,
+            "starknet-sepolia.infura.io",
+            "starknet_blockNumber",
+            "[]",
+        ) {
             return Ok(format!("infura:{height}"));
         }
     }
@@ -325,8 +444,12 @@ fn scrub(secret: &str, text: String) -> String {
 }
 
 fn settle_only() -> Result<(), String> {
-    let buy = std::env::args().nth(2).ok_or("settle needs the buy signature")?;
-    let sell = std::env::args().nth(3).ok_or("settle needs the sell signature")?;
+    let buy = std::env::args()
+        .nth(2)
+        .ok_or("settle needs the buy signature")?;
+    let sell = std::env::args()
+        .nth(3)
+        .ok_or("settle needs the sell signature")?;
     let signet = settle_tag(&settlement_tag(&buy, &sell))?;
     println!("signet={signet}");
     Ok(())
@@ -337,17 +460,25 @@ fn btc() -> Result<(), String> {
         Ok(path) => format!("cookie={path}"),
         Err(err) => err.0,
     };
-    if adapter_utxo::Esplora::network("ethereum").is_ok() || adapter_utxo::Esplora::network("solana").is_ok() {
+    if adapter_utxo::Esplora::network("ethereum").is_ok()
+        || adapter_utxo::Esplora::network("solana").is_ok()
+    {
         return Err("ethereum or solana was accepted as bitcoin".into());
     }
     let esplora = adapter_utxo::Esplora::network("mainnet").map_err(|err| err.0)?;
-    let height = esplora.block_height(std::time::Duration::from_secs(20)).map_err(|err| err.0)?;
+    let height = esplora
+        .block_height(std::time::Duration::from_secs(20))
+        .map_err(|err| err.0)?;
     const ADDRESS: &str = "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk";
-    let sats = esplora.address_balance(ADDRESS, std::time::Duration::from_secs(20)).map_err(|err| err.0)?;
+    let sats = esplora
+        .address_balance(ADDRESS, std::time::Duration::from_secs(20))
+        .map_err(|err| err.0)?;
     let fees = curl_get("https://blockstream.info/api/fee-estimates")?;
     let rate = adapter_utxo::Esplora::fee_sat_vb(&fees, "6").map_err(|err| err.0)?;
     let one_tx = rate.saturating_mul(140);
-    println!("btc height={height} address={ADDRESS} sats={sats} fee6={rate} one_tx_fee={one_tx} core={core} broadcast=0 reason=a fee-only spend cannot clear 10 percent and this process does not have the key");
+    println!(
+        "btc height={height} address={ADDRESS} sats={sats} fee6={rate} one_tx_fee={one_tx} core={core} broadcast=0 reason=a fee-only spend cannot clear 10 percent and this process does not have the key"
+    );
     Ok(())
 }
 
@@ -369,7 +500,8 @@ fn worth_over_fee(fee_bps: u64) -> Option<u64> {
 }
 
 fn fund() -> Result<(), String> {
-    let signer = SignetSigner::from_scalar(openssl_scalar("/tmp/vault-keys/bitcoin.pem")?).map_err(|err| err.0.to_string())?;
+    let signer = SignetSigner::from_scalar(openssl_scalar("/tmp/vault-keys/bitcoin.pem")?)
+        .map_err(|err| err.0.to_string())?;
     if signer.mainnet_address() != "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk" {
         return Err("vault key does not own the funded output".into());
     }
@@ -382,7 +514,10 @@ fn fund() -> Result<(), String> {
         Ok(tip) => u64::from_str_radix(tip.get(..8).unwrap_or("0"), 16).unwrap_or(0),
         Err(err) => {
             println!("tip unavailable {err}");
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|clock| clock.as_secs()).unwrap_or(1)
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|clock| clock.as_secs())
+                .unwrap_or(1)
         }
     };
     let eth = "0x21f613f5a46c992724a1b98abe05429ec2a1e229";
@@ -407,9 +542,18 @@ fn fund() -> Result<(), String> {
             Ok(quote) => {
                 cover = cover.saturating_add(8);
                 let multiple = worth_over_fee(quote.fee_bps).unwrap_or(0);
-                let kind = if quote.inbound == FOREIGN_VAULT { "asgard" } else { "other" };
-                println!("quote {asset} fee_bps={} worth_over_fee={multiple} expected={} inbound_kind={kind}", quote.fee_bps, quote.expected);
-                let better = best.as_ref().is_none_or(|(_, _, held)| quote.fee_bps < held.fee_bps);
+                let kind = if quote.inbound == FOREIGN_VAULT {
+                    "asgard"
+                } else {
+                    "other"
+                };
+                println!(
+                    "quote {asset} fee_bps={} worth_over_fee={multiple} expected={} inbound_kind={kind}",
+                    quote.fee_bps, quote.expected
+                );
+                let better = best
+                    .as_ref()
+                    .is_none_or(|(_, _, held)| quote.fee_bps < held.fee_bps);
                 if better {
                     best = Some((asset.to_string(), dest.to_string(), quote));
                 }
@@ -430,12 +574,21 @@ fn fund() -> Result<(), String> {
         return Ok(());
     };
     let Some(multiple) = worth_over_fee(probe.fee_bps) else {
-        println!("broadcast=0 reason={asset} fee_bps {} does not cover 47x", probe.fee_bps);
+        println!(
+            "broadcast=0 reason={asset} fee_bps {} does not cover 47x",
+            probe.fee_bps
+        );
         return Ok(());
     };
     if multiple < 47 {
-        let kind = if probe.inbound == FOREIGN_VAULT { "asgard" } else { "foreign" };
-        println!("broadcast=0 reason={asset} keeps {multiple}x the fee, need 47x inbound_kind={kind}");
+        let kind = if probe.inbound == FOREIGN_VAULT {
+            "asgard"
+        } else {
+            "foreign"
+        };
+        println!(
+            "broadcast=0 reason={asset} keeps {multiple}x the fee, need 47x inbound_kind={kind}"
+        );
         return Ok(());
     }
     let span = 12_000_u64.saturating_sub(probe.min).max(1);
@@ -443,15 +596,24 @@ fn fund() -> Result<(), String> {
     let quote = thor_quote(&asset, &dest, pay)?;
     let sized = worth_over_fee(quote.fee_bps).unwrap_or(0);
     if sized < 47 {
-        println!("broadcast=0 reason={asset} sized fee_bps {} keeps {sized}x", quote.fee_bps);
+        println!(
+            "broadcast=0 reason={asset} sized fee_bps {} keeps {sized}x",
+            quote.fee_bps
+        );
         return Ok(());
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?.as_secs();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "clock")?
+        .as_secs();
     if quote.expiry <= now + 20 {
         return Err("quote expired".into());
     }
     if !inbound_is_ours(&quote.inbound, &own.address) {
-        println!("broadcast=0 inbound={} own={} reason=refusing foreign custody", quote.inbound, own.address);
+        println!(
+            "broadcast=0 inbound={} own={} reason=refusing foreign custody",
+            quote.inbound, own.address
+        );
         return Ok(());
     }
     let program = p2wpkh_program(&quote.inbound).map_err(|err| err.0.to_string())?;
@@ -460,17 +622,35 @@ fn fund() -> Result<(), String> {
         "https://mempool.space/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk/utxo",
     ])?;
     let rows: Value = serde_json::from_str(&body).map_err(|_| "utxo json")?;
-    let row = rows.as_array().and_then(|items| items.iter().max_by_key(|item| item["value"].as_u64().unwrap_or(0))).ok_or("no utxo")?;
+    let row = rows
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .max_by_key(|item| item["value"].as_u64().unwrap_or(0))
+        })
+        .ok_or("no utxo")?;
     let txid = unhex32(row["txid"].as_str().ok_or("txid")?)?;
     let vout = u32::try_from(row["vout"].as_u64().ok_or("vout")?).map_err(|_| "vout")?;
     let sats = row["value"].as_u64().ok_or("value")?;
     let fee = 1_200_u64;
-    let raw = signer.pay_memo(&txid, vout, sats, &program, pay, fee, quote.memo.as_bytes()).map_err(|err| err.0.to_string())?;
-    let sent = curl_post_first(&hex(&raw), &["https://blockstream.info/api/tx", "https://mempool.space/api/tx"])?;
+    let raw = signer
+        .pay_memo(&txid, vout, sats, &program, pay, fee, quote.memo.as_bytes())
+        .map_err(|err| err.0.to_string())?;
+    let sent = curl_post_first(
+        &hex(&raw),
+        &[
+            "https://blockstream.info/api/tx",
+            "https://mempool.space/api/tx",
+        ],
+    )?;
     if sent.len() != 64 {
         return Err(format!("mainnet rejected {sent}"));
     }
-    println!("fund tx={sent} asset={asset} pay={pay} fee={fee} worth_over_fee={sized} expected={}", quote.expected);
+    println!(
+        "fund tx={sent} asset={asset} pay={pay} fee={fee} worth_over_fee={sized} expected={}",
+        quote.expected
+    );
     Ok(())
 }
 
@@ -485,7 +665,8 @@ fn shuffle_routes(routes: &mut [(&str, &str)], mut word: u64) {
 }
 
 fn own() -> Result<(), String> {
-    let signer = SignetSigner::from_scalar(openssl_scalar("/tmp/vault-keys/bitcoin.pem")?).map_err(|err| err.0.to_string())?;
+    let signer = SignetSigner::from_scalar(openssl_scalar("/tmp/vault-keys/bitcoin.pem")?)
+        .map_err(|err| err.0.to_string())?;
     if signer.mainnet_address() != "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk" {
         return Err("vault key does not own the funded output".into());
     }
@@ -494,12 +675,20 @@ fn own() -> Result<(), String> {
         return Err("own hashlock was classified as a foreign vault".into());
     }
     let xmr = stagenet_address(&signer.monero_seed()).map_err(|err| err.0.to_string())?;
-    let mainnet = vault_xmr().map(|record| record.address).unwrap_or_else(|_| "unverified".to_string());
+    let mainnet = vault_xmr()
+        .map(|record| record.address)
+        .unwrap_or_else(|_| "unverified".to_string());
     let height = match xmr_height() {
         Ok(tip) => tip.to_string(),
         Err(err) => format!("unavailable {err}"),
     };
-    println!("own btc={} hash={} locktime={} xmr_stagenet={xmr} xmr_mainnet={mainnet} xmr_height={height} evm_hash={} rails=btc,evm,sol,xmr broadcast=0 reason=the other leg is not in an escrow this key controls", htlc.address, hex(&htlc.secret_hash), htlc.locktime, hex(&htlc.secret_hash));
+    println!(
+        "own btc={} hash={} locktime={} xmr_stagenet={xmr} xmr_mainnet={mainnet} xmr_height={height} evm_hash={} rails=btc,evm,sol,xmr broadcast=0 reason=the other leg is not in an escrow this key controls",
+        htlc.address,
+        hex(&htlc.secret_hash),
+        htlc.locktime,
+        hex(&htlc.secret_hash)
+    );
     Ok(())
 }
 
@@ -508,10 +697,20 @@ fn thor_quote(asset: &str, destination: &str, amount: u64) -> Result<SwapQuote, 
     let value: Value = serde_json::from_str(&text).map_err(|_| text.clone())?;
     let data = &value["data"];
     Ok(SwapQuote {
-        inbound: data["inbound_address"].as_str().ok_or("inbound")?.to_string(),
+        inbound: data["inbound_address"]
+            .as_str()
+            .ok_or("inbound")?
+            .to_string(),
         memo: data["memo"].as_str().ok_or("memo")?.to_string(),
-        expected: data["expected_amount_out"].as_str().ok_or("expected")?.to_string(),
-        min: data["recommended_min_amount_in"].as_str().ok_or("min")?.parse().map_err(|_| "min")?,
+        expected: data["expected_amount_out"]
+            .as_str()
+            .ok_or("expected")?
+            .to_string(),
+        min: data["recommended_min_amount_in"]
+            .as_str()
+            .ok_or("min")?
+            .parse()
+            .map_err(|_| "min")?,
         expiry: data["expiry"].as_u64().ok_or("expiry")?,
         fee_bps: json_u64(&data["fees"]["total_bps"]).ok_or("fee bps")?,
     })
@@ -524,7 +723,9 @@ fn thor_text(asset: &str, destination: &str, amount: u64) -> Result<String, Stri
     let raw = curl_post_json("https://mcp.thorchain.org/mcp", &payload)?;
     let data = raw.split("data: ").nth(1).ok_or("thor stream")?;
     let outer: Value = serde_json::from_str(data.trim()).map_err(|_| "thor json")?;
-    let text = outer["result"]["content"][0]["text"].as_str().ok_or("thor text")?;
+    let text = outer["result"]["content"][0]["text"]
+        .as_str()
+        .ok_or("thor text")?;
     if outer["result"]["isError"].as_bool().unwrap_or(false) {
         return Err(text.to_string());
     }
@@ -556,9 +757,22 @@ fn curl_post_first(body: &str, urls: &[&str]) -> Result<String, String> {
 }
 
 fn curl_post_json(url: &str, body: &str) -> Result<String, String> {
-    let out = Command::new("curl").args([
-        "-sS", "--max-time", "25", "-H", "content-type: application/json", "-H", "accept: application/json, text/event-stream", "--data", body, url,
-    ]).output().map_err(|err| err.to_string())?;
+    let _permit = pace(url)?;
+    let out = Command::new("curl")
+        .args([
+            "-sS",
+            "--max-time",
+            "25",
+            "-H",
+            "content-type: application/json",
+            "-H",
+            "accept: application/json, text/event-stream",
+            "--data",
+            body,
+            url,
+        ])
+        .output()
+        .map_err(|err| err.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
@@ -566,7 +780,9 @@ fn curl_post_json(url: &str, body: &str) -> Result<String, String> {
 }
 
 fn json_u64(value: &Value) -> Option<u64> {
-    value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+    value
+        .as_u64()
+        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
 }
 
 fn unhex32(text: &str) -> Result<[u8; 32], String> {
@@ -583,12 +799,28 @@ fn unhex32(text: &str) -> Result<[u8; 32], String> {
 fn pair() -> Result<(), String> {
     let buy = std::env::args().nth(2).ok_or("pair needs the buy pool")?;
     let sell = std::env::args().nth(3).ok_or("pair needs the sell pool")?;
-    let lamports = std::env::args().nth(4).ok_or("pair needs lamports")?.parse::<u64>().map_err(|_| "lamports")?;
+    let lamports = std::env::args()
+        .nth(4)
+        .ok_or("pair needs lamports")?
+        .parse::<u64>()
+        .map_err(|_| "lamports")?;
     let owner = sol_owner()?;
-    trade(&SolanaSigner::from_seed(sol_secret()?), &owner, &buy, &sell, lamports)
+    trade(
+        &SolanaSigner::from_seed(sol_secret()?),
+        &owner,
+        &buy,
+        &sell,
+        lamports,
+    )
 }
 
-fn trade(signer: &SolanaSigner, owner: &[u8; 32], buy_pool: &str, sell_pool: &str, lamports: u64) -> Result<(), String> {
+fn trade(
+    signer: &SolanaSigner,
+    owner: &[u8; 32],
+    buy_pool: &str,
+    sell_pool: &str,
+    lamports: u64,
+) -> Result<(), String> {
     let buy = fetch_pool(buy_pool)?;
     let sell = fetch_pool(sell_pool)?;
     let sol_back = quote_round_trip(u128::from(lamports), &buy, &sell).ok_or("quote overflow")?;
@@ -596,23 +828,39 @@ fn trade(signer: &SolanaSigner, owner: &[u8; 32], buy_pool: &str, sell_pool: &st
     if !clears_ten_percent(sol_back, all_in) {
         return Err(format!("gate held quote={sol_back}"));
     }
-    let token = quote_token_out(u128::from(lamports), buy.sqrt_price, u128::from(buy.fee_rate)).ok_or("quote overflow")?;
+    let token = quote_token_out(
+        u128::from(lamports),
+        buy.sqrt_price,
+        u128::from(buy.fee_rate),
+    )
+    .ok_or("quote overflow")?;
     let min_token = u64::try_from(buy_floor(token).ok_or("floor")?).map_err(|_| "floor")?;
     let min_sol = u64::try_from(ten_percent_floor(all_in).ok_or("floor")?).map_err(|_| "floor")?;
     let before = token_amount(owner, &buy.mint_b)?;
-    let buy_sig = submit(signer, &buy_instructions(owner, &buy, lamports, min_token, sell_pool).map_err(|err| err.0.to_string())?)?;
-    let got = token_amount(owner, &buy.mint_b)?.checked_sub(before).ok_or("buy balance")?;
+    let buy_sig = submit(
+        signer,
+        &buy_instructions(owner, &buy, lamports, min_token, sell_pool)
+            .map_err(|err| err.0.to_string())?,
+    )?;
+    let got = token_amount(owner, &buy.mint_b)?
+        .checked_sub(before)
+        .ok_or("buy balance")?;
     if got == 0 {
         return Err(format!("{buy_sig} bought nothing"));
     }
-    let sell_sig = submit(signer, &sell_instructions(owner, &sell, got, min_sol, buy_pool).map_err(|err| err.0.to_string())?)?;
+    let sell_sig = submit(
+        signer,
+        &sell_instructions(owner, &sell, got, min_sol, buy_pool)
+            .map_err(|err| err.0.to_string())?,
+    )?;
     let signet = settle_tag(&settlement_tag(&buy_sig, &sell_sig))?;
     println!("pair buy={buy_sig} sell={sell_sig} token={got} min_sol={min_sol} signet={signet}");
     Ok(())
 }
 
 fn usdc() -> Result<(), String> {
-    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/testnets/evm.pem")?).map_err(|err| err.0.to_string())?;
+    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/testnets/evm.pem")?)
+        .map_err(|err| err.0.to_string())?;
     let from = signer.address();
     if from != "0x86c66c80bebd1b8c425f9a2ec8e80e75dc4aa7e5" {
         return Err(format!("unexpected sepolia account {from}"));
@@ -629,25 +877,35 @@ fn usdc() -> Result<(), String> {
     let data = exact_input_single(WETH, USDC, 500, &from, amount, min_out);
     let simulated = eth_call(&from, ROUTER, amount, &data)?;
     if simulated < min_out {
-        return Err(format!("router simulation {simulated} is under the floor {min_out}"));
+        return Err(format!(
+            "router simulation {simulated} is under the floor {min_out}"
+        ));
     }
     let estimate = eth_estimate(&from, ROUTER, amount, &data)?;
     let gas = estimate + estimate / 5;
     let price = eth_gas_price()?;
     let nonce = eth_nonce(&from)?;
-    let swap = send_evm(&signer, &Eip1559 {
-        chain_id: 11_155_111,
-        nonce,
-        tip: price,
-        max_fee: price.saturating_mul(2),
-        gas,
-        to: ROUTER,
-        value: amount,
-        data: &data,
-    })?;
-    let balance = eth_uint_call(USDC, &format!("0x70a08231{:0>64}", from.trim_start_matches("0x")))?;
+    let swap = send_evm(
+        &signer,
+        &Eip1559 {
+            chain_id: 11_155_111,
+            nonce,
+            tip: price,
+            max_fee: price.saturating_mul(2),
+            gas,
+            to: ROUTER,
+            value: amount,
+            data: &data,
+        },
+    )?;
+    let balance = eth_uint_call(
+        USDC,
+        &format!("0x70a08231{:0>64}", from.trim_start_matches("0x")),
+    )?;
     let signet = settle_tag(&settlement_tag(&swap, "sepolia-usdc"))?;
-    println!("usdc swap={swap} quoted={quoted} simulated={simulated} gas={gas} balance={balance} signet={signet}");
+    println!(
+        "usdc swap={swap} quoted={quoted} simulated={simulated} gas={gas} balance={balance} signet={signet}"
+    );
     if balance == 0 {
         return Err("swap mined but the USDC balance is still zero".into());
     }
@@ -659,13 +917,18 @@ fn engine() -> Result<(), String> {
     const ROUTER: &str = "0x2626664c2603336E57B271c5C0b26F421741e481";
     const WETH: &str = "0x4200000000000000000000000000000000000006";
     const USDC: &str = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/vault-keys/ethereum.pem")?).map_err(|err| err.0.to_string())?;
+    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/vault-keys/ethereum.pem")?)
+        .map_err(|err| err.0.to_string())?;
     if signer.address() != "0x21f613f5a46c992724a1b98abe05429ec2a1e229" {
         return Err("vault ethereum key does not match the funded address".into());
     }
     let amount = 1_000_000_000_000_000_u128;
     let mut fees = [100_u32, 500, 3_000, 10_000];
-    let turn = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|clock| clock.subsec_nanos()).unwrap_or(0) as usize % fees.len();
+    let turn = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|clock| clock.subsec_nanos())
+        .unwrap_or(0) as usize
+        % fees.len();
     fees.rotate_left(turn);
     let mut best_back = 0_u128;
     let mut best_fee = fees[0];
@@ -688,27 +951,45 @@ fn engine() -> Result<(), String> {
     }
     let price = base_quantity("eth_gasPrice")?;
     let gas_wei = price.saturating_mul(250_000);
-    let data = exact_input_single(WETH, USDC, best_fee, &signer.address(), amount, best_usdc.saturating_mul(99) / 100);
+    let data = exact_input_single(
+        WETH,
+        USDC,
+        best_fee,
+        &signer.address(),
+        amount,
+        best_usdc.saturating_mul(99) / 100,
+    );
     if !round_trip_clears(amount, best_back, gas_wei) {
-        println!("built bytes={} router={ROUTER} fee={best_fee} usdc={best_usdc} back={best_back} gas_wei={gas_wei} broadcast=0 reason=round trip does not clear 10 percent", data.len());
+        println!(
+            "built bytes={} router={ROUTER} fee={best_fee} usdc={best_usdc} back={best_back} gas_wei={gas_wei} broadcast=0 reason=round trip does not clear 10 percent",
+            data.len()
+        );
         return Ok(());
     }
     let from = signer.address();
-    let nonce = base_quantity_to("eth_getTransactionCount", &format!("[\"{from}\",\"latest\"]"))?;
-    let raw = signer.sign(Eip1559 {
-        chain_id: 8_453,
-        nonce,
-        tip: price,
-        max_fee: price.saturating_mul(2),
-        gas: 250_000,
-        to: ROUTER,
-        value: amount,
-        data: &data,
-    }).map_err(|err| err.0.to_string())?;
-    let body = rpc("https://base-rpc.publicnode.com", &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
-        hex(&raw)
-    ))?;
+    let nonce = base_quantity_to(
+        "eth_getTransactionCount",
+        &format!("[\"{from}\",\"latest\"]"),
+    )?;
+    let raw = signer
+        .sign(Eip1559 {
+            chain_id: 8_453,
+            nonce,
+            tip: price,
+            max_fee: price.saturating_mul(2),
+            gas: 250_000,
+            to: ROUTER,
+            value: amount,
+            data: &data,
+        })
+        .map_err(|err| err.0.to_string())?;
+    let body = rpc(
+        "https://base-rpc.publicnode.com",
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
+            hex(&raw)
+        ),
+    )?;
     let parsed: Value = serde_json::from_str(&body).map_err(|_| "base send")?;
     if let Some(message) = parsed["error"]["message"].as_str() {
         return Err(message.to_string());
@@ -719,10 +1000,13 @@ fn engine() -> Result<(), String> {
 }
 
 fn base_word(to: &str, data: &[u8]) -> Result<u128, String> {
-    let body = rpc("https://base-rpc.publicnode.com", &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{to}","data":"0x{}"}},"latest"]}}"#,
-        hex(data)
-    ))?;
+    let body = rpc(
+        "https://base-rpc.publicnode.com",
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{to}","data":"0x{}"}},"latest"]}}"#,
+            hex(data)
+        ),
+    )?;
     uint_word(&body)
 }
 
@@ -731,9 +1015,10 @@ fn base_quantity(method: &str) -> Result<u128, String> {
 }
 
 fn base_quantity_to(method: &str, params: &str) -> Result<u128, String> {
-    let body = rpc("https://base-rpc.publicnode.com", &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#
-    ))?;
+    let body = rpc(
+        "https://base-rpc.publicnode.com",
+        &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#),
+    )?;
     uint_word(&body)
 }
 
@@ -743,7 +1028,8 @@ fn basis() -> Result<(), String> {
     const ROUTER: &str = "0x2626664c2603336E57B271c5C0b26F421741e481";
     const WETH: &str = "0x4200000000000000000000000000000000000006";
     const USDC: &str = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/vault-keys/ethereum.pem")?).map_err(|err| err.0.to_string())?;
+    let signer = EvmSigner::from_scalar(openssl_scalar("/tmp/vault-keys/ethereum.pem")?)
+        .map_err(|err| err.0.to_string())?;
     let from = signer.address();
     if from != "0x21f613f5a46c992724a1b98abe05429ec2a1e229" {
         return Err("vault ethereum key does not match the funded address".into());
@@ -756,46 +1042,68 @@ fn basis() -> Result<(), String> {
     let quoted = base_word(QUOTER, &quote_exact_input(WETH, USDC, spend, 100))?;
     let data = exact_input_single(WETH, USDC, 100, &from, spend, target);
     if !basis_clears(paid, btc, quoted) {
-        println!("basis paid_sats={paid} btc_usd_e8={btc} spend_wei={spend} quoted_usdc={quoted} target_usdc={target} built={} router={ROUTER} broadcast=0 reason=exit is under the entry basis plus 10 percent", data.len());
+        println!(
+            "basis paid_sats={paid} btc_usd_e8={btc} spend_wei={spend} quoted_usdc={quoted} target_usdc={target} built={} router={ROUTER} broadcast=0 reason=exit is under the entry basis plus 10 percent",
+            data.len()
+        );
         return Ok(());
     }
     let price = base_quantity("eth_gasPrice")?;
-    let nonce = base_quantity_to("eth_getTransactionCount", &format!("[\"{from}\",\"latest\"]"))?;
-    let raw = signer.sign(Eip1559 {
-        chain_id: 8_453,
-        nonce,
-        tip: price,
-        max_fee: price.saturating_mul(2),
-        gas: 250_000,
-        to: ROUTER,
-        value: spend,
-        data: &data,
-    }).map_err(|err| err.0.to_string())?;
-    let body = rpc("https://base-rpc.publicnode.com", &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
-        hex(&raw)
-    ))?;
+    let nonce = base_quantity_to(
+        "eth_getTransactionCount",
+        &format!("[\"{from}\",\"latest\"]"),
+    )?;
+    let raw = signer
+        .sign(Eip1559 {
+            chain_id: 8_453,
+            nonce,
+            tip: price,
+            max_fee: price.saturating_mul(2),
+            gas: 250_000,
+            to: ROUTER,
+            value: spend,
+            data: &data,
+        })
+        .map_err(|err| err.0.to_string())?;
+    let body = rpc(
+        "https://base-rpc.publicnode.com",
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
+            hex(&raw)
+        ),
+    )?;
     let parsed: Value = serde_json::from_str(&body).map_err(|_| "base send")?;
     if let Some(message) = parsed["error"]["message"].as_str() {
         return Err(message.to_string());
     }
-    println!("basis tx={} quoted_usdc={quoted} target_usdc={target}", parsed["result"].as_str().unwrap_or(""));
+    println!(
+        "basis tx={} quoted_usdc={quoted} target_usdc={target}",
+        parsed["result"].as_str().unwrap_or("")
+    );
     Ok(())
 }
 
 fn chainlink_answer(feed: &str) -> Result<u128, String> {
-    let body = rpc("https://base-rpc.publicnode.com", &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{feed}","data":"0xfeaf968c"}},"latest"]}}"#
-    ))?;
+    let body = rpc(
+        "https://base-rpc.publicnode.com",
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{feed}","data":"0xfeaf968c"}},"latest"]}}"#
+        ),
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "feed json")?;
     if let Some(message) = value["error"]["message"].as_str() {
         return Err(message.to_string());
     }
-    let text = value["result"].as_str().ok_or("feed")?.trim_start_matches("0x");
+    let text = value["result"]
+        .as_str()
+        .ok_or("feed")?
+        .trim_start_matches("0x");
     let word = text.get(64..128).ok_or("feed word")?;
     let answer = u128::from_str_radix(word, 16).map_err(|_| "feed")?;
     if !(100_000_000_000..=50_000_000_000_000).contains(&answer) {
-        return Err(format!("btc feed {answer} is outside 1000 to 500000 dollars"));
+        return Err(format!(
+            "btc feed {answer} is outside 1000 to 500000 dollars"
+        ));
     }
     Ok(answer)
 }
@@ -809,16 +1117,24 @@ fn sol_main() -> Result<(), String> {
     }
     let block = blockhash_at(&[MAINNET_SOL, "https://solana-rpc.publicnode.com"])?;
     let memo = cross_arb::Instruction {
-        program: pubkey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr").map_err(|err| err.0.to_string())?,
-        accounts: vec![cross_arb::AccountMeta { pubkey: owner, signer: true, writable: false }],
+        program: pubkey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr")
+            .map_err(|err| err.0.to_string())?,
+        accounts: vec![cross_arb::AccountMeta {
+            pubkey: owner,
+            signer: true,
+            writable: false,
+        }],
         data: b"skyeray".to_vec(),
     };
     let message = compile_message(&owner, &[memo], &block).map_err(|err| err.0.to_string())?;
     let raw = signed_transaction(&signer.sign(&message), &message);
-    let body = rpc_first(&[MAINNET_SOL, "https://solana-rpc.publicnode.com"], &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"simulateTransaction","params":["{}",{{"encoding":"base64","sigVerify":true,"commitment":"confirmed"}}]}}"#,
-        b64(&raw)
-    ))?;
+    let body = rpc_first(
+        &[MAINNET_SOL, "https://solana-rpc.publicnode.com"],
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"simulateTransaction","params":["{}",{{"encoding":"base64","sigVerify":true,"commitment":"confirmed"}}]}}"#,
+            b64(&raw)
+        ),
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "simulate json")?;
     if let Some(message) = value["error"]["message"].as_str() {
         return Err(message.to_string());
@@ -827,14 +1143,23 @@ fn sol_main() -> Result<(), String> {
     if !err.is_null() {
         return Err(format!("mainnet simulation {err}"));
     }
-    println!("sol cluster=mainnet-beta address={address} blockhash={} bytes={} simulated=ok broadcast=0", hex(&block), raw.len());
+    println!(
+        "sol cluster=mainnet-beta address={address} blockhash={} bytes={} simulated=ok broadcast=0",
+        hex(&block),
+        raw.len()
+    );
     Ok(())
 }
 
 fn blockhash_at(urls: &[&str]) -> Result<[u8; 32], String> {
-    let body = rpc_first(urls, r#"{"jsonrpc":"2.0","id":1,"method":"getLatestBlockhash","params":[{"commitment":"confirmed"}]}"#)?;
+    let body = rpc_first(
+        urls,
+        r#"{"jsonrpc":"2.0","id":1,"method":"getLatestBlockhash","params":[{"commitment":"confirmed"}]}"#,
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "blockhash json")?;
-    let text = value["result"]["value"]["blockhash"].as_str().ok_or("no blockhash")?;
+    let text = value["result"]["value"]["blockhash"]
+        .as_str()
+        .ok_or("no blockhash")?;
     let bytes = b58_bytes(text)?;
     bytes.try_into().map_err(|_| "blockhash length".into())
 }
@@ -853,7 +1178,13 @@ fn rpc_first(urls: &[&str], body: &str) -> Result<String, String> {
 
 fn vault_sol_secret() -> Result<[u8; 32], String> {
     let der = Command::new("openssl")
-        .args(["pkey", "-in", "/tmp/vault-keys/solana.pem", "-outform", "DER"])
+        .args([
+            "pkey",
+            "-in",
+            "/tmp/vault-keys/solana.pem",
+            "-outform",
+            "DER",
+        ])
         .output()
         .map_err(|err| err.to_string())?;
     if !der.status.success() || der.stdout.len() < 32 {
@@ -872,7 +1203,8 @@ struct XmrRecord {
 }
 
 fn vault_xmr() -> Result<XmrRecord, String> {
-    let text = std::fs::read_to_string("/tmp/vault-keys/monero.txt").map_err(|err| err.to_string())?;
+    let text =
+        std::fs::read_to_string("/tmp/vault-keys/monero.txt").map_err(|err| err.to_string())?;
     let mut address = String::new();
     let mut spend = None;
     let mut view = None;
@@ -893,7 +1225,11 @@ fn vault_xmr() -> Result<XmrRecord, String> {
     if built != address {
         return Err(format!("monero builder produced {built}"));
     }
-    Ok(XmrRecord { address, spend, view })
+    Ok(XmrRecord {
+        address,
+        spend,
+        view,
+    })
 }
 
 fn parse_hex32(text: &str) -> Result<[u8; 32], String> {
@@ -911,26 +1247,35 @@ fn parse_hex32(text: &str) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
-fn kraken_spot_sats() -> Result<u64, String> {
-    let raw = curl_get("https://api.kraken.com/0/public/Ticker?pair=XMRUSD,XXBTZUSD")?;
-    let value: Value = serde_json::from_str(&raw).map_err(|_| "kraken")?;
-    let xmr = value["result"]["XXMRZUSD"]["c"][0].as_str().ok_or("xmr usd")?;
-    let btc = value["result"]["XXBTZUSD"]["c"][0].as_str().ok_or("btc usd")?;
-    let xmr_cents = usd_cents(xmr.parse::<f64>().map_err(|_| "xmr usd")?)?;
-    let btc_usd = usd_whole(btc.parse::<f64>().map_err(|_| "btc usd")?)?;
+fn reference_spot_sats() -> Result<u64, String> {
+    let raw = curl_get(
+        "https://api.coingecko.com/api/v3/simple/price?ids=monero,bitcoin&vs_currencies=usd",
+    )?;
+    let value: Value = serde_json::from_str(&raw).map_err(|_| "spot")?;
+    let xmr_cents = usd_cents(value["monero"]["usd"].as_f64().ok_or("xmr usd")?)?;
+    let btc_usd = usd_whole(value["bitcoin"]["usd"].as_f64().ok_or("btc usd")?)?;
     spot_sats(xmr_cents, btc_usd).map_err(|err| err.0.to_string())
 }
 
 fn collection_state(id: &str) -> String {
-    let body = format!("{{\"filter\":{{\"timeType\":\"24h\",\"collections\":[\"{id}\"]}},\"start\":0,\"limit\":1}}");
-    let Ok(raw) = curl_post_json("https://open-api.unisat.io/v3/market/collection/auction/collection_statistic_list", &body) else {
+    let body = format!(
+        "{{\"filter\":{{\"timeType\":\"24h\",\"collections\":[\"{id}\"]}},\"start\":0,\"limit\":1}}"
+    );
+    let Ok(raw) = curl_post_json(
+        "https://open-api.unisat.io/v3/market/collection/auction/collection_statistic_list",
+        &body,
+    ) else {
         return "unreachable".to_string();
     };
     let Ok(value) = serde_json::from_str::<Value>(&raw) else {
         return "unparsed".to_string();
     };
     let total = value["data"]["total"].as_u64().unwrap_or(0);
-    if total == 0 { "absent".to_string() } else { format!("listed={total}") }
+    if total == 0 {
+        "absent".to_string()
+    } else {
+        format!("listed={total}")
+    }
 }
 
 fn offer() -> Result<(), String> {
@@ -942,26 +1287,52 @@ fn offer() -> Result<(), String> {
     let reserve = rate.saturating_mul(140);
     let pay = balance.saturating_sub(reserve);
     if pay == 0 {
-        return Err(format!("balance {balance} does not cover a {reserve} sat miner fee"));
+        return Err(format!(
+            "balance {balance} does not cover a {reserve} sat miner fee"
+        ));
     }
-    let spot_px = kraken_spot_sats()?;
+    let spot_px = reference_spot_sats()?;
     let rate = cost_sats(spot_px, 800);
-    let book = bisq_xmr_btc(&curl_get("https://markets.bisq.network/api/offers?market=xmr_btc")?).map_err(|err| err.0.to_string())?;
+    let book = bisq_xmr_btc(&curl_get(
+        "https://markets.bisq.network/api/offers?market=xmr_btc",
+    )?)
+    .map_err(|err| err.0.to_string())?;
     let lot = flat_offer(pay, rate).map_err(|err| err.0.to_string())?;
     let record = vault_xmr()?;
     let xmr = mainnet_address(&record.spend, &record.view).map_err(|err| err.0.to_string())?;
     let better = premium_bps(proceeds_sats(book.bid_sats, 115), spot_px);
     let collection = collection_state("collection_f8c4d03a-bf8f-4d52-8d5f-aabfa18c577e");
-    let done = tape(&curl_get("https://markets.bisq.network/api/trades?market=xmr_btc")?).map_err(|err| err.0.to_string())?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let done = tape(&curl_get(
+        "https://markets.bisq.network/api/trades?market=xmr_btc",
+    )?)
+    .map_err(|err| err.0.to_string())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let age_h = now.saturating_sub(done.newest_s) / 3600;
-    println!("offer pay_sats={} receive_atomic={} rate_sats={rate} markup_bps=800 btc={ADDRESS} xmr={xmr} balance={balance} miner_reserve={reserve} versus_bisq_taker_bps={better} buyer_bid_sats={} tape_median_sats={} repeats={}/{} methods=block_chains:{}+instant:{} last_fill_h={age_h} collection={collection} answer=yes_or_no broadcast=0", lot.pay_sats, lot.receive_atomic, book.bid_sats, done.median_sats, done.repeats, done.fills, done.block_chains, done.instant);
+    println!(
+        "offer pay_sats={} receive_atomic={} rate_sats={rate} markup_bps=800 btc={ADDRESS} xmr={xmr} balance={balance} miner_reserve={reserve} versus_bisq_taker_bps={better} buyer_bid_sats={} tape_median_sats={} repeats={}/{} methods=block_chains:{}+instant:{} last_fill_h={age_h} collection={collection} answer=yes_or_no broadcast=0",
+        lot.pay_sats,
+        lot.receive_atomic,
+        book.bid_sats,
+        done.median_sats,
+        done.repeats,
+        done.fills,
+        done.block_chains,
+        done.instant
+    );
     Ok(())
 }
 
 fn p2p() -> Result<(), String> {
-    let book = bisq_xmr_btc(&curl_get("https://markets.bisq.network/api/offers?market=xmr_btc")?).map_err(|err| err.0.to_string())?;
-    let spot_body = curl_get("https://api.coingecko.com/api/v3/simple/price?ids=monero,bitcoin&vs_currencies=usd")?;
+    let book = bisq_xmr_btc(&curl_get(
+        "https://markets.bisq.network/api/offers?market=xmr_btc",
+    )?)
+    .map_err(|err| err.0.to_string())?;
+    let spot_body = curl_get(
+        "https://api.coingecko.com/api/v3/simple/price?ids=monero,bitcoin&vs_currencies=usd",
+    )?;
     let spot: Value = serde_json::from_str(&spot_body).map_err(|_| "spot json")?;
     let xmr_cents = usd_cents(spot["monero"]["usd"].as_f64().ok_or("xmr usd")?)?;
     let btc_usd = usd_whole(spot["bitcoin"]["usd"].as_f64().ok_or("btc usd")?)?;
@@ -972,10 +1343,12 @@ fn p2p() -> Result<(), String> {
     let round = maker_round_bps(spot_px);
     let record = vault_xmr()?;
     let (spend_pub, view_pub) = public_keys(&record.spend, &record.view);
-    let digest = sha2::Sha256::digest(format!("bisq-{}-{}", book.ask_sats, book.ask_min_atomic).as_bytes());
+    let digest =
+        sha2::Sha256::digest(format!("bisq-{}-{}", book.ask_sats, book.ask_min_atomic).as_bytes());
     let mut secret = [0_u8; 32];
     secret.copy_from_slice(&digest);
-    let (tx_pub, once) = one_time_output(&view_pub, &spend_pub, &secret).map_err(|err| err.0.to_string())?;
+    let (tx_pub, once) =
+        one_time_output(&view_pub, &spend_pub, &secret).map_err(|err| err.0.to_string())?;
     let reason = if join > 0 {
         "a maker sell at the live bid clears spot after the 0.15 percent fee, and no xmr input is scanned"
     } else if discount >= 1_000 {
@@ -983,7 +1356,18 @@ fn p2p() -> Result<(), String> {
     } else {
         "ask is above spot after the 1.15 percent taker fee"
     };
-    println!("p2p venue=bisq pair=xmr_btc bids={} asks={} bid_sats={} ask_sats={} spot_sats={spot_px} taker_buy_bps={discount} maker_join_bps={join} maker_round_bps={round} xmr_atomic={} tx_pub={} one_time={} clsag={} haveno={} broadcast=0 reason={reason}", book.bids, book.asks, book.bid_sats, book.ask_sats, book.ask_min_atomic, hex(&tx_pub), hex(&once), clsag_probe()?, haveno_book());
+    println!(
+        "p2p venue=bisq pair=xmr_btc bids={} asks={} bid_sats={} ask_sats={} spot_sats={spot_px} taker_buy_bps={discount} maker_join_bps={join} maker_round_bps={round} xmr_atomic={} tx_pub={} one_time={} clsag={} haveno={} broadcast=0 reason={reason}",
+        book.bids,
+        book.asks,
+        book.bid_sats,
+        book.ask_sats,
+        book.ask_min_atomic,
+        hex(&tx_pub),
+        hex(&once),
+        clsag_probe()?,
+        haveno_book()
+    );
     Ok(())
 }
 
@@ -1010,7 +1394,10 @@ fn haveno_book() -> String {
     };
     let bids = value["bids"].as_array().map(Vec::len).unwrap_or(0);
     let asks = value["asks"].as_array().map(Vec::len).unwrap_or(0);
-    let halt = value["halt_notice"].as_str().unwrap_or("").contains("exploit");
+    let halt = value["halt_notice"]
+        .as_str()
+        .unwrap_or("")
+        .contains("exploit");
     format!("bids={bids} asks={asks} halt={halt}")
 }
 
@@ -1020,12 +1407,19 @@ fn xmr() -> Result<(), String> {
     let digest = sha2::Sha256::digest(record.address.as_bytes());
     let mut secret = [0_u8; 32];
     secret.copy_from_slice(&digest);
-    let (tx_pub, once) = one_time_output(&view_pub, &spend_pub, &secret).map_err(|err| err.0.to_string())?;
+    let (tx_pub, once) =
+        one_time_output(&view_pub, &spend_pub, &secret).map_err(|err| err.0.to_string())?;
     let height = match xmr_main_height() {
         Ok(tip) => tip.to_string(),
         Err(err) => format!("unavailable {err}"),
     };
-    println!("xmr net=mainnet address={} height={height} tx_pub={} one_time={} clsag={} broadcast=0 reason=output key is built and no input ring has been scanned", record.address, hex(&tx_pub), hex(&once), clsag_probe()?);
+    println!(
+        "xmr net=mainnet address={} height={height} tx_pub={} one_time={} clsag={} broadcast=0 reason=output key is built and no input ring has been scanned",
+        record.address,
+        hex(&tx_pub),
+        hex(&once),
+        clsag_probe()?
+    );
     Ok(())
 }
 
@@ -1037,14 +1431,32 @@ fn clsag_probe() -> Result<&'static str, String> {
     let point = |scalar: Scalar| (&scalar * ED25519_BASEPOINT_TABLE).compress().to_bytes();
     let spend = Scalar::from(11_u64);
     let blind = Scalar::from(5_u64);
-    let keys = [point(Scalar::from(2_u64)), point(spend), point(Scalar::from(3_u64))];
-    let commits = [point(Scalar::from(7_u64)), point(blind), point(Scalar::from(9_u64))];
+    let keys = [
+        point(Scalar::from(2_u64)),
+        point(spend),
+        point(Scalar::from(3_u64)),
+    ];
+    let commits = [
+        point(Scalar::from(7_u64)),
+        point(blind),
+        point(Scalar::from(9_u64)),
+    ];
     let offset = EdwardsPoint::identity().compress().to_bytes();
     let message = [4_u8; 32];
     let seed = [8_u8; 32];
     let spend_b = spend.to_bytes();
     let blind_b = blind.to_bytes();
-    let sig = clsag_sign(ClsagJob { message: &message, spend: &spend_b, blind: &blind_b, real: 1, keys: &keys, commits: &commits, offset: &offset, seed: &seed }).map_err(|err| err.0.to_string())?;
+    let sig = clsag_sign(ClsagJob {
+        message: &message,
+        spend: &spend_b,
+        blind: &blind_b,
+        real: 1,
+        keys: &keys,
+        commits: &commits,
+        offset: &offset,
+        seed: &seed,
+    })
+    .map_err(|err| err.0.to_string())?;
     if clsag_verify(&message, &sig, &keys, &commits, &offset).map_err(|err| err.0.to_string())? {
         Ok("verified")
     } else {
@@ -1053,7 +1465,10 @@ fn clsag_probe() -> Result<&'static str, String> {
 }
 
 fn xmr_main_height() -> Result<u64, String> {
-    let urls = ["https://node.monero.love/json_rpc", "http://node0.eu.monero.love:18089/json_rpc"];
+    let urls = [
+        "https://node.monero.love/json_rpc",
+        "http://node0.eu.monero.love:18089/json_rpc",
+    ];
     let mut last = String::from("no monero node");
     for url in urls {
         let body = match curl_post(url, r#"{"jsonrpc":"2.0","id":"0","method":"get_info"}"#) {
@@ -1069,13 +1484,18 @@ fn xmr_main_height() -> Result<u64, String> {
             last = format!("{url} nettype {net}");
             continue;
         }
-        return value["result"]["height"].as_u64().ok_or("xmr height".into());
+        return value["result"]["height"]
+            .as_u64()
+            .ok_or("xmr height".into());
     }
     Err(last)
 }
 
 fn xmr_height() -> Result<u64, String> {
-    let body = curl_post("http://stagenet.xmr-tw.org:38081/json_rpc", r#"{"jsonrpc":"2.0","id":"0","method":"get_info"}"#)?;
+    let body = curl_post(
+        "http://stagenet.xmr-tw.org:38081/json_rpc",
+        r#"{"jsonrpc":"2.0","id":"0","method":"get_info"}"#,
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "xmr json")?;
     let height = value["result"]["height"].as_u64().ok_or("xmr height")?;
     let net = value["result"]["nettype"].as_str().unwrap_or("");
@@ -1086,29 +1506,37 @@ fn xmr_height() -> Result<u64, String> {
 }
 
 fn send_evm(signer: &EvmSigner, tx: &Eip1559<'_>) -> Result<String, String> {
-    let raw = signer.sign(Eip1559 {
-        chain_id: tx.chain_id,
-        nonce: tx.nonce,
-        tip: tx.tip,
-        max_fee: tx.max_fee,
-        gas: tx.gas,
-        to: tx.to,
-        value: tx.value,
-        data: tx.data,
-    }).map_err(|err| err.0.to_string())?;
-    let body = rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
-        hex(&raw)
-    ))?;
+    let raw = signer
+        .sign(Eip1559 {
+            chain_id: tx.chain_id,
+            nonce: tx.nonce,
+            tip: tx.tip,
+            max_fee: tx.max_fee,
+            gas: tx.gas,
+            to: tx.to,
+            value: tx.value,
+            data: tx.data,
+        })
+        .map_err(|err| err.0.to_string())?;
+    let body = rpc(
+        "https://ethereum-sepolia-rpc.publicnode.com",
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x{}"]}}"#,
+            hex(&raw)
+        ),
+    )?;
     let parsed: Value = serde_json::from_str(&body).map_err(|_| "eth send json")?;
     if let Some(message) = parsed["error"]["message"].as_str() {
         return Err(message.to_string());
     }
     let hash = parsed["result"].as_str().ok_or("no eth hash")?.to_string();
     for _ in 0..25 {
-        let receipt = rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
-            r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionReceipt","params":["{hash}"]}}"#
-        ))?;
+        let receipt = rpc(
+            "https://ethereum-sepolia-rpc.publicnode.com",
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionReceipt","params":["{hash}"]}}"#
+            ),
+        )?;
         let value: Value = serde_json::from_str(&receipt).map_err(|_| "receipt json")?;
         if value["result"].is_null() {
             std::thread::sleep(std::time::Duration::from_millis(800));
@@ -1123,9 +1551,12 @@ fn send_evm(signer: &EvmSigner, tx: &Eip1559<'_>) -> Result<String, String> {
 }
 
 fn eth_nonce(address: &str) -> Result<u128, String> {
-    let body = rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionCount","params":["{address}","latest"]}}"#
-    ))?;
+    let body = rpc(
+        "https://ethereum-sepolia-rpc.publicnode.com",
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionCount","params":["{address}","latest"]}}"#
+        ),
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "nonce json")?;
     let text = value["result"].as_str().ok_or("nonce")?;
     u128::from_str_radix(text.trim_start_matches("0x"), 16).map_err(|_| "nonce".into())
@@ -1142,19 +1573,34 @@ fn eth_estimate(from: &str, to: &str, value: u128, data: &[u8]) -> Result<u128, 
 }
 
 fn eth_gas_price() -> Result<u128, String> {
-    let body = rpc("https://ethereum-sepolia-rpc.publicnode.com", r#"{"jsonrpc":"2.0","id":1,"method":"eth_gasPrice","params":[]}"#)?;
+    let body = rpc(
+        "https://ethereum-sepolia-rpc.publicnode.com",
+        r#"{"jsonrpc":"2.0","id":1,"method":"eth_gasPrice","params":[]}"#,
+    )?;
     uint_word(&body)
 }
 
-fn eth_method(method: &str, from: &str, to: &str, value: u128, data: &[u8], at_latest: bool) -> Result<String, String> {
+fn eth_method(
+    method: &str,
+    from: &str,
+    to: &str,
+    value: u128,
+    data: &[u8],
+    at_latest: bool,
+) -> Result<String, String> {
     let call = format!(
         r#"{{"from":"{from}","to":"{to}","value":"0x{value:x}","data":"0x{}"}}"#,
         hex(data)
     );
-    let params = if at_latest { format!("[{call},\"latest\"]") } else { format!("[{call}]") };
-    rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#
-    ))
+    let params = if at_latest {
+        format!("[{call},\"latest\"]")
+    } else {
+        format!("[{call}]")
+    };
+    rpc(
+        "https://ethereum-sepolia-rpc.publicnode.com",
+        &format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#),
+    )
 }
 
 fn uint_word(body: &str) -> Result<u128, String> {
@@ -1176,9 +1622,12 @@ fn eth_quote(data: &str) -> Result<u128, String> {
 }
 
 fn eth_uint_call(to: &str, data: &str) -> Result<u128, String> {
-    let body = rpc("https://ethereum-sepolia-rpc.publicnode.com", &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{to}","data":"{data}"}},"latest"]}}"#
-    ))?;
+    let body = rpc(
+        "https://ethereum-sepolia-rpc.publicnode.com",
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{{"to":"{to}","data":"{data}"}},"latest"]}}"#
+        ),
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "call json")?;
     if let Some(message) = value["error"]["message"].as_str() {
         return Err(message.to_string());
@@ -1192,27 +1641,39 @@ fn eth_uint_call(to: &str, data: &str) -> Result<u128, String> {
     u128::from_str_radix(first, 16).map_err(|_| "call word".into())
 }
 
-fn submit(signer: &SolanaSigner, instructions: &[cross_arb::Instruction]) -> Result<String, String> {
+fn submit(
+    signer: &SolanaSigner,
+    instructions: &[cross_arb::Instruction],
+) -> Result<String, String> {
     let blockhash = latest_blockhash()?;
-    let message = compile_message(&signer.public(), instructions, &blockhash).map_err(|err| err.0.to_string())?;
+    let message = compile_message(&signer.public(), instructions, &blockhash)
+        .map_err(|err| err.0.to_string())?;
     let signature = signer.sign(&message);
     let packet = signed_transaction(&signature, &message);
-    let body = rpc(DEVNET, &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"sendTransaction","params":["{}",{{"encoding":"base64"}}]}}"#,
-        b64(&packet)
-    ))?;
+    let body = rpc(
+        DEVNET,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"sendTransaction","params":["{}",{{"encoding":"base64"}}]}}"#,
+            b64(&packet)
+        ),
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "send json")?;
     if let Some(message) = value["error"]["message"].as_str() {
         return Err(message.to_string());
     }
     let sig = value["result"].as_str().ok_or("no signature")?.to_string();
     if sig != b58_encode(&signature) {
-        return Err(format!("rpc signature {sig} did not match the local signature"));
+        return Err(format!(
+            "rpc signature {sig} did not match the local signature"
+        ));
     }
     for _ in 0..20 {
-        let status = rpc(DEVNET, &format!(
-            r#"{{"jsonrpc":"2.0","id":1,"method":"getTransaction","params":["{sig}",{{"commitment":"confirmed","maxSupportedTransactionVersion":0}}]}}"#
-        ))?;
+        let status = rpc(
+            DEVNET,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"getTransaction","params":["{sig}",{{"commitment":"confirmed","maxSupportedTransactionVersion":0}}]}}"#
+            ),
+        )?;
         let parsed: Value = serde_json::from_str(&status).map_err(|_| "status json")?;
         if parsed["result"].is_null() {
             std::thread::sleep(std::time::Duration::from_millis(800));
@@ -1228,15 +1689,22 @@ fn submit(signer: &SolanaSigner, instructions: &[cross_arb::Instruction]) -> Res
 
 fn token_amount(owner: &[u8; 32], mint: &[u8; 32]) -> Result<u64, String> {
     let ata = cross_arb::associated_token_address(owner, mint).map_err(|err| err.0.to_string())?;
-    let body = rpc(DEVNET, &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"getTokenAccountBalance","params":["{}"]}}"#,
-        b58_encode(&ata)
-    ))?;
+    let body = rpc(
+        DEVNET,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"getTokenAccountBalance","params":["{}"]}}"#,
+            b58_encode(&ata)
+        ),
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "balance json")?;
     if value["result"].is_null() {
         return Ok(0);
     }
-    value["result"]["value"]["amount"].as_str().unwrap_or("0").parse().map_err(|_| "amount".into())
+    value["result"]["value"]["amount"]
+        .as_str()
+        .unwrap_or("0")
+        .parse()
+        .map_err(|_| "amount".into())
 }
 
 fn settle_tag(tag: &[u8; 32]) -> Result<String, String> {
@@ -1269,7 +1737,13 @@ fn settle_tag(tag: &[u8; 32]) -> Result<String, String> {
     let txid_bytes = hex_decode(&txid)?;
     let txid_bytes: [u8; 32] = txid_bytes.try_into().map_err(|_| "txid")?;
     let raw = signer
-        .settle(&txid_bytes, u32::try_from(vout).map_err(|_| "vout")?, amount, &dest.1, tag)
+        .settle(
+            &txid_bytes,
+            u32::try_from(vout).map_err(|_| "vout")?,
+            amount,
+            &dest.1,
+            tag,
+        )
         .map_err(|err| err.0.to_string())?;
     let sent = curl_post(&format!("{SIGNET}/tx"), &hex(&raw))?;
     if sent.len() != 64 {
@@ -1279,7 +1753,8 @@ fn settle_tag(tag: &[u8; 32]) -> Result<String, String> {
     let mut seen = false;
     for _ in 0..8 {
         let tx = curl_get(&format!("{SIGNET}/tx/{sent}")).unwrap_or_default();
-        let list = curl_get(&format!("{SIGNET}/address/{}/txs", signer.address())).unwrap_or_default();
+        let list =
+            curl_get(&format!("{SIGNET}/address/{}/txs", signer.address())).unwrap_or_default();
         if tx.contains(&tag_hex) || list.contains(&tag_hex) {
             seen = true;
             break;
@@ -1293,22 +1768,32 @@ fn settle_tag(tag: &[u8; 32]) -> Result<String, String> {
 }
 
 fn signet_signer() -> Result<SignetSigner, String> {
-    let path = std::env::var("SKYE_BTC_KEY").unwrap_or_else(|_| "/tmp/testnets/btc.pem".to_string());
+    let path =
+        std::env::var("SKYE_BTC_KEY").unwrap_or_else(|_| "/tmp/testnets/btc.pem".to_string());
     SignetSigner::from_scalar(openssl_scalar(&path)?).map_err(|err| err.0.to_string())
 }
 
 fn signet_dest() -> Result<(String, [u8; 20]), String> {
-    let path = std::env::var("SKYE_BTC_DEST").unwrap_or_else(|_| "/tmp/testnets/legs/btc.pem".to_string());
-    let signer = SignetSigner::from_scalar(openssl_scalar(&path)?).map_err(|err| err.0.to_string())?;
+    let path =
+        std::env::var("SKYE_BTC_DEST").unwrap_or_else(|_| "/tmp/testnets/legs/btc.pem".to_string());
+    let signer =
+        SignetSigner::from_scalar(openssl_scalar(&path)?).map_err(|err| err.0.to_string())?;
     Ok((signer.address(), signer.program()))
 }
 
 fn openssl_scalar(path: &str) -> Result<[u8; 32], String> {
-    let der = Command::new("openssl").args(["pkey", "-in", path, "-outform", "DER"]).output().map_err(|err| err.to_string())?;
+    let der = Command::new("openssl")
+        .args(["pkey", "-in", path, "-outform", "DER"])
+        .output()
+        .map_err(|err| err.to_string())?;
     if !der.status.success() {
         return Err(format!("openssl {path}"));
     }
-    let at = der.stdout.windows(2).position(|window| window == [0x04, 0x20]).ok_or("no scalar")?;
+    let at = der
+        .stdout
+        .windows(2)
+        .position(|window| window == [0x04, 0x20])
+        .ok_or("no scalar")?;
     let bytes = der.stdout.get(at + 2..at + 34).ok_or("scalar truncated")?;
     bytes.try_into().map_err(|_| "scalar".into())
 }
@@ -1339,28 +1824,58 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn curl_post(url: &str, body: &str) -> Result<String, String> {
-    curl(["-sS", "--max-time", "25", "-H", "content-type: text/plain", "--data-binary", body, url])
+    let _permit = pace(url)?;
+    curl([
+        "-sS",
+        "--max-time",
+        "25",
+        "-H",
+        "content-type: text/plain",
+        "--data-binary",
+        body,
+        url,
+    ])
 }
 
 fn curl_json(url: &str, body: &str) -> Result<String, String> {
-    curl(["-sS", "--max-time", "25", "-H", "content-type: application/json", "--data-binary", body, url])
+    let _permit = pace(url)?;
+    curl([
+        "-sS",
+        "--max-time",
+        "25",
+        "-H",
+        "content-type: application/json",
+        "--data-binary",
+        body,
+        url,
+    ])
 }
 
 fn fetch_pool(address: &str) -> Result<cross_arb::Pool, String> {
-    let body = rpc(DEVNET, &format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["{address}",{{"encoding":"base64"}}]}}"#
-    ))?;
+    let body = rpc(
+        DEVNET,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["{address}",{{"encoding":"base64"}}]}}"#
+        ),
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "account json")?;
-    let data = value["result"]["value"]["data"][0].as_str().ok_or("no account data")?;
+    let data = value["result"]["value"]["data"][0]
+        .as_str()
+        .ok_or("no account data")?;
     let raw = b64_decode(data)?;
     let address = pubkey(address).map_err(|err| err.0.to_string())?;
     decode_pool(address, &raw).map_err(|err| err.0.to_string())
 }
 
 fn latest_blockhash() -> Result<[u8; 32], String> {
-    let body = rpc(DEVNET, r#"{"jsonrpc":"2.0","id":1,"method":"getLatestBlockhash","params":[{"commitment":"confirmed"}]}"#)?;
+    let body = rpc(
+        DEVNET,
+        r#"{"jsonrpc":"2.0","id":1,"method":"getLatestBlockhash","params":[{"commitment":"confirmed"}]}"#,
+    )?;
     let value: Value = serde_json::from_str(&body).map_err(|_| "blockhash json")?;
-    let text = value["result"]["value"]["blockhash"].as_str().ok_or("no blockhash")?;
+    let text = value["result"]["value"]["blockhash"]
+        .as_str()
+        .ok_or("no blockhash")?;
     let bytes = b58_bytes(text)?;
     bytes.try_into().map_err(|_| "blockhash length".into())
 }
@@ -1394,7 +1909,8 @@ fn sol_owner() -> Result<[u8; 32], String> {
 }
 
 fn sol_secret() -> Result<[u8; 32], String> {
-    let path = std::env::var("SKYE_SOL_KEY").unwrap_or_else(|_| "/tmp/testnets/solana.pem".to_string());
+    let path =
+        std::env::var("SKYE_SOL_KEY").unwrap_or_else(|_| "/tmp/testnets/solana.pem".to_string());
     let der = Command::new("openssl")
         .args(["pkey", "-in", &path, "-outform", "DER"])
         .output()
@@ -1409,15 +1925,34 @@ fn sol_secret() -> Result<[u8; 32], String> {
 }
 
 fn rpc(url: &str, body: &str) -> Result<String, String> {
-    curl(["-sS", "--max-time", "25", "-H", "content-type: application/json", "-d", body, url])
+    let _permit = pace(url)?;
+    curl([
+        "-sS",
+        "--max-time",
+        "25",
+        "-H",
+        "content-type: application/json",
+        "-d",
+        body,
+        url,
+    ])
 }
 
 fn curl_get(url: &str) -> Result<String, String> {
+    let _permit = pace(url)?;
     curl(["-sS", "--max-time", "25", url])
 }
 
+fn pace(url: &str) -> Result<adapter_gather::Permit, String> {
+    let host = adapter_gather::host_key(url).ok_or_else(|| "refused host".to_string())?;
+    adapter_gather::admit(host).map_err(|err| err.to_string())
+}
+
 fn curl(args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) -> Result<String, String> {
-    let out = Command::new("curl").args(args).output().map_err(|err| err.to_string())?;
+    let out = Command::new("curl")
+        .args(args)
+        .output()
+        .map_err(|err| err.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
@@ -1425,7 +1960,9 @@ fn curl(args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) -> Result<S
 }
 
 fn b58_bytes(text: &str) -> Result<Vec<u8>, String> {
-    pubkey(text).map(|bytes| bytes.to_vec()).map_err(|err| err.0.to_string())
+    pubkey(text)
+        .map(|bytes| bytes.to_vec())
+        .map_err(|err| err.0.to_string())
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -1433,7 +1970,9 @@ fn b64(bytes: &[u8]) -> String {
     let mut out = String::new();
     let mut index = 0;
     while index + 3 <= bytes.len() {
-        let n = (u32::from(bytes[index]) << 16) | (u32::from(bytes[index + 1]) << 8) | u32::from(bytes[index + 2]);
+        let n = (u32::from(bytes[index]) << 16)
+            | (u32::from(bytes[index + 1]) << 8)
+            | u32::from(bytes[index + 2]);
         out.push(ALPHA[((n >> 18) & 63) as usize] as char);
         out.push(ALPHA[((n >> 12) & 63) as usize] as char);
         out.push(ALPHA[((n >> 6) & 63) as usize] as char);
@@ -1463,10 +2002,22 @@ fn b64_decode(text: &str) -> Result<Vec<u8>, String> {
     let mut index = 0;
     while index + 4 <= clean.len() {
         let values = [
-            ALPHA.iter().position(|item| *item == clean[index]).ok_or("base64")?,
-            ALPHA.iter().position(|item| *item == clean[index + 1]).ok_or("base64")?,
-            ALPHA.iter().position(|item| *item == clean[index + 2]).ok_or("base64")?,
-            ALPHA.iter().position(|item| *item == clean[index + 3]).ok_or("base64")?,
+            ALPHA
+                .iter()
+                .position(|item| *item == clean[index])
+                .ok_or("base64")?,
+            ALPHA
+                .iter()
+                .position(|item| *item == clean[index + 1])
+                .ok_or("base64")?,
+            ALPHA
+                .iter()
+                .position(|item| *item == clean[index + 2])
+                .ok_or("base64")?,
+            ALPHA
+                .iter()
+                .position(|item| *item == clean[index + 3])
+                .ok_or("base64")?,
         ];
         let n = (values[0] << 18) | (values[1] << 12) | (values[2] << 6) | values[3];
         out.push((n >> 16) as u8);
@@ -1475,13 +2026,28 @@ fn b64_decode(text: &str) -> Result<Vec<u8>, String> {
         index += 4;
     }
     if clean.len() - index == 2 {
-        let a = ALPHA.iter().position(|item| *item == clean[index]).ok_or("base64")?;
-        let b = ALPHA.iter().position(|item| *item == clean[index + 1]).ok_or("base64")?;
+        let a = ALPHA
+            .iter()
+            .position(|item| *item == clean[index])
+            .ok_or("base64")?;
+        let b = ALPHA
+            .iter()
+            .position(|item| *item == clean[index + 1])
+            .ok_or("base64")?;
         out.push(((a << 2) | (b >> 4)) as u8);
     } else if clean.len() - index == 3 {
-        let a = ALPHA.iter().position(|item| *item == clean[index]).ok_or("base64")?;
-        let b = ALPHA.iter().position(|item| *item == clean[index + 1]).ok_or("base64")?;
-        let c = ALPHA.iter().position(|item| *item == clean[index + 2]).ok_or("base64")?;
+        let a = ALPHA
+            .iter()
+            .position(|item| *item == clean[index])
+            .ok_or("base64")?;
+        let b = ALPHA
+            .iter()
+            .position(|item| *item == clean[index + 1])
+            .ok_or("base64")?;
+        let c = ALPHA
+            .iter()
+            .position(|item| *item == clean[index + 2])
+            .ok_or("base64")?;
         out.push(((a << 2) | (b >> 4)) as u8);
         out.push((((b & 0xf) << 4) | (c >> 2)) as u8);
     }

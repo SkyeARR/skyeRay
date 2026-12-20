@@ -1,4 +1,4 @@
-//! Fresh Kraken last trades for the native coins. A miss does not reuse the previous print.
+//! Fresh Coinbase and Binance last trades for the native coins. A miss does not reuse the previous print.
 
 use std::process::Command;
 
@@ -31,22 +31,36 @@ pub(crate) struct Tape {
 impl Tape {
     /// Empty tape.
     pub(crate) fn new() -> Self {
-        Self { last: None, trades: None }
+        Self {
+            last: None,
+            trades: None,
+        }
     }
 
     /// One live ticker. `None` means this tick has no price.
     pub(crate) fn fetch(&mut self) -> Option<Quote> {
-        let body = curl("https://api.kraken.com/0/public/Ticker?pair=XBTUSD,ETHUSD,SOLUSD,XMRUSD")?;
-        let btc = field(&body, "XXBTZUSD")?;
-        let eth = field(&body, "XETHZUSD")?;
-        let sol = field(&body, "SOLUSD")?;
-        let xmr = field(&body, "XXMRZUSD")?;
+        let body = curl(
+            "https://api.binance.com/api/v3/ticker/24hr?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22SOLUSDT%22,%22XMRUSDT%22%5D",
+        )?;
+        let btc = field(&body, "BTCUSDT")?;
+        let eth = field(&body, "ETHUSDT")?;
+        let sol = field(&body, "SOLUSDT")?;
+        let xmr = field(&body, "XMRUSDT")?;
         let px = [btc.0, eth.0, sol.0, xmr.0];
         let counts = [btc.2, eth.2, sol.2, xmr.2];
         let (deltas, prints) = match (self.last, self.trades) {
             (Some(prev), Some(seen)) => {
-                let deltas = [px[0] - prev[0], px[1] - prev[1], px[2] - prev[2], px[3] - prev[3]];
-                let prints = counts.iter().zip(seen).map(|(now, then)| now.saturating_sub(then)).sum();
+                let deltas = [
+                    px[0] - prev[0],
+                    px[1] - prev[1],
+                    px[2] - prev[2],
+                    px[3] - prev[3],
+                ];
+                let prints = counts
+                    .iter()
+                    .zip(seen)
+                    .map(|(now, then)| now.saturating_sub(then))
+                    .sum();
                 (deltas, prints)
             }
             _ => ([0; 4], 0),
@@ -66,10 +80,17 @@ impl Tape {
     }
 }
 
-fn field(body: &str, pair: &str) -> Option<(i64, String, u64)> {
-    let rest = body.get(body.find(pair)?..)?;
-    let price = quoted_after(rest, "\"c\":[\"")?;
-    let trades = int_after(rest, "\"t\":[")?;
+fn field(body: &str, symbol: &str) -> Option<(i64, String, u64)> {
+    let key = format!("\"symbol\":\"{symbol}\"");
+    let start = body.find(&key)?;
+    let rest = body.get(start..)?;
+    let end = rest
+        .get(key.len()..)
+        .and_then(|slice| slice.find("\"symbol\""))
+        .unwrap_or(rest.len());
+    let window = rest.get(..end)?;
+    let price = quoted_after(window, "\"lastPrice\":\"")?;
+    let trades = int_after(window, "\"count\":")?;
     Some((scale(&price)?, price, trades))
 }
 
@@ -83,7 +104,9 @@ fn quoted_after(body: &str, marker: &str) -> Option<String> {
 fn int_after(body: &str, marker: &str) -> Option<u64> {
     let start = body.find(marker)? + marker.len();
     let slice = body.get(start..)?.trim_start();
-    let end = slice.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(slice.len());
+    let end = slice
+        .find(|ch: char| !ch.is_ascii_digit())
+        .unwrap_or(slice.len());
     slice.get(..end)?.parse().ok()
 }
 
@@ -93,7 +116,11 @@ fn scale(text: &str) -> Option<i64> {
         return None;
     }
     let major: i64 = whole.parse().ok()?;
-    let mut minor_text: String = frac.chars().filter(|ch| ch.is_ascii_digit()).take(8).collect();
+    let mut minor_text: String = frac
+        .chars()
+        .filter(|ch| ch.is_ascii_digit())
+        .take(8)
+        .collect();
     while minor_text.len() < 8 {
         minor_text.push('0');
     }
@@ -102,12 +129,17 @@ fn scale(text: &str) -> Option<i64> {
 }
 
 fn curl(url: &str) -> Option<String> {
-    let out = Command::new("curl").args(["-sS", "--max-time", "8", "-A", "skye/1", url]).output().ok()?;
+    let host = adapter_gather::host_key(url)?;
+    let _permit = adapter_gather::admit(host).ok()?;
+    let out = Command::new("curl")
+        .args(["-sS", "--max-time", "8", "-A", "skye/1", url])
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }
     let body = String::from_utf8_lossy(&out.stdout).into_owned();
-    if body.contains("\"error\":[") && !body.contains("\"error\":[]") {
+    if body.contains("\"code\":") {
         return None;
     }
     Some(body)

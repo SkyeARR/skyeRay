@@ -1,7 +1,7 @@
 //! Three-provider price quorum. No network. Callers pass already-read quotes.
 //!
-//! ETH is Chainlink, Uniswap TWAP, and Coinbase. BTC is Coinbase, Kraken, and
-//! Binance. SOL is Pyth, Jupiter, and Birdeye. A set whose spread is more than
+//! ETH is Chainlink, Uniswap TWAP, and Coinbase. BTC is Coinbase, Binance, and
+//! CoinGecko. SOL is Pyth, Jupiter, and Birdeye. A set whose spread is more than
 //! 6% of the median is refused. An outlier against two tight quotes is named
 //! as a flash-loan print. An empty source is untagged and refused.
 
@@ -11,7 +11,7 @@ use port_price::{PriceError, PriceTick};
 pub fn provider_set(asset: &str) -> Option<[&'static str; 3]> {
     match asset {
         "ETH" => Some(["chainlink", "uniswap-twap", "coinbase"]),
-        "BTC" => Some(["coinbase", "kraken", "binance"]),
+        "BTC" => Some(["coinbase", "binance", "coingecko"]),
         "SOL" => Some(["pyth", "jupiter", "birdeye"]),
         _ => None,
     }
@@ -103,11 +103,19 @@ pub fn combine(
 
 fn flash_outlier(ordered: [u128; 3]) -> bool {
     let tight = |left: u128, right: u128| {
-        let (lo, hi) = if left < right { (left, right) } else { (right, left) };
+        let (lo, hi) = if left < right {
+            (left, right)
+        } else {
+            (right, left)
+        };
         hi.saturating_sub(lo).saturating_mul(100) <= lo.saturating_mul(1)
     };
     let far = |price: u128, median: u128| {
-        let (lo, hi) = if price < median { (price, median) } else { (median, price) };
+        let (lo, hi) = if price < median {
+            (price, median)
+        } else {
+            (median, price)
+        };
         hi.saturating_sub(lo).saturating_mul(100) > median.saturating_mul(6)
     };
     (tight(ordered[0], ordered[1]) && far(ordered[2], ordered[1]))
@@ -134,13 +142,15 @@ mod tests {
             Err(PriceError::Refused("flash-loan outlier"))
         ));
         assert!(agreed(&[100, 200, 300]).is_err());
-        assert!(combine(
-            "ETH",
-            &["chainlink", "uniswap-twap", "coinbase"],
-            &[1, 1, 1],
-            &["chainlink", "untagged", "coinbase"],
-        )
-        .is_err());
+        assert!(
+            combine(
+                "ETH",
+                &["chainlink", "uniswap-twap", "coinbase"],
+                &[1, 1, 1],
+                &["chainlink", "untagged", "coinbase"],
+            )
+            .is_err()
+        );
         assert!(provider_set("BTC").is_some());
         assert!(provider_set("SOL").is_some());
         assert!(provider_set("DOGE").is_none());

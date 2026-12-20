@@ -1,0 +1,21 @@
+2026-12-20 public tape
+
+The official Rust SDK is kraken-sdk 0.2.0, git tag v0.2.0 on
+github.com/krakenfx/kraken-api-sdk. docs.kraken.com/home/sdks/rust.
+crates.io kraken-sdk 0.1.1 is a different crate. deny.toml sets
+unknown-git = deny, so this binary does not link the official crate.
+
+The SDK reports rate-limit warnings and does not sleep. It rebuilds the
+Spot book with a CRC32 of the wire strings (asks then bids, dots and
+leading zeros removed). The worked example hashes to 3310070434.
+
+Public Trades is still 1000 rows. Pagination is `last` unchanged as
+`since`. The next page may repeat the last trade. A trade id already
+seen is dropped. Do not add 1 to last. The historical-data guide says
+wait 1-2 seconds between bulk calls. This desk waits 1500ms.
+
+kraken-async-rs get_trades_history pages account fills (start/end/ofs).
+That is not the public tape. nautilus_trader is Python. The nautilus
+Kraken adapter is a separate Rust crate and is not linked here.
+
+SKYE_TAPE_PULL=1. Broadcast stays 0.

@@ -10,9 +10,9 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::Arc;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustls::ClientConfig;
@@ -21,9 +21,9 @@ use rustls::RootCertStore;
 use rustls::StreamOwned;
 use rustls::pki_types::ServerName;
 
-use crate::parse_rpc_envelope;
-use crate::RpcClientError;
 use crate::MAX_BODY;
+use crate::RpcClientError;
+use crate::parse_rpc_envelope;
 
 const HEADER_CAP: usize = 8 * 1024;
 const DEADLINE_MIN: Duration = Duration::from_secs(1);
@@ -109,12 +109,16 @@ impl RpcMethod {
         }
     }
 
-    /// Accept a wire name only when it is one of [`ALLOWED_METHODS`].
+    /// Accept a wire name when it matches one of [`ALLOWED_METHODS`], ignoring ASCII case.
+    ///
+    /// The JSON-RPC body still uses [`RpcMethod::as_str`], so `ETH_SENDRAWTRANSACTION`
+    /// is sent as `eth_sendRawTransaction`. `eth_sendTransaction` does not match
+    /// `eth_sendRawTransaction`. `eth_RawTransaction` is not a method.
     pub fn parse(method: &str) -> Result<Self, RpcClientError> {
         ALLOWED_METHODS
             .iter()
             .copied()
-            .find(|item| item.as_str() == method)
+            .find(|item| item.as_str().eq_ignore_ascii_case(method))
             .ok_or(RpcClientError::Refused("method rejected"))
     }
 }
@@ -251,7 +255,11 @@ impl HttpsEndpoint {
     }
 
     fn call_method(&self, method: RpcMethod, params_json: &str) -> Result<String, RpcClientError> {
-        crate::rate_budget::admit_host(&self.host, method.as_str(), crate::rate_budget::unix_now())?;
+        crate::rate_budget::admit_host(
+            &self.host,
+            method.as_str(),
+            crate::rate_budget::unix_now(),
+        )?;
         let params: serde_json::Value = serde_json::from_str(params_json)
             .map_err(|_| RpcClientError::Refused("params are not json"))?;
         if !params.is_array() {
@@ -268,7 +276,13 @@ impl HttpsEndpoint {
         if text.len() > MAX_BODY {
             return Err(RpcClientError::Refused("request is too large"));
         }
-        let response = https_post(&self.host, &self.host_header, self.port, &text, self.timeout)?;
+        let response = https_post(
+            &self.host,
+            &self.host_header,
+            self.port,
+            &text,
+            self.timeout,
+        )?;
         let outcome = parse_rpc_envelope(&response)?;
         outcome.result.ok_or_else(|| {
             RpcClientError::Unavailable(outcome.error.unwrap_or_else(|| "empty result".into()))
@@ -298,9 +312,13 @@ pub(crate) fn canonical_https_origin(input: &str) -> Result<String, RpcClientErr
     }
     let rest = strip_https(input).ok_or(RpcClientError::Refused("live rpc requires https://"))?;
     if rest.is_empty()
-        || rest.bytes().any(|byte| matches!(byte, b'/' | b'?' | b'#' | b'@' | b'\\' | b' '))
+        || rest
+            .bytes()
+            .any(|byte| matches!(byte, b'/' | b'?' | b'#' | b'@' | b'\\' | b' '))
     {
-        return Err(RpcClientError::Refused("https endpoint must be host and port only"));
+        return Err(RpcClientError::Refused(
+            "https endpoint must be host and port only",
+        ));
     }
     let folded = rest.to_ascii_lowercase();
     if folded.contains("%252e")
@@ -340,7 +358,9 @@ fn host_and_port(rest: &str) -> Result<(String, u16), RpcClientError> {
         if !tail.starts_with(':') || addr.is_empty() {
             return Err(RpcClientError::Refused("https endpoint needs a port"));
         }
-        let ip: Ipv6Addr = addr.parse().map_err(|_| RpcClientError::Refused("host rejected"))?;
+        let ip: Ipv6Addr = addr
+            .parse()
+            .map_err(|_| RpcClientError::Refused("host rejected"))?;
         (format!("[{ip}]"), &tail[1..])
     } else {
         if rest.contains('[') || rest.contains(']') {
@@ -351,10 +371,15 @@ fn host_and_port(rest: &str) -> Result<(String, u16), RpcClientError> {
             .ok_or(RpcClientError::Refused("https endpoint needs a port"))?;
         (host.to_owned(), port)
     };
-    if port_text.is_empty() || port_text.len() > 5 || !port_text.bytes().all(|byte| byte.is_ascii_digit()) {
+    if port_text.is_empty()
+        || port_text.len() > 5
+        || !port_text.bytes().all(|byte| byte.is_ascii_digit())
+    {
         return Err(RpcClientError::Refused("port rejected"));
     }
-    let port: u16 = port_text.parse().map_err(|_| RpcClientError::Refused("port rejected"))?;
+    let port: u16 = port_text
+        .parse()
+        .map_err(|_| RpcClientError::Refused("port rejected"))?;
     if port == 0 {
         return Err(RpcClientError::Refused("port rejected"));
     }
@@ -363,8 +388,12 @@ fn host_and_port(rest: &str) -> Result<(String, u16), RpcClientError> {
 
 fn validate_dns_or_ip(host: &str) -> Result<(), RpcClientError> {
     if let Some(inner) = host.strip_prefix('[') {
-        let inner = inner.strip_suffix(']').ok_or(RpcClientError::Refused("host rejected"))?;
-        let _ip: Ipv6Addr = inner.parse().map_err(|_| RpcClientError::Refused("host rejected"))?;
+        let inner = inner
+            .strip_suffix(']')
+            .ok_or(RpcClientError::Refused("host rejected"))?;
+        let _ip: Ipv6Addr = inner
+            .parse()
+            .map_err(|_| RpcClientError::Refused("host rejected"))?;
         return Ok(());
     }
     if host.parse::<std::net::Ipv4Addr>().is_ok() {
@@ -378,7 +407,9 @@ fn validate_dns_or_ip(host: &str) -> Result<(), RpcClientError> {
             || label.len() > 63
             || label.starts_with('-')
             || label.ends_with('-')
-            || !label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            || !label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         {
             return Err(RpcClientError::Refused("host rejected"));
         }
@@ -545,7 +576,9 @@ fn resolve(host: &str, port: u16, deadline: Instant) -> Result<Vec<SocketAddr>, 
     let wait = remaining(deadline)?;
     match rx.recv_timeout(wait) {
         Ok(Ok(addrs)) if !addrs.is_empty() => Ok(addrs),
-        Ok(Ok(_)) => Err(RpcClientError::Unavailable("dns returned no address".into())),
+        Ok(Ok(_)) => Err(RpcClientError::Unavailable(
+            "dns returned no address".into(),
+        )),
         Ok(Err(_)) => Err(RpcClientError::Unavailable("dns failed".into())),
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
             Err(RpcClientError::Timeout("request deadline exceeded"))
@@ -685,7 +718,7 @@ pub(crate) fn read_http_message<R: Read>(reader: &mut R) -> Result<Vec<u8>, RpcC
             Ok(0) => {
                 return Err(RpcClientError::Unavailable(
                     "response has no header end".into(),
-                ))
+                ));
             }
             Ok(n) => buf.extend_from_slice(&tmp[..n]),
             Err(err) => return Err(classify_io(&err)),
@@ -848,14 +881,18 @@ mod tests {
         let (host, port) = split_origin("HTTPS://Example.COM:0443").expect("split");
         assert_eq!(host, "example.com");
         assert_eq!(port, 443);
-        assert!(endpoint
-            .clone()
-            .with_deadline(Duration::from_millis(500))
-            .is_err());
-        assert!(endpoint
-            .clone()
-            .with_deadline(Duration::from_secs(31))
-            .is_err());
+        assert!(
+            endpoint
+                .clone()
+                .with_deadline(Duration::from_millis(500))
+                .is_err()
+        );
+        assert!(
+            endpoint
+                .clone()
+                .with_deadline(Duration::from_secs(31))
+                .is_err()
+        );
         assert!(endpoint.with_deadline(Duration::from_secs(5)).is_ok());
     }
 
@@ -878,6 +915,20 @@ mod tests {
         assert!(RpcMethod::parse("sendrawtransaction").is_ok());
         assert!(RpcMethod::parse("getHealth").is_ok());
         assert!(RpcMethod::parse("getblockchaininfo").is_ok());
+        assert_eq!(
+            RpcMethod::parse("ETH_SENDRAWTRANSACTION").map(|item| item.as_str()),
+            Ok("eth_sendRawTransaction")
+        );
+        assert_eq!(
+            RpcMethod::parse("SendRawTransaction").map(|item| item.as_str()),
+            Ok("sendrawtransaction")
+        );
+        assert_eq!(
+            RpcMethod::parse("sendtransaction").map(|item| item.as_str()),
+            Ok("sendTransaction")
+        );
+        assert!(RpcMethod::parse("eth_RawTransaction").is_err());
+        assert!(RpcMethod::parse("ETH_SENDTRANSACTION").is_err());
         for method in [
             "admin_addPeer",
             "debug_traceTransaction",
@@ -916,7 +967,8 @@ mod tests {
             message(long),
             Err(RpcClientError::Refused("body longer than content-length"))
         ));
-        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        let chunked =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
         let err = match message(chunked) {
             Err(err) => err,
             Ok(body) => panic!("chunked body was parsed: {body:?}"),
@@ -928,7 +980,9 @@ mod tests {
         let mixed = b"HTTP/1.1 200 OK\r\ncontent-length: 1\r\nTransfer-Encoding: chunked\r\n\r\nZ";
         assert!(matches!(
             message(mixed),
-            Err(RpcClientError::Refused("content-length and transfer-encoding"))
+            Err(RpcClientError::Refused(
+                "content-length and transfer-encoding"
+            ))
         ));
         let eof = b"HTTP/1.0 200 OK\r\nConnection: close\r\n\r\n{\"jsonrpc\":\"2.0\"}";
         let body = match message(eof) {
@@ -961,10 +1015,7 @@ mod tests {
     fn deadline_is_recomputed_before_each_read() {
         let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
         PUNCHES.store(0, Ordering::Relaxed);
-        let mut io = DeadlineIo::new(
-            OneByte(raw, 0),
-            Instant::now() + Duration::from_secs(5),
-        );
+        let mut io = DeadlineIo::new(OneByte(raw, 0), Instant::now() + Duration::from_secs(5));
         let body = match read_http_message(&mut io) {
             Ok(body) => body,
             Err(err) => panic!("{err:?}"),
@@ -988,10 +1039,7 @@ mod tests {
     #[test]
     fn status_line_requires_the_token_200() {
         let bad = b"HTTP/1.1 2000 OK\r\nContent-Length: 0\r\n\r\n";
-        assert!(matches!(
-            message(bad),
-            Err(RpcClientError::Unavailable(_))
-        ));
+        assert!(matches!(message(bad), Err(RpcClientError::Unavailable(_))));
         let good = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
         assert!(message(good).is_ok());
     }

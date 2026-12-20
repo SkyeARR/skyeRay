@@ -227,7 +227,8 @@ pub(crate) fn probe() -> String {
         None => (0.0, 0.0, 0, 0, 0, 0),
     };
     let mid = if live == 1 { (bid + ask) / 2.0 } else { 0.0 };
-    let last = last_trade().unwrap_or(0.0);
+    let (fired, fires) = fire_last();
+    let last = fired.unwrap_or(0.0);
     let gap_bps = if mid > 0.0 && last > 0.0 {
         ((last - mid) / mid * 10_000.0).round() as i64
     } else {
@@ -740,9 +741,25 @@ fn level(body: &str) -> Option<(f64, u64, String, String)> {
     Some((parsed, whole as u64, price, size))
 }
 
-fn last_trade() -> Option<f64> {
-    let body = curl("https://api.exchange.coinbase.com/products/BTC-USD/ticker")?;
-    quoted(&body, "\"price\":\"").and_then(|text| text.parse().ok())
+fn fire_last() -> (Option<f64>, u8) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
+    let mut prices = Vec::new();
+    for shot in adapter_gather::btc_shots() {
+        let Some(body) = curl(shot.url) else {
+            continue;
+        };
+        if let Ok(price) =
+            adapter_gather::parse_shot(shot.fire, adapter_gather::Asset::Btc, &body, now)
+        {
+            prices.push(price);
+        }
+    }
+    let count = u8::try_from(prices.len()).unwrap_or(0);
+    let last = adapter_gather::agree(&prices).map(|price| price as f64 / 100_000_000.0);
+    (last, count)
 }
 
 fn day_range() -> Option<f64> {
@@ -781,9 +798,11 @@ fn leading_after(body: &str, marker: &str) -> u64 {
 }
 
 fn wei(url: &str, address: &str) -> u128 {
-    let body = format!(
-        r#"{{"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":["{address}","latest"]}}"#
-    );
+    let Ok(body) =
+        adapter_gather::rpc_read_body("eth_getBalance", &format!("[\"{address}\",\"latest\"]"))
+    else {
+        return 0;
+    };
     let Some(raw) = curl_post(url, &body) else {
         return 0;
     };
@@ -794,8 +813,9 @@ fn wei(url: &str, address: &str) -> u128 {
 }
 
 fn lamports(address: &str) -> u64 {
-    let body =
-        format!(r#"{{"jsonrpc":"2.0","id":1,"method":"getBalance","params":["{address}"]}}"#);
+    let Ok(body) = adapter_gather::rpc_read_body("getBalance", &format!("[\"{address}\"]")) else {
+        return 0;
+    };
     let Some(raw) = curl_post("https://solana-rpc.publicnode.com", &body) else {
         return 0;
     };

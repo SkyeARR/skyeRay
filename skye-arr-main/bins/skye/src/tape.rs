@@ -1,4 +1,4 @@
-//! Fresh Coinbase and Binance last trades for the native coins. A miss does not reuse the previous print.
+//! Fresh public lasts for the native coins. A miss does not reuse the previous print.
 
 use std::process::Command;
 
@@ -40,7 +40,7 @@ impl Tape {
     /// One live ticker. `None` means this tick has no price.
     pub(crate) fn fetch(&mut self) -> Option<Quote> {
         let body = curl(
-            "https://api.binance.com/api/v3/ticker/24hr?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22SOLUSDT%22,%22XMRUSDT%22%5D",
+            "https://data-api.binance.vision/api/v3/ticker/24hr?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22SOLUSDT%22,%22XMRUSDT%22%5D",
         )?;
         let btc = field(&body, "BTCUSDT")?;
         let eth = field(&body, "ETHUSDT")?;

@@ -1,24 +1,30 @@
 //! Per-host budget and a process-wide connection cap.
 //!
-//! Market hosts pay the whole bucket (one request a second). Other hosts pay
+//! Market hosts pay the whole bucket (one request a second). Kraken's public
+//! ceiling is that same one call a second. CoinGecko's keyless API is
+//! 10–30 calls a minute, so that host also waits six seconds. Other hosts pay
 //! one token of a five-token bucket. That is a ceiling, not a way around the
 //! venue's own counter. `oanda-rs` paces before the call the same way; this
 //! function is the desk's copy of that shape on `tokio-rate-limit`.
 
 use crate::GatherError;
+use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tokio_rate_limit::RateLimiter;
 use tokio_rate_limit::algorithm::TokenBucket;
 
 const CAP: usize = 4;
+const SLOW_GAP: Duration = Duration::from_secs(6);
 const MARKET: &[&str] = &[
     "api.exchange.coinbase.com",
     "api.binance.com",
-    "api.coingecko.com",
+    "data-api.binance.vision",
+    "api.kraken.com",
     "markets.bisq.network",
     "api.monerometrics.net",
 ];
+const SLOW: &[&str] = &["api.coingecko.com"];
 
 /// Held across the dial. Dropping it frees the connection slot.
 #[must_use = "dropping the permit releases the connection slot before the request"]
@@ -48,6 +54,7 @@ struct Slots {
 pub(crate) struct DeskPace {
     limiter: RateLimiter<TokenBucket<String>>,
     slots: Arc<Slots>,
+    slow: Mutex<HashMap<String, Instant>>,
 }
 
 impl DeskPace {
@@ -60,6 +67,7 @@ impl DeskPace {
                 open: Mutex::new(0),
                 cv: Condvar::new(),
             }),
+            slow: Mutex::new(HashMap::new()),
         }
     }
 
@@ -78,7 +86,7 @@ impl DeskPace {
         loop {
             let decision = self.limiter.check_with_cost(host, cost);
             if decision.permitted {
-                return Ok(());
+                break;
             }
             let pause = decision.retry_after.unwrap_or(Duration::from_millis(20));
             let pause = pause
@@ -89,6 +97,31 @@ impl DeskPace {
             }
             std::thread::sleep(pause);
         }
+        if SLOW.contains(&host) {
+            self.wait_gap(host, budget.saturating_sub(start.elapsed()))?;
+        }
+        Ok(())
+    }
+
+    /// CoinGecko's keyless ceiling is well under one call a second.
+    fn wait_gap(&self, host: &str, budget: Duration) -> Result<(), GatherError> {
+        let mut slow = self.slow.lock().unwrap_or_else(|err| err.into_inner());
+        let now = Instant::now();
+        if let Some(prev) = slow.get(host).copied() {
+            let due = prev + SLOW_GAP;
+            if let Some(pause) = due.checked_duration_since(now) {
+                if pause > budget {
+                    return Err(GatherError::RateLimited);
+                }
+                drop(slow);
+                std::thread::sleep(pause);
+                let mut slow = self.slow.lock().unwrap_or_else(|err| err.into_inner());
+                slow.insert(host.to_owned(), Instant::now());
+                return Ok(());
+            }
+        }
+        slow.insert(host.to_owned(), now);
+        Ok(())
     }
 
     fn acquire(&self, budget: Duration) -> Result<(), GatherError> {
@@ -174,6 +207,14 @@ mod tests {
             pace.admit_for("base-rpc.publicnode.com", Duration::from_millis(20))
                 .is_ok()
         );
+        assert!(
+            pace.admit_for("api.coingecko.com", Duration::from_millis(20))
+                .is_ok()
+        );
+        assert!(matches!(
+            pace.admit_for("api.coingecko.com", Duration::from_millis(30)),
+            Err(GatherError::RateLimited)
+        ));
     }
 
     #[test]

@@ -1,12 +1,14 @@
-//! Public trades for Coinbase and Binance, one page at a time.
+//! Public trades for Coinbase, Binance, and Kraken, one page at a time.
 //!
 //! Coinbase walks older prints with `after=<trade id>`. Binance walks forward
-//! with `fromId=<aggregate id>`. Paging stops when the page is empty or the
-//! cursor does not advance. `max_pages: None` walks until the venue stops,
-//! not until a third-party archive plan stops. Older books than the venue
-//! still serves are what [`crate::BookArchive`] recorded.
+//! with `fromId=<aggregate id>` on the market-data host. Kraken walks forward
+//! with `since=<last>` on `/0/public/Trades`, at most 1000 prints a call.
+//! Paging stops when the page is empty or the cursor does not advance.
+//! `max_pages: None` walks until the venue stops, not until a third-party
+//! archive plan stops. Kraken depth is a live book, not history. Older books
+//! than the venue still serves are what [`crate::BookArchive`] recorded.
 //!
-//! Neither call needs an API key. Nothing here is a Kraken URL.
+//! None of these calls needs an API key. CoinGecko is a price line, not a tape.
 
 use crate::GatherError;
 use crate::pace::host_key;
@@ -15,13 +17,15 @@ use std::future::Future;
 use std::process::Command;
 use std::time::Duration;
 
-/// Venue the desk reads instead of Kraken.
+/// Venue the desk pages. CoinGecko is a price line in `lines`, not a tape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Venue {
     /// `api.exchange.coinbase.com` public products.
     Coinbase,
-    /// `api.binance.com` public market data.
+    /// `data-api.binance.vision` public market data. This host does not trade.
     Binance,
+    /// `api.kraken.com` public trades. The path is `/0/public/` only.
+    Kraken,
 }
 
 /// Books the public URLs may name. The symbol is chosen here, not from input.
@@ -53,6 +57,15 @@ impl Book {
             Self::Eth => "ETHUSDT",
             Self::Sol => "SOLUSDT",
             Self::Xmr => "XMRUSDT",
+        }
+    }
+
+    fn kraken(self) -> &'static str {
+        match self {
+            Self::Btc => "XBTUSD",
+            Self::Eth => "ETHUSD",
+            Self::Sol => "SOLUSD",
+            Self::Xmr => "XMRUSD",
         }
     }
 }
@@ -100,14 +113,19 @@ pub fn trades_url(venue: Venue, book: Book, cursor: Option<&str>) -> Result<Stri
             book.coinbase()?
         ),
         Venue::Binance => format!(
-            "https://api.binance.com/api/v3/aggTrades?symbol={}&limit=1000",
+            "https://data-api.binance.vision/api/v3/aggTrades?symbol={}&limit=1000",
             book.binance()
+        ),
+        Venue::Kraken => format!(
+            "https://api.kraken.com/0/public/Trades?pair={}&count=1000",
+            book.kraken()
         ),
     };
     if let Some(id) = cursor {
         match venue {
             Venue::Coinbase => url.push_str("&after="),
             Venue::Binance => url.push_str("&fromId="),
+            Venue::Kraken => url.push_str("&since="),
         }
         url.push_str(id);
     }
@@ -120,6 +138,9 @@ pub fn parse_trades_page(
     body: &str,
 ) -> Result<(Vec<PublicTrade>, String), GatherError> {
     let value: Value = serde_json::from_str(body).map_err(|_| GatherError::Page("json".into()))?;
+    if venue == Venue::Kraken {
+        return kraken_page(&value);
+    }
     let venue_error = value.get("code").is_some()
         || (value.get("message").and_then(Value::as_str).is_some() && value.as_array().is_none());
     if venue_error {
@@ -134,12 +155,52 @@ pub fn parse_trades_page(
         let (trade, id) = match venue {
             Venue::Coinbase => coinbase_row(row)?,
             Venue::Binance => binance_row(row)?,
+            Venue::Kraken => return Err(GatherError::Page("rows".into())),
         };
         cursor = match venue {
             Venue::Coinbase => oldest_id(&cursor, &id),
             Venue::Binance => next_id(&id)?,
+            Venue::Kraken => return Err(GatherError::Page("rows".into())),
         };
         trades.push(trade);
+    }
+    Ok((trades, cursor))
+}
+
+fn kraken_page(value: &Value) -> Result<(Vec<PublicTrade>, String), GatherError> {
+    let errors = value
+        .get("error")
+        .and_then(Value::as_array)
+        .ok_or_else(|| GatherError::Page("venue".into()))?;
+    if !errors.is_empty() {
+        return Err(GatherError::Page("venue".into()));
+    }
+    let result = value
+        .get("result")
+        .and_then(Value::as_object)
+        .ok_or_else(|| GatherError::Page("rows".into()))?;
+    let cursor = json_digits(
+        result
+            .get("last")
+            .ok_or_else(|| GatherError::Page("id".into()))?,
+    )?;
+    let rows = result
+        .values()
+        .find_map(Value::as_array)
+        .ok_or_else(|| GatherError::Page("rows".into()))?;
+    let mut trades = Vec::with_capacity(rows.len());
+    for row in rows {
+        let cols = row
+            .as_array()
+            .ok_or_else(|| GatherError::Page("rows".into()))?;
+        if cols.len() < 3 {
+            return Err(GatherError::Page("rows".into()));
+        }
+        trades.push(PublicTrade {
+            price: json_token(&cols[0])?,
+            volume: json_token(&cols[1])?,
+            time: json_time(&cols[2])?,
+        });
     }
     Ok((trades, cursor))
 }
@@ -424,8 +485,18 @@ mod tests {
         let url = trades_url(Venue::Binance, Book::Xmr, Some("11")).unwrap();
         assert_eq!(
             url,
-            "https://api.binance.com/api/v3/aggTrades?symbol=XMRUSDT&limit=1000&fromId=11"
+            "https://data-api.binance.vision/api/v3/aggTrades?symbol=XMRUSDT&limit=1000&fromId=11"
         );
+        let kraken = r#"{"error":[],"result":{"XXBTZUSD":[["100.5","0.01",1700000000.1,"b","m",""]],"last":"1700000000100000000"}}"#;
+        let (kraken_trades, kraken_cursor) = parse_trades_page(Venue::Kraken, kraken).unwrap();
+        assert_eq!(kraken_trades[0].price, "100.5");
+        assert_eq!(kraken_cursor, "1700000000100000000");
+        let kraken_url = trades_url(Venue::Kraken, Book::Btc, Some("1700000000100000000")).unwrap();
+        assert_eq!(
+            kraken_url,
+            "https://api.kraken.com/0/public/Trades?pair=XBTUSD&count=1000&since=1700000000100000000"
+        );
+        assert!(parse_trades_page(Venue::Kraken, r#"{"error":["EGeneral"],"result":{}}"#).is_err());
         assert!(trades_url(Venue::Coinbase, Book::Xmr, None).is_err());
         assert!(trades_url(Venue::Binance, Book::Btc, Some("1&symbol=ETHUSDT")).is_err());
     }

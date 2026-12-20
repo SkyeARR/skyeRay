@@ -135,14 +135,39 @@ pub(crate) fn cross_chain_bps(left: f64, right: f64, cost_bps: i64) -> Option<i6
     Some(gap.saturating_sub(cost_bps))
 }
 
-/// Submit only after the holder card is sealed and the better tradable edge clears 10%.
-/// A far theoretical quote is not a tradable edge.
-pub(crate) fn submit_gate(edge_bps: i64, sealed: bool) -> &'static str {
-    match (sealed, edge_bps >= 1_000) {
+/// Thousandths of a basis point, so a dime on a large mid does not round to zero.
+pub(crate) fn bps_milli(mid: f64, distance: f64) -> Option<i64> {
+    if mid <= 0.0 || distance < 0.0 || !distance.is_finite() {
+        return None;
+    }
+    Some(((distance / mid) * 10_000_000.0).round() as i64)
+}
+
+/// Dollars per second left after the fee: λ times (distance − fee). A positive λ does not make this positive.
+pub(crate) fn expected_fill_pnl(lambda: f64, distance: f64, fee: f64) -> Option<f64> {
+    if lambda < 0.0 || distance < 0.0 || !lambda.is_finite() || !distance.is_finite() || !fee.is_finite() {
+        return None;
+    }
+    Some(lambda * (distance - fee))
+}
+
+/// The gross, in thousandths of a basis point, has to exceed the fee. 1,000 bps is not this test.
+pub(crate) fn covers_fees(gross_milli: i64, fee_bps: i64) -> bool {
+    gross_milli > fee_bps.saturating_mul(1_000)
+}
+
+/// Basis points by which a 10% of notional hurdle exceeds the gross that is actually quoted.
+pub(crate) fn hurdle_shortfall(gross_milli: i64) -> i64 {
+    1_000 - gross_milli / 1_000
+}
+
+/// Submit only when the card is sealed and a fill clears its own fee. The 10% hurdle is a different unit and is reported beside this.
+pub(crate) fn submit_gate(fee_covered: bool, sealed: bool) -> &'static str {
+    match (sealed, fee_covered) {
         (true, true) => "submit",
         (false, true) => "card-unsealed",
-        (true, false) => "edge-below-1000",
-        (false, false) => "card-unsealed+edge-below-1000",
+        (true, false) => "fees-not-covered",
+        (false, false) => "card-unsealed+fees-not-covered",
     }
 }
 pub(crate) fn against_flow(imbalance_bps: i64, buying: bool) -> bool {
@@ -175,7 +200,6 @@ pub(crate) fn probe() -> String {
     let flowed = imbalance_step(f64::from(i16::try_from(ofi).unwrap_or(0)) / 10_000.0, 0.5, 0.0, 0.0, 0.0);
     let choice = live_choice();
     let sigma = if choice.sigma > 0.0 { choice.sigma } else { range };
-    let post_capture = if mid > 0.0 && choice.post > 0.0 { ((choice.post / mid) * 10_000.0).round() as i64 - 25 } else { 0 };
     let exponential_kernel = choice.kernel == "poisson-exp" || choice.kernel == "log-linear";
     let dial = if exponential_kernel && sigma > 0.0 {
         let liquidity = Liquidity { arrival: choice.arrival, sensitivity: choice.sensitivity, aversion: 0.1 };
@@ -190,22 +214,30 @@ pub(crate) fn probe() -> String {
     } else {
         0.0
     };
-    let (same_maker, same_taker) = same_chain_bps(bid, ask, 25, 40).unwrap_or((0, 0));
+    let gross_milli = bps_milli(mid, (ask - bid).max(0.0)).unwrap_or(0);
+    let post_milli = bps_milli(mid, choice.post.max(0.0)).unwrap_or(0);
+    let fee_price = mid * 40.0 / 10_000.0;
+    let pnl = expected_fill_pnl(posted, choice.post.max(0.0), fee_price).unwrap_or(0.0);
+    let fee_covered = covers_fees(gross_milli, 80) || pnl > 0.0;
+    let post_capture = post_milli / 1_000 - 40;
+    let (same_maker, same_taker) = same_chain_bps(bid, ask, 40, 80).unwrap_or((0, 0));
     let other = other_mid();
     let other_px = other.unwrap_or(0.0);
-    let cross = other.and_then(|price| cross_chain_bps(mid, price, 80)).unwrap_or(0);
-    let edge = same_maker.max(cross);
-    let gate = submit_gate(edge, false);
+    let cross = other.and_then(|price| cross_chain_bps(mid, price, 160)).unwrap_or(0);
+    let edge = same_maker.max(cross).max(post_capture);
+    let shortfall = hurdle_shortfall(gross_milli.max(post_milli));
+    let gate = submit_gate(fee_covered, false);
     let btc = sats("https://mempool.emzy.de/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk");
     let base = wei("https://base-rpc.publicnode.com", "0x21f613f5a46c992724a1b98abe05429ec2a1e229");
     let sol = lamports("3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik");
     let line = format!(
-        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 kernel={} A={:.6} k={:.6} bins={} post_usd={:.4} post_capture_bps={post_capture} lambda_post={posted:.3e} dial_gamma=0.1 dial_usd={dial:.4} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit=refused reason={gate} broadcast=0",
+        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 kernel={} A={:.6} k={:.6} bins={} post_usd={:.4} lambda_post={posted:.3e} fee_usd={fee_price:.2} pnl_per_s={pnl:.6} gross_milli={gross_milli} post_milli={post_milli} post_capture_bps={post_capture} covers_fees={} hurdle_bps=1000 hurdle_short_bps={shortfall} maker_fee_bps=40 taker_fee_bps=80 dial_gamma=0.1 dial_usd={dial:.4} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit=refused reason={gate} broadcast=0",
         choice.kernel,
         choice.arrival,
         choice.sensitivity,
         choice.bins,
         choice.post,
+        u8::from(fee_covered),
         u8::from(against_flow(ofi, true))
     );
     redact_confidential(&line, &read_machine_id())
@@ -646,10 +678,18 @@ mod tests {
         let (maker, taker) = super::same_chain_bps(100.0, 101.0, 25, 40).unwrap();
         assert_eq!((maker, taker), (50, -180));
         assert_eq!(super::cross_chain_bps(100.0, 110.0, 80), Some(920));
-        assert_eq!(super::submit_gate(920, true), "edge-below-1000");
-        assert_eq!(super::submit_gate(1_000, false), "card-unsealed");
-        assert_eq!(super::submit_gate(1_000, true), "submit");
-        assert_eq!(super::submit_gate(-50, false), "card-unsealed+edge-below-1000");
+        assert_eq!(super::submit_gate(false, true), "fees-not-covered");
+        assert_eq!(super::submit_gate(true, false), "card-unsealed");
+        assert_eq!(super::submit_gate(true, true), "submit");
+        assert_eq!(super::submit_gate(false, false), "card-unsealed+fees-not-covered");
+        assert!(super::expected_fill_pnl(0.096, 6.67, 187.0).unwrap() < 0.0);
+        assert!(super::expected_fill_pnl(0.096, 200.0, 10.0).unwrap() > 0.0);
+        let milli = super::bps_milli(46_831.0, 0.10).unwrap();
+        assert!((milli - 21).abs() <= 1);
+        assert!(!super::covers_fees(milli, 80));
+        assert!(super::covers_fees(80_001, 80));
+        assert_eq!(super::hurdle_shortfall(milli), 1_000);
+        assert_eq!(super::hurdle_shortfall(1_420), 999);
         let flat = [
             super::Exposure { delta: 1.0, count: 20, total: 20.0 },
             super::Exposure { delta: 2.0, count: 20, total: 20.0 },

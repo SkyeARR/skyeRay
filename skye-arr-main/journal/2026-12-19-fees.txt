@@ -1,0 +1,9 @@
+A positive intensity is not a profit. The fill earns lambda times (distance minus the fee). On this tape that product is negative.
+
+Kraken's own schedule, updated 30 October 2026, runs from a -2 bps maker rebate to an 80 bps taker fee. The entry tier used here is the published Kraken Pro tier 1: 40 bps maker and 80 bps taker. This account's tier is not known, so the rebate is not assumed. At that floor the touch would clear by about 4 bps, which is still not 10% of notional.
+
+1000 bps means 10% of notional on one round trip. The displayed spread is 21 thousandths of a basis point, about two hundredths of one basis point. The fitted post is 1.42 bps. The hurdle is 999 bps away from the post and 1000 bps away from the spread. Those are different units, and the code now reports both instead of treating 1000 as a spread test.
+
+The fee test is the one that can submit: the gross must exceed the fee, which is the same statement as a positive expected fill value. It does not. A sealed card would still not submit.
+
+probe book_live=1 bid=46962.00 ask=46962.10 mid=46962.05 reference=46962.05 last=46962.10 gap_bps=0 sigma_proxy=2.36 drift=0 q=0 kernel=poisson-exp A=0.211171 k=0.150000 bins=6 post_usd=6.6667 lambda_post=7.769e-2 fee_usd=187.85 pnl_per_s=-14.075187 gross_milli=21 post_milli=1420 post_capture_bps=-39 covers_fees=0 hurdle_bps=1000 hurdle_short_bps=999 maker_fee_bps=40 taker_fee_bps=80 dial_gamma=0.1 dial_usd=7.9115 top_ofi_bps=0 y_next=0.0000 against_buy=0 same_maker_bps=-80 same_taker_bps=-160 cross_bps=-160 other_mid=46963.17 edge_bps=-39 btc_sats=19178 base_wei=3338577476360116 sol_lamports=41691300 card=unsealed active=1 bundle=prebuilt submit=refused reason=card-unsealed+fees-not-covered broadcast=0

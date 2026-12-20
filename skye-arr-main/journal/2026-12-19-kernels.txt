@@ -1,0 +1,14 @@
+The dollar bins of 1, 2, 5, 10 and 25 were coarser than the book. The live levels are now 0.10, 0.20, 0.50, 1, 2 and 5.
+
+Three estimators run on the same time-to-hit exposures. None of them is allowed to turn a far distance into a profit.
+
+log-linear: ln(lambda) = ln(A) - k*delta. Kept as a fallback. Rejected when k would not be positive.
+poisson-exp: Poisson maximum likelihood for lambda = A exp(-k delta), on a grid. Accepted only if it beats a flat intensity by the likelihood-ratio bar of 1.92 nats.
+poisson-power: same likelihood for lambda = A (1+delta)^(-k). The risk-neutral post is 1/(k-1) when k > 1, otherwise there is no interior maximum.
+empirical: no parameters. The post is the measured distance that maximizes delta * lambda(delta).
+
+The tradable edge is the book spread after two maker fees, or the cross-venue gap after 80 bps. The post distance is not added to that edge. gamma = 0.1 remains a dial and is labeled dial_gamma.
+
+Submit is the string "submit" only when the card is sealed and the tradable edge is at least 1000 bps. This run has neither.
+
+probe book_live=1 bid=46831.50 ask=46831.60 mid=46831.55 reference=46831.55 last=46831.60 gap_bps=0 sigma_proxy=2.68 drift=0 q=0 kernel=poisson-exp A=0.261571 k=0.150000 bins=6 post_usd=6.6667 post_capture_bps=-24 lambda_post=9.623e-2 dial_gamma=0.1 dial_usd=7.9773 top_ofi_bps=0 y_next=0.0000 against_buy=0 same_maker_bps=-50 same_taker_bps=-80 cross_bps=-79 other_mid=46838.35 edge_bps=-50 btc_sats=19178 base_wei=3338577476360116 sol_lamports=41691300 card=unsealed active=1 bundle=prebuilt submit=refused reason=card-unsealed+edge-below-1000 broadcast=0

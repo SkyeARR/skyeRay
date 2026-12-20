@@ -1,0 +1,20 @@
+method=time-to-hit
+regression=ln(lambda)=ln(A)-k*delta
+levels_usd=1,2,5,10,25
+sigma=stdev of one-second price increments, dollars per sqrt(second)
+gamma=0.1 dial, not estimated
+maker_fee_bps=25
+taker_fee_bps=40
+cross_cost_bps=80
+gate_bps=1000
+card=unsealed
+active=1
+broadcast=0
+
+The live tape did not accept the exponential. Time-to-hit intensity did not fall with distance, so k would not be positive and the fit is rejected. A rejected fit does not produce a quote.
+
+Same-chain maker edge is the spread minus two starter maker fees. On this book that is about -50 bps. The taker round trip is about -80 bps. Cross-venue against the Coinbase BTC book, after 80 bps of fee and transfer cost, is about -79 bps. None of these clears 1000 bps.
+
+Submit stays refused. The holder card is not sealed, and the edge is negative. The bundle is the calibrated quote plus these two edges. It is not sent.
+
+probe book_live=1 bid=46917.00 ask=46917.10 mid=46917.05 reference=46917.05 last=46917.10 gap_bps=0 sigma_proxy=274.70 drift=0 q=0 fitted=0 method=time-to-hit A=0.000000 k=0.000000 bins=0 bid_distance=0.000000 ask_distance=0.000000 lambda_b=0.000e0 lambda_a=0.000e0 top_ofi_bps=0 y_next=0.0000 against_buy=0 same_maker_bps=-50 same_taker_bps=-80 cross_bps=-79 other_mid=46919.85 edge_bps=-50 btc_sats=19178 base_wei=3338577476360116 sol_lamports=41691300 card=unsealed active=1 bundle=prebuilt submit=refused reason=card-unsealed broadcast=0

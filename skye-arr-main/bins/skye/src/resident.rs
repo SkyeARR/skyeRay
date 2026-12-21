@@ -1,7 +1,7 @@
 //! Desk loop. A tick is the old closed signal. A pass reads a market and decides.
 //!
 //! Shutdown rejects later ticks and passes. Health and metrics are plain text.
-//! Replay counts tick lines and pass lines. A pass does not broadcast.
+//! Replay counts tick lines and pass lines. A pass records the decision. Broadcast is a later live step.
 
 /// In-memory resident state.
 #[derive(Clone, Debug)]
@@ -71,7 +71,7 @@ impl DeskLoop {
         Ok(())
     }
 
-    /// One market pass. The act is `hold`, `stand`, or `lift`. Nothing is broadcast.
+    /// One market pass. The act is `hold`, `stand`, or `lift`. The pass itself does not broadcast.
     pub(crate) fn pass(&mut self, reading: &Reading) -> Result<&'static str, &'static str> {
         if self.stopped {
             return Err("stopped");

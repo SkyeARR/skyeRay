@@ -1,6 +1,6 @@
 # Security
 
-This repository is a research prototype of a closed desk. `skye` boots in memory, runs one safety pass, and exits. It does not broadcast. A capital ticket is a record that two control roles voted. It is not a send.
+This repository is a research prototype of a closed desk. No-argument `skye` boots in memory, runs one safety pass, and exits. It does not broadcast. A capital ticket is a record that two control roles voted. It is not a send. `skye --live` and a confirmed `skye --run` can submit one caller-supplied raw transaction on a known mainnet or testnet identity.
 
 ## Reporting a vulnerability
 
@@ -35,7 +35,7 @@ Not defended here:
 
 ## Public market data
 
-`SKYE_TAPE` is a local file of public trade prints. It is not a key, a signer, or an account. Kraken public Trades returns at most 1000 rows. The next page reuses `last` as `since` with no increment, and a repeated trade id is dropped. Bulk pulls wait 1500ms. The official Rust client is `kraken-sdk` 0.2.0 from `github.com/krakenfx/kraken-api-sdk` (not the crates.io crate of the same name). `deny.toml` refuses unknown git sources, so this binary does not link it. The book checksum used here is the same IEEE CRC-32 construction that SDK uses on wire strings. A longer file is not a private archive and not a profitable quote. `skye --run` still does not broadcast. The machine id is redacted from the probe line.
+`SKYE_TAPE` is a local file of public trade prints. It is not a key, a signer, or an account. Kraken public Trades returns at most 1000 rows. The next page reuses `last` as `since` with no increment, and a repeated trade id is dropped. Bulk pulls wait 1500ms. The official Rust client is `kraken-sdk` 0.2.0 from `github.com/krakenfx/kraken-api-sdk` (not the crates.io crate of the same name). `deny.toml` refuses unknown git sources, so this binary does not link it. The book checksum used here is the same IEEE CRC-32 construction that SDK uses on wire strings. A longer file is not a private archive and not a profitable quote. `skye --run` broadcasts only after `SKYE_LIVE_CONFIRM=yes` and the live runner gates. The machine id is redacted from the probe line.
 
 ## What a report will not change by itself
 

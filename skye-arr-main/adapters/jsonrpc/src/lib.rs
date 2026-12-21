@@ -187,14 +187,18 @@ impl HttpJsonRpc {
                 if !hex_payload(payload) {
                     return Err(RpcClientError::Refused("raw transaction is not hex"));
                 }
-                ("eth_sendRawTransaction", format!("[\"{payload}\"]"))
+                let params = serde_json::to_string(&serde_json::json!([payload]))
+                    .map_err(|_| RpcClientError::Refused("request was not encoded"))?;
+                ("eth_sendRawTransaction", params)
             }
             Venue::Bitcoin => {
                 let hex_body = payload.strip_prefix("0x").unwrap_or(payload);
                 if !bare_hex(hex_body) {
                     return Err(RpcClientError::Refused("bitcoin transaction is not hex"));
                 }
-                ("sendrawtransaction", format!("[\"{hex_body}\"]"))
+                let params = serde_json::to_string(&serde_json::json!([hex_body]))
+                    .map_err(|_| RpcClientError::Refused("request was not encoded"))?;
+                ("sendrawtransaction", params)
             }
             Venue::Solana => {
                 if !b64_payload(payload) {

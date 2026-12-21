@@ -34,9 +34,9 @@ clear_exit = 0
 live_loss_exit = 0
 # --arb-live without SKYE_LIVE_CONFIRM=yes exits 2 and does not sign.
 live_unconfirmed_exit = 2
-# A clearing mainnet-beta / mainnet / mainnet plan exits 2.
-# The economic gate can be clear. The spend stays refused.
-mainnet_live_exit = 2
+# A clearing mainnet-beta / mainnet / mainnet plan can broadcast after
+# SKYE_LIVE_CONFIRM=yes, a signature, and the same live runner gates as --live.
+mainnet_live_exit = 0
 
 command_loss = "SKYE_APPROVER_A=alice SKYE_APPROVER_B=bob SKYE_NOTIONAL_ATOMIC=1000 SKYE_CAP_ATOMIC=5000 SKYE_GROSS_ATOMIC=500 SKYE_BUY_FEE=10 SKYE_SELL_FEE=10 SKYE_SETTLE_FEE=10 SKYE_SOLANA_NET=devnet SKYE_ETHEREUM_NET=sepolia SKYE_BITCOIN_NET=signet SKYE_ARB_PROBE=yes cargo run -p skye -- --arb"
 command_clear = "SKYE_APPROVER_A=alice SKYE_APPROVER_B=bob SKYE_NOTIONAL_ATOMIC=1000 SKYE_CAP_ATOMIC=1000 SKYE_GROSS_ATOMIC=1200 SKYE_BUY_FEE=10 SKYE_SELL_FEE=10 SKYE_SETTLE_FEE=10 SKYE_SOLANA_NET=devnet SKYE_ETHEREUM_NET=sepolia SKYE_BITCOIN_NET=signet SKYE_ARB_PROBE=yes SKYE_ARB_SIGN=yes SKYE_SIGNER_PASSPHRASE=desk-pass cargo run -p skye -- --arb"

@@ -2,8 +2,9 @@
 //!
 //! `--arb` prices, and when the gate is clear and `SKYE_ARB_SIGN=yes`, signs
 //! the decision hash with the software signer. It does not build a chain
-//! transaction. `--arb-live` still refuses mainnet and does not broadcast:
-//! the PSBT skeleton has no inputs, so there is nothing honest to publish.
+//! transaction. `--arb-live` signs, then hands `SKYE_RAW_TX_HEX` to the same
+//! live runner as `--live` after `SKYE_LIVE_CONFIRM=yes`. That runner keeps
+//! the signer, journal, Landlock, profit, and known-network gates.
 //!
 //! A loss prints `gate=held` with `signer=0` and `broadcast=0`.
 
@@ -31,23 +32,18 @@ pub(crate) fn arb_exit(live: bool) -> i32 {
     if std::env::var("SKYE_ARB_PROBE").ok().as_deref() == Some("yes") {
         decision = apply_observation(&plan, decision, probe(&plan));
     }
-    if live && decision.hold.is_none() && !decision.live_spend_allowed {
-        eprintln!("[skye] mainnet spend is refused");
-        print_decision(&decision, 0);
-        return 2;
-    }
     if live
         && decision.hold.is_none()
         && std::env::var("SKYE_LIVE_CONFIRM").ok().as_deref() != Some("yes")
     {
         eprintln!("[skye] live mode requires SKYE_LIVE_CONFIRM=yes");
-        print_decision(&decision, 0);
+        print_decision(&decision, 0, 0);
         return 2;
     }
     let signed = if decision.hold.is_some() {
         None
     } else {
-        match sign_decision(&decision) {
+        match sign_decision(&decision, live) {
             Ok(bytes) => bytes,
             Err(message) => {
                 eprintln!("[skye] {message}");
@@ -56,18 +52,30 @@ pub(crate) fn arb_exit(live: bool) -> i32 {
         }
     };
     let signer_len = signed.as_ref().map(|bytes| bytes.len()).unwrap_or(0);
-    print_decision(&decision, signer_len);
-    write_journal(&decision, signer_len);
+    let mut broadcast = 0_u8;
+    if live && decision.hold.is_none() {
+        match broadcast_live(&decision, signed.as_deref()) {
+            Ok(()) => broadcast = 1,
+            Err(message) => {
+                eprintln!("[skye] {message}");
+                print_decision(&decision, signer_len, 0);
+                write_journal(&decision, signer_len, 0);
+                return 2;
+            }
+        }
+    }
+    print_decision(&decision, signer_len, broadcast);
+    write_journal(&decision, signer_len, broadcast);
     0
 }
 
-fn print_decision(decision: &TriLegDecision, signer_len: usize) {
+fn print_decision(decision: &TriLegDecision, signer_len: usize, broadcast: u8) {
     let (gate, reason) = match decision.hold {
         None => ("clear", "none"),
         Some(reason) => ("held", reason.as_str()),
     };
     println!(
-        "arb gate={gate} reason={reason} gross={} all_in={} net={} signer={signer_len} broadcast=0 live={}",
+        "arb gate={gate} reason={reason} gross={} all_in={} net={} signer={signer_len} broadcast={broadcast} live={}",
         decision.gross,
         decision.all_in,
         decision.net,
@@ -79,7 +87,7 @@ fn print_decision(decision: &TriLegDecision, signer_len: usize) {
     );
 }
 
-fn write_journal(decision: &TriLegDecision, signer_len: usize) {
+fn write_journal(decision: &TriLegDecision, signer_len: usize, broadcast: u8) {
     let Ok(dir) = std::env::var("SKYE_JOURNAL_DIR") else {
         return;
     };
@@ -89,19 +97,47 @@ fn write_journal(decision: &TriLegDecision, signer_len: usize) {
         Some(reason) => ("held", reason.as_str()),
     };
     let line = format!(
-        "gate={gate} reason={reason} gross={} all_in={} net={} signer={signer_len} broadcast=0\n",
+        "gate={gate} reason={reason} gross={} all_in={} net={} signer={signer_len} broadcast={broadcast}\n",
         decision.gross, decision.all_in, decision.net
     );
     let _ = std::fs::write(path, line);
 }
 
-fn sign_decision(decision: &TriLegDecision) -> Result<Option<Vec<u8>>, String> {
-    if std::env::var("SKYE_ARB_SIGN").ok().as_deref() != Some("yes") {
+fn broadcast_live(decision: &TriLegDecision, signature: Option<&[u8]>) -> Result<(), String> {
+    let confirm = std::env::var("SKYE_LIVE_CONFIRM").unwrap_or_default();
+    let sent = domain_execution::tri_leg::broadcast_if_cleared(decision, signature, &confirm, || {
+        if crate::runner_exit(domain_capital::ExecutionMode::Live) == 0 {
+            Ok(())
+        } else {
+            Err("live runner refused the send".to_owned())
+        }
+    })?;
+    if sent {
+        Ok(())
+    } else {
+        Err("live spend is not allowed".to_owned())
+    }
+}
+
+fn sign_decision(decision: &TriLegDecision, live: bool) -> Result<Option<Vec<u8>>, String> {
+    if !live && std::env::var("SKYE_ARB_SIGN").ok().as_deref() != Some("yes") {
         return Ok(None);
     }
     let passphrase = std::env::var("SKYE_SIGNER_PASSPHRASE")
-        .map_err(|_| "SKYE_SIGNER_PASSPHRASE is required when SKYE_ARB_SIGN=yes".to_owned())?;
+        .map_err(|_| {
+            if live {
+                "SKYE_SIGNER_PASSPHRASE is required for --arb-live".to_owned()
+            } else {
+                "SKYE_SIGNER_PASSPHRASE is required when SKYE_ARB_SIGN=yes".to_owned()
+            }
+        })?;
+    if live && passphrase.len() < 8 {
+        return Err("SKYE_SIGNER_PASSPHRASE is required for --arb-live".to_owned());
+    }
     let opened = std::env::var("SKYE_KEY_DIR").ok();
+    if live && opened.is_none() {
+        return Err("SKYE_KEY_DIR is required for --arb-live".to_owned());
+    }
     let dir = match &opened {
         Some(path) => PathBuf::from(path),
         None => {

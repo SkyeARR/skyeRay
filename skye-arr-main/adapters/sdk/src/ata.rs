@@ -1,7 +1,7 @@
 //! SPL associated-token address and the balance method name.
 //!
 //! Derivation uses `solana_pubkey` (`find` via `try_find_program_address`).
-//! The helper does not open `RpcClient` and does not dial mainnet. A balance
+//! The helper does not open `RpcClient` and does not dial. A balance
 //! figure is not invented here: the caller gets the account and the method.
 
 use std::str::FromStr;
@@ -19,7 +19,7 @@ const ATA_PROGRAM: &str = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 /// A balance read that has not been sent.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AtaBalance {
-    /// `devnet` only. Mainnet is refused.
+    /// `devnet` or `mainnet-beta`.
     pub cluster: &'static str,
     /// Derived associated-token account.
     pub ata: String,
@@ -50,11 +50,11 @@ pub fn devnet_usdc_balance(owner: &str) -> Result<AtaBalance, SdkError> {
     ata_balance("devnet", owner, SOLANA_DEVNET_USDC)
 }
 
-/// Balance request for one cluster. `mainnet-beta` is refused. `dialed` stays false.
+/// Balance request for one cluster. `dialed` stays false.
 pub fn ata_balance(cluster: &str, owner: &str, mint: &str) -> Result<AtaBalance, SdkError> {
     let cluster = match cluster {
         "devnet" => "devnet",
-        "mainnet-beta" => return Err(SdkError::Refused("mainnet dial is refused")),
+        "mainnet-beta" => "mainnet-beta",
         _ => return Err(SdkError::Refused("solana cluster")),
     };
     let ata = associated_token_address(owner, mint)?;
@@ -72,7 +72,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn devnet_usdc_ata_is_stable_and_mainnet_is_refused() {
+    fn usdc_ata_is_stable_on_devnet_and_mainnet_without_dialing() {
         let owner = "11111111111111111111111111111111";
         let first = devnet_usdc_balance(owner).expect("ata");
         let second = devnet_usdc_balance(owner).expect("ata");
@@ -82,9 +82,10 @@ mod tests {
         assert_eq!(first.cluster, "devnet");
         assert_ne!(first.ata, owner);
         assert!(first.ata.len() >= 32);
-        assert_eq!(
-            ata_balance("mainnet-beta", owner, SOLANA_DEVNET_USDC),
-            Err(SdkError::Refused("mainnet dial is refused"))
-        );
+        let mainnet = ata_balance("mainnet-beta", owner, crate::usdc::SOLANA_MAINNET_USDC)
+            .expect("mainnet ata");
+        assert_eq!(mainnet.cluster, "mainnet-beta");
+        assert!(!mainnet.dialed);
+        assert_eq!(mainnet.method, "getTokenAccountBalance");
     }
 }

@@ -390,21 +390,26 @@ fn confirm_receipt<T: RpcCall>(transport: &T, provider: &str, method: &str, tx: 
 }
 
 fn submit_params(venue: Venue, payload: &str) -> Result<(&'static str, String), BroadcastError> {
-    let (method, body) = match venue {
-        Venue::Ethereum => ("eth_sendRawTransaction", payload),
-        Venue::Bitcoin => (
-            "sendrawtransaction",
-            payload.strip_prefix("0x").unwrap_or(payload),
-        ),
-        Venue::Solana => ("sendTransaction", payload),
-    };
-    let params = if venue == Venue::Solana {
-        crate::tls::sol_send_params(body).map_err(|_| BroadcastError::Local("payload was not encoded"))?
-    } else {
-        serde_json::to_string(&serde_json::json!([body]))
-            .map_err(|_| BroadcastError::Local("payload was not encoded"))?
-    };
-    Ok((method, params))
+    match venue {
+        Venue::Ethereum => {
+            let params = serde_json::to_string(&serde_json::json!([payload]))
+                .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+            Ok(("eth_sendRawTransaction", params))
+        }
+        Venue::Bitcoin => {
+            let hex_body = payload.strip_prefix("0x").unwrap_or(payload);
+            let params = serde_json::to_string(&serde_json::json!([hex_body]))
+                .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+            Ok(("sendrawtransaction", params))
+        }
+        Venue::Solana => {
+            // Official sendTransaction defaults to base58. A base64 payload
+            // must name encoding, or the node rejects the wire bytes.
+            let params = crate::tls::sol_send_params(payload)
+                .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+            Ok(("sendTransaction", params))
+        }
+    }
 }
 
 fn validate_payload(venue: Venue, payload: &str) -> Result<(), BroadcastError> {
@@ -809,6 +814,12 @@ mod tests {
             timeouts: Mutex::new(0),
         };
         assert!(guarded_broadcast(&solana, Venue::Solana, "AAAAAAAA", "submit", &[]).is_ok());
+        let seen = solana.seen.lock().unwrap_or_else(|err| err.into_inner());
+        assert_eq!(
+            seen.first().map(String::as_str),
+            Some(r#"["AAAAAAAA",{"encoding":"base64"}]"#)
+        );
+        drop(seen);
 
         let mut mainnet_beta = BTreeMap::new();
         mainnet_beta.insert(
@@ -822,5 +833,23 @@ mod tests {
             timeouts: Mutex::new(0),
         };
         assert!(guarded_broadcast(&solana_main, Venue::Solana, "AAAAAAAA", "submit", &[]).is_ok());
+        let seen = solana_main.seen.lock().unwrap_or_else(|err| err.into_inner());
+        assert_eq!(
+            seen.first().map(String::as_str),
+            Some(r#"["AAAAAAAA",{"encoding":"base64"}]"#)
+        );
+    }
+
+    #[test]
+    fn submit_params_match_each_chain_rpc() {
+        let (method, params) = submit_params(Venue::Ethereum, "0xabcd").expect("eth");
+        assert_eq!(method, "eth_sendRawTransaction");
+        assert_eq!(params, r#"["0xabcd"]"#);
+        let (method, params) = submit_params(Venue::Bitcoin, "0xabcd").expect("btc");
+        assert_eq!(method, "sendrawtransaction");
+        assert_eq!(params, r#"["abcd"]"#);
+        let (method, params) = submit_params(Venue::Solana, "AAAAAAAA").expect("sol");
+        assert_eq!(method, "sendTransaction");
+        assert_eq!(params, r#"["AAAAAAAA",{"encoding":"base64"}]"#);
     }
 }

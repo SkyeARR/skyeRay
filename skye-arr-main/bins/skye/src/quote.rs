@@ -293,6 +293,7 @@ pub(crate) fn probe() -> String {
     let edge = same_maker.max(cross).max(post_capture);
     let shortfall = hurdle_shortfall(gross_milli.max(post_milli));
     let gate = submit_gate(fee_covered, false);
+    let submit = if gate == "submit" { "ready" } else { "refused" };
     let btc =
         sats("https://mempool.emzy.de/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk");
     let base = wei(
@@ -301,7 +302,7 @@ pub(crate) fn probe() -> String {
     );
     let sol = lamports("3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik");
     let line = format!(
-        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 kernel={} A={:.6} k={:.6} bins={} post_usd={:.4} tape_rows={} fit_rows={} page_full={} venue_page=1000 book_crc={book_crc} lambda_post={posted:.3e} fee_usd={fee_price:.2} pnl_per_s={pnl:.6} gross_milli={gross_milli} post_milli={post_milli} post_capture_bps={post_capture} covers_fees={} hurdle_bps=1000 hurdle_short_bps={shortfall} maker_fee_bps=40 taker_fee_bps=80 dial_gamma=0.1 dial_usd={dial:.4} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit=refused reason={gate} broadcast=0",
+        "probe book_live={live} bid={bid:.2} ask={ask:.2} mid={mid:.2} reference={reference:.2} last={last:.2} gap_bps={gap_bps} sigma_proxy={sigma:.2} drift=0 q=0 kernel={} A={:.6} k={:.6} bins={} post_usd={:.4} tape_rows={} fit_rows={} page_full={} venue_page=1000 book_crc={book_crc} lambda_post={posted:.3e} fee_usd={fee_price:.2} pnl_per_s={pnl:.6} gross_milli={gross_milli} post_milli={post_milli} post_capture_bps={post_capture} covers_fees={} hurdle_bps=1000 hurdle_short_bps={shortfall} maker_fee_bps=40 taker_fee_bps=80 dial_gamma=0.1 dial_usd={dial:.4} top_ofi_bps={ofi} y_next={flowed:.4} against_buy={} same_maker_bps={same_maker} same_taker_bps={same_taker} cross_bps={cross} other_mid={other_px:.2} edge_bps={edge} btc_sats={btc} base_wei={base} sol_lamports={sol} card=unsealed active=1 bundle=prebuilt submit={submit} reason={gate} broadcast=0",
         choice.kernel,
         choice.arrival,
         choice.sensitivity,

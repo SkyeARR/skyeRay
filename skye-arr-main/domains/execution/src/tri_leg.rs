@@ -6,11 +6,12 @@
 //! signer unless two distinct approvers, the notional cap, an optional
 //! Welford band, and a 10% net-over-all-in check all pass. A model note can
 //! only veto. There is no CEX quote origin. Mainnet identities can be priced
-//! and hashed. They cannot be broadcast from this module.
+//! and hashed. A broadcast still needs a signature, a known-network trio, and
+//! `confirm == yes`.
 //!
 //! Posture: `evaluate` does not sign and does not send. `sign_if_clear` is
 //! not called on a hold. `broadcast_if_cleared` is not called without a
-//! signature, a testnet trio, and `confirm == yes`.
+//! signature, a known trio, and `confirm == yes`.
 
 use domain_foundation::WelfordAccumulator;
 use sha2::{Digest, Sha256};
@@ -47,16 +48,19 @@ pub enum LegNet {
     Sepolia,
     /// Bitcoin signet.
     Signet,
-    /// Solana mainnet-beta. Known, not spendable here.
+    /// Solana mainnet-beta. Known and spendable after the live gates.
     MainnetBeta,
-    /// Bitcoin or Ethereum mainnet. Known, not spendable here.
+    /// Bitcoin or Ethereum mainnet. Known and spendable after the live gates.
     Mainnet,
 }
 
 impl LegNet {
-    /// Test networks only. Mainnet and mainnet-beta stay closed.
+    /// Known networks, including mainnet. Unknown identities never reach this enum.
     pub fn live_spend_allowed(self) -> bool {
-        matches!(self, Self::Devnet | Self::Sepolia | Self::Signet)
+        matches!(
+            self,
+            Self::Devnet | Self::Sepolia | Self::Signet | Self::MainnetBeta | Self::Mainnet
+        )
     }
 }
 
@@ -298,16 +302,20 @@ pub fn sign_if_clear(
     Ok(Some(signature))
 }
 
-/// Broadcast only after a signature, a testnet trio, and `confirm == "yes"`.
+/// Broadcast only after a signature, a known-network trio, and `confirm == "yes"`.
 ///
-/// A hold returns `Ok(false)` and does not call `broadcast`. Mainnet returns
-/// an error and does not call `broadcast`.
-pub fn broadcast_if_cleared(
+/// A hold returns `Ok(false)` and does not call `broadcast`. A plan whose
+/// networks are not live-spendable returns an error and does not call
+/// `broadcast`.
+pub fn broadcast_if_cleared<E>(
     decision: &TriLegDecision,
     signature: Option<&[u8]>,
     confirm: &str,
-    broadcast: impl FnOnce() -> Result<(), &'static str>,
-) -> Result<bool, &'static str> {
+    broadcast: impl FnOnce() -> Result<(), E>,
+) -> Result<bool, E>
+where
+    E: From<&'static str>,
+{
     if decision.hold.is_some()
         || Clearance::admit(decision.gross, decision.all_in, decision.notional_atomic, 0).is_none()
     {
@@ -315,13 +323,13 @@ pub fn broadcast_if_cleared(
     }
     match signature {
         Some(bytes) if !bytes.is_empty() => {}
-        _ => return Err("broadcast without a signature"),
+        _ => return Err(E::from("broadcast without a signature")),
     }
     if !decision.live_spend_allowed {
-        return Err("mainnet spend is refused");
+        return Err(E::from("live spend is not allowed"));
     }
     if confirm != "yes" {
-        return Err("live confirm is required");
+        return Err(E::from("live confirm is required"));
     }
     broadcast()?;
     Ok(true)
@@ -550,7 +558,7 @@ mod tests {
         let sends = AtomicUsize::new(0);
         let sent = broadcast_if_cleared(decision, signature, confirm, || {
             sends.fetch_add(1, Ordering::SeqCst);
-            Ok(())
+            Ok::<(), &'static str>(())
         })?;
         assert_eq!(sent, sends.load(Ordering::SeqCst) == 1);
         Ok(sends.load(Ordering::SeqCst))
@@ -640,19 +648,20 @@ mod tests {
     }
 
     #[test]
-    fn a_clearing_mainnet_plan_can_be_hashed_and_cannot_be_broadcast() {
+    fn a_clearing_mainnet_plan_can_be_hashed_and_broadcast_after_confirm() {
         let mut plan = clearing();
         plan.buy.network = LegNet::MainnetBeta;
         plan.sell.network = LegNet::Mainnet;
         plan.settle.network = LegNet::Mainnet;
         let decision = evaluate(&plan);
         assert_eq!(decision.hold, None);
-        assert!(!decision.live_spend_allowed);
+        assert!(decision.live_spend_allowed);
         assert_eq!(signs_of(&decision), 1);
         assert_eq!(
-            sends_of(&decision, Some(&[9]), "yes"),
-            Err("mainnet spend is refused")
+            sends_of(&decision, Some(&[9]), "no"),
+            Err("live confirm is required")
         );
+        assert_eq!(sends_of(&decision, Some(&[9]), "yes").expect("mainnet send"), 1);
     }
 
     #[test]

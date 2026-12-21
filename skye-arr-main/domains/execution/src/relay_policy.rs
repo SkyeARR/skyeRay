@@ -1,4 +1,4 @@
-//! Relay choice for a testnet send. Chain id 1 and Solana mainnet-beta are refused.
+//! Relay choice for a known-network send. Chain id 1 and Solana mainnet-beta are accepted.
 //!
 //! Ethereum primary is Flashbots Protect (`eth_sendPrivateTransaction`). The
 //! secondary, after a primary failure, is MEV-Share (`mev_sendBundle`). Solana
@@ -15,7 +15,7 @@ pub const PROTECT_METHOD: &str = "eth_sendPrivateTransaction";
 pub const MEV_SHARE_METHOD: &str = "mev_sendBundle";
 /// Jito block-engine method.
 pub const JITO_METHOD: &str = "sendBundle";
-/// Sepolia. Not mainnet.
+/// Sepolia. Mainnet is chain id 1.
 pub const SEPOLIA_CHAIN_ID: u64 = 11_155_111;
 /// Receipts at this depth are treated as Ethereum finality.
 pub const ETHEREUM_FINALITY: u64 = 12;

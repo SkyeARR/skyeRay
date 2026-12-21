@@ -420,7 +420,7 @@ fn stats_from(state: &State, profile: &ExecutionProfile) -> CourageStats {
         let mut values: Vec<_> = state.profits.iter().copied().collect();
         values.sort_unstable();
         let middle = values.len() / 2;
-        Some(if values.len() % 2 == 0 {
+        Some(if values.len().is_multiple_of(2) {
             values[middle - 1].saturating_add(values[middle]) / 2
         } else { values[middle] })
     };

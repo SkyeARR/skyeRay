@@ -135,7 +135,7 @@ impl IntegrityManifest {
         for (name, signature) in [("ed25519", &self.ed25519_signature),
             ("ml-dsa-65", &self.ml_dsa_65_signature)] {
             if signature.is_empty()
-                || signature.len() % 2 != 0
+                || !signature.len().is_multiple_of(2)
                 || !signature.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err(RunnerError::new(FailureClass::Integrity,
                     format!("manifest is missing a valid {name} signature"), false));

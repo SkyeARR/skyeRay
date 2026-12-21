@@ -1,6 +1,6 @@
 //! Desk process. With no arguments it boots and exits. `--run` boots, then stays up for the pass count.
 //!
-//! Posture: compose calls lineage then memory::boot. `--run` does that once, then reads the market and decides on every pass. A pass does not broadcast.
+//! Posture: compose calls lineage then memory::boot. `--run` does that once, then reads the market and decides on every pass. A pass broadcasts only after `SKYE_LIVE_CONFIRM=yes` and the live runner gates.
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod adapter_registry;
@@ -748,6 +748,9 @@ fn resident_exit() -> i32 {
         return 2;
     }
     desk.shutdown();
+    if std::env::var("SKYE_LIVE_CONFIRM").ok().as_deref() == Some("yes") {
+        return runner_exit(domain_capital::ExecutionMode::Live);
+    }
     0
 }
 
@@ -891,7 +894,7 @@ fn parse_budget(value: &str) -> Result<u128, &'static str> {
         .map_err(|_| "session budget is not a number")
 }
 
-fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
+pub(crate) fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     if mode == domain_capital::ExecutionMode::Live
         && std::env::var("SKYE_LIVE_CONFIRM").ok().as_deref() != Some("yes")
     {
@@ -1015,7 +1018,7 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     }
 }
 
-fn live_send(bytes: &[u8], rpc_url: &str) -> Result<(), String> {
+pub(crate) fn live_send(bytes: &[u8], rpc_url: &str) -> Result<(), String> {
     if !std::hint::black_box(domain_capital::ADR_0010_SIGNED)
         || !std::hint::black_box(domain_capital::TESTNET_CYCLE_RECORDED)
     {

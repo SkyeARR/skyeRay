@@ -40,10 +40,17 @@ pub fn rpc_read_body(method: &str, params_json: &str) -> Result<String, GatherEr
 
 /// A JSON-RPC 2.0 submit of one already-signed payload.
 ///
-/// `params_json` is a one-element JSON string array. The payload may be hex
-/// or base64. It cannot close the object early.
+/// Ethereum and Bitcoin take a one-element JSON string array. Solana
+/// `sendTransaction` defaults to base58, so a base64 payload is rewritten to
+/// `["<payload>",{"encoding":"base64"}]`. The payload cannot close the object
+/// early.
 pub fn rpc_submit_body(method: &str, params_json: &str) -> Result<String, GatherError> {
     let canonical = canonical(method, SUBMITS)?;
+    if canonical == "sendTransaction" {
+        let payload = solana_payload(params_json).ok_or(GatherError::RpcRefused)?;
+        let params = format!(r#"["{payload}",{{"encoding":"base64"}}]"#);
+        return body(canonical, &params);
+    }
     if !one_payload(params_json) {
         return Err(GatherError::RpcRefused);
     }
@@ -74,12 +81,27 @@ fn body(method: &str, params_json: &str) -> Result<String, GatherError> {
 }
 
 fn one_payload(params_json: &str) -> bool {
-    let Some(inner) = params_json
+    payload_inner(params_json).is_some()
+}
+
+fn solana_payload(params_json: &str) -> Option<&str> {
+    if let Some(inner) = payload_inner(params_json) {
+        return Some(inner);
+    }
+    let inner = params_json
+        .strip_prefix("[\"")?
+        .strip_suffix(r#"",{"encoding":"base64"}]"#)?;
+    payload_ok(inner).then_some(inner)
+}
+
+fn payload_inner(params_json: &str) -> Option<&str> {
+    let inner = params_json
         .strip_prefix("[\"")
-        .and_then(|rest| rest.strip_suffix("\"]"))
-    else {
-        return false;
-    };
+        .and_then(|rest| rest.strip_suffix("\"]"))?;
+    payload_ok(inner).then_some(inner)
+}
+
+fn payload_ok(inner: &str) -> bool {
     !inner.is_empty()
         && inner.len() <= 131_072
         && inner.bytes().all(|byte| {
@@ -112,11 +134,15 @@ mod tests {
                 .unwrap()
                 .contains("sendrawtransaction")
         );
-        assert!(
-            rpc_submit_body("sendtransaction", r#"["AQID+w=="]"#)
-                .unwrap()
-                .contains("sendTransaction")
-        );
+        let solana = rpc_submit_body("sendtransaction", r#"["AQID+w=="]"#).unwrap();
+        assert!(solana.contains("sendTransaction"));
+        assert!(solana.contains(r#"["AQID+w==",{"encoding":"base64"}]"#));
+        let already = rpc_submit_body(
+            "sendTransaction",
+            r#"["AQID+w==",{"encoding":"base64"}]"#,
+        )
+        .unwrap();
+        assert!(already.contains(r#"["AQID+w==",{"encoding":"base64"}]"#));
         assert!(rpc_submit_body("eth_sendRawTransaction", r#"["0xab\"c"]"#).is_err());
     }
 }

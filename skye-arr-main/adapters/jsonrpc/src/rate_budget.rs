@@ -301,7 +301,6 @@ fn parse_vault(text: &str) -> Result<Vault, &'static str> {
                     }
                     "dialable" => endpoint.dialable = value == "yes",
                     _ => {}
-                }
             }
     }
     finish(&mut current, &mut endpoints);

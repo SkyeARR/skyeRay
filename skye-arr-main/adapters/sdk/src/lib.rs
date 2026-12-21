@@ -37,7 +37,7 @@ pub const VERSION: &str = "0.1.0";
 /// Which official client a send would use.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Lane {
-    /// Alloy provider. `chain_id` 1 is known and is not dialed.
+    /// Alloy provider. `chain_id` 1 is known and may be dialed for identity reads.
     Ethereum {
         /// EIP-155 id.
         chain_id: u64,
@@ -48,7 +48,7 @@ pub enum Lane {
     Solana {
         /// `devnet` or `mainnet-beta`.
         cluster: String,
-        /// Cluster URL. A mainnet URL is not dialed.
+        /// Cluster URL. A mainnet URL may be dialed for identity reads.
         url: String,
     },
     /// `bitcoin::Network` plus `bitcoincore_rpc::Client` as the node type.
@@ -83,12 +83,12 @@ pub enum SdkError {
     Refused(&'static str),
 }
 
-/// What `send` decided. `dialed` is false unless a testnet read was allowed.
+/// What `send` decided. `dialed` is false unless an identity read was allowed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SdkTicket {
     /// Lane name.
     pub lane: &'static str,
-    /// True only when an official client object was built for a test network.
+    /// True only when an official client object was built for a known network.
     pub dialed: bool,
     /// Method or contract. Not a transaction hash.
     pub detail: String,
@@ -106,13 +106,13 @@ impl Provider {
         Self { lane, dial: false }
     }
 
-    /// Allow a testnet client object. Mainnet stays refused.
+    /// Allow a known-network client object. Send methods stay refused.
     pub fn dial(mut self, dial: bool) -> Self {
         self.dial = dial;
         self
     }
 
-    /// Build the official client object when dial is on and the network is a testnet.
+    /// Build the official client object when dial is on and the network is known.
     ///
     /// No method here transfers value. Ethereum dial builds an Alloy HTTP provider
     /// and does not call it. Solana dial builds `RpcClient` and does not call it.
@@ -144,9 +144,6 @@ impl Provider {
                 detail: method.to_owned(),
             });
         }
-        if chain_id == 1 {
-            return Err(SdkError::Refused("mainnet dial is refused"));
-        }
         if !url.starts_with("https://") || url.contains('@') {
             return Err(SdkError::Refused("https required"));
         }
@@ -174,9 +171,6 @@ impl Provider {
                 dialed: false,
                 detail: method.to_owned(),
             });
-        }
-        if cluster == "mainnet-beta" {
-            return Err(SdkError::Refused("mainnet dial is refused"));
         }
         if !url.starts_with("https://") || url.contains('@') {
             return Err(SdkError::Refused("https required"));
@@ -206,14 +200,13 @@ impl Provider {
     }
 }
 
-/// Core auth for the typed lane. `Auth::None` only, and only for signet.
+/// Core auth for the typed lane. `Auth::None` for signet and mainnet.
 ///
-/// Mainnet is refused. `Auth::Cookie` and `Auth::UserPass` are not constructed.
+/// `Auth::Cookie` and `Auth::UserPass` are not constructed.
 /// `Client::new` is not called, so no cookie file and no unix socket are opened.
 pub fn bitcoin_core_auth(network: &str) -> Result<bitcoincore_rpc::Auth, SdkError> {
     match network {
-        "signet" => Ok(bitcoincore_rpc::Auth::None),
-        "mainnet" => Err(SdkError::Refused("mainnet dial is refused")),
+        "signet" | "mainnet" => Ok(bitcoincore_rpc::Auth::None),
         _ => Err(SdkError::Refused("bitcoin network")),
     }
 }
@@ -223,7 +216,7 @@ pub fn poll(rpc: &ChainRpc, method: &str) -> Result<SdkTicket, SdkError> {
     poll_with(rpc, method, false)
 }
 
-/// Same as [`poll`], with an explicit dial bit. Mainnet dial is still refused.
+/// Same as [`poll`], with an explicit dial bit. Known mainnet identity reads may dial.
 /// Auxiliary dial is refused: the auxiliary lane does not open a client.
 pub fn poll_with(rpc: &ChainRpc, method: &str, dial: bool) -> Result<SdkTicket, SdkError> {
     match rpc {
@@ -308,7 +301,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_loss_of_dial_does_not_build_a_mainnet_client() {
+    fn a_mainnet_identity_dial_builds_a_client_and_does_not_send() {
         let ticket = Provider::new(Lane::Ethereum {
             chain_id: 1,
             url: "https://example.invalid".into(),
@@ -316,33 +309,48 @@ mod tests {
         .send("eth_chainId")
         .expect("ticket");
         assert!(!ticket.dialed);
+        let ethereum = Provider::new(Lane::Ethereum {
+            chain_id: 1,
+            url: "https://example.invalid".into(),
+        })
+        .dial(true)
+        .send("eth_chainId")
+        .expect("mainnet identity");
+        assert!(ethereum.dialed);
         assert_eq!(
             Provider::new(Lane::Ethereum {
                 chain_id: 1,
                 url: "https://example.invalid".into(),
             })
             .dial(true)
-            .send("eth_chainId"),
-            Err(SdkError::Refused("mainnet dial is refused"))
+            .send("eth_sendRawTransaction"),
+            Err(SdkError::Refused("dial allows eth_chainId only"))
         );
+        let solana = Provider::new(Lane::Solana {
+            cluster: "mainnet-beta".into(),
+            url: "https://api.mainnet-beta.solana.com".into(),
+        })
+        .dial(true)
+        .send("getGenesisHash")
+        .expect("mainnet-beta identity");
+        assert!(solana.dialed);
         assert_eq!(
             Provider::new(Lane::Solana {
                 cluster: "mainnet-beta".into(),
                 url: "https://api.mainnet-beta.solana.com".into(),
             })
             .dial(true)
-            .send("getGenesisHash"),
-            Err(SdkError::Refused("mainnet dial is refused"))
+            .send("sendTransaction"),
+            Err(SdkError::Refused("dial allows getGenesisHash only"))
         );
-        assert_eq!(
-            Provider::new(Lane::Bitcoin {
-                network: "mainnet".into(),
-            })
-            .dial(true)
-            .send("getblockchaininfo"),
-            Err(SdkError::Refused("mainnet dial is refused"))
-        );
-        assert!(bitcoin_core_auth("mainnet").is_err());
+        let bitcoin = Provider::new(Lane::Bitcoin {
+            network: "mainnet".into(),
+        })
+        .dial(true)
+        .send("getblockchaininfo")
+        .expect("bitcoin mainnet identity");
+        assert!(!bitcoin.dialed);
+        assert!(matches!(bitcoin_core_auth("mainnet"), Ok(bitcoincore_rpc::Auth::None)));
         assert!(matches!(bitcoin_core_auth("signet"), Ok(bitcoincore_rpc::Auth::None)));
     }
 
@@ -408,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn poll_routes_the_enum_and_refuses_a_mainnet_dial_and_an_auxiliary_send() {
+    fn poll_routes_the_enum_and_allows_a_mainnet_identity_dial_and_refuses_an_auxiliary_send() {
         let sepolia = ChainRpc::Official(Lane::Ethereum {
             chain_id: SEPOLIA_CHAIN_ID,
             url: "https://rpc.sepolia.example".into(),
@@ -424,9 +432,10 @@ mod tests {
             chain_id: 1,
             url: "https://example.invalid".into(),
         });
-        assert_eq!(
-            poll_with(&mainnet, "eth_chainId", true),
-            Err(SdkError::Refused("mainnet dial is refused"))
+        assert!(
+            poll_with(&mainnet, "eth_chainId", true)
+                .expect("mainnet identity")
+                .dialed
         );
         let signet = ChainRpc::Official(Lane::Bitcoin {
             network: "signet".into(),

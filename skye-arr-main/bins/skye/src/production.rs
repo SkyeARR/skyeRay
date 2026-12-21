@@ -528,10 +528,16 @@ pub(crate) fn signed_plan_payload(policy: &LivePolicy) -> Result<Vec<u8>, String
             .map_err(|err| format!("tx build refused: {err:?}"))?;
     }
     let signer = open_live_signer(policy)?;
+    if policy.signer == "hsm" {
+        present_hsm_grants(&signer, policy)?;
+    }
     let signature = port_signer::PortSigner::sign_chain(&signer, &unsigned.signing_payload)
         .map_err(|err| format!("chain sign refused: {err}"))?;
-    let public_key = port_signer::PortSigner::public_key(&signer)
+    let public_key = signer
+        .chain_public_key(&unsigned.signing_payload)
         .map_err(|err| format!("public key refused: {err}"))?;
+    adapter_sdk::controls_address(&policy.chain, &public_key, desk_address(&policy.chain))
+        .map_err(|err| format!("desk key refused: {err:?}"))?;
     let signed = adapter_sdk::assemble_signed(&unsigned, &signature, &public_key)
         .map_err(|err| format!("assemble refused: {err:?}"))?;
     Ok(adapter_sdk::wire_payload(&policy.chain, &signed).into_bytes())
@@ -673,6 +679,41 @@ fn desk_address(chain: &str) -> &'static str {
         "solana" => "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik",
         _ => "0x21f613f5a46c992724a1b98abe05429ec2a1e229",
     }
+}
+
+fn present_hsm_grants(
+    signer: &adapter_signer::ConfiguredSigner,
+    policy: &LivePolicy,
+) -> Result<(), String> {
+    let expiry = std::env::var("SKYE_APPROVER_EXPIRY")
+        .map_err(|_| "SKYE_APPROVER_EXPIRY is required")?
+        .parse::<u64>()
+        .map_err(|_| "SKYE_APPROVER_EXPIRY is not a unix time")?;
+    let risk = fingerprint("SKYE_APPROVER_A_FP")?;
+    let safety = fingerprint("SKYE_APPROVER_B_FP")?;
+    if risk == safety || policy.approver_a == policy.approver_b {
+        return Err("approver grants are not distinct".into());
+    }
+    signer
+        .present_grant(&policy.approver_a, &risk, expiry)
+        .map_err(|err| format!("approver grant refused: {err}"))?;
+    signer
+        .present_grant(&policy.approver_b, &safety, expiry)
+        .map_err(|err| format!("approver grant refused: {err}"))?;
+    Ok(())
+}
+
+fn fingerprint(name: &str) -> Result<[u8; 32], String> {
+    let text = std::env::var(name).map_err(|_| format!("{name} is required"))?;
+    if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(format!("{name} is not a sha256 fingerprint"));
+    }
+    let mut out = [0u8; 32];
+    for (index, chunk) in text.as_bytes().chunks(2).enumerate() {
+        let word = std::str::from_utf8(chunk).map_err(|_| format!("{name} is not hex"))?;
+        out[index] = u8::from_str_radix(word, 16).map_err(|_| format!("{name} is not hex"))?;
+    }
+    Ok(out)
 }
 
 fn open_live_signer(policy: &LivePolicy) -> Result<adapter_signer::ConfiguredSigner, String> {

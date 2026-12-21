@@ -1,6 +1,6 @@
 # Key rotation
 
-The default live signer is `hsm` at `hsm://desk/signer`. HSM keys rotate on the token. `skye --rotate-keys` refuses that backend.
+The default live signer is `hsm` at `hsm://desk/signer`. HSM keys rotate on the token by label (`rotate_label`). The old private key stays on the token and is not exported. After a restart, set `SKYE_PKCS11_SECP_LABEL` to the new label. The default label is `skye-desk-secp256k1`. Two unlabeled keys of the same curve are refused. `skye --rotate-keys` refuses a passphrase rotation of that backend. secp256k1 and BIP32 are non-FIPS. This process does not derive BIP32 keys. A FIPS partition must have secp256k1 enabled or key generation fails.
 
 KMS rotation is the operator sidecar's job. This process does not hold that private key.
 

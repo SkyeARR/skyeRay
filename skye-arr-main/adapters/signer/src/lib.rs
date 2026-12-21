@@ -11,9 +11,9 @@
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-mod kms;
 #[cfg(feature = "kms")]
 mod key_ref;
+mod kms;
 
 #[cfg(feature = "kms")]
 pub use key_ref::KeyRef;
@@ -116,7 +116,7 @@ pub enum ConfiguredSigner {
     /// Remote sidecar.
     Kms(KmsSigner),
     /// PKCS#11 token. The private key stays on the token.
-    Hsm(adapter_hsm::HsmSigner),
+    Hsm(Box<adapter_hsm::HsmSigner>),
 }
 
 impl PortSigner for ConfiguredSigner {
@@ -177,6 +177,33 @@ impl PortSigner for ConfiguredSigner {
     }
 }
 
+impl ConfiguredSigner {
+    /// Public key for this chain payload.
+    ///
+    /// The HSM returns the compressed secp256k1 point for a 32-byte digest and
+    /// the Ed25519 point otherwise. Software and KMS have one key.
+    pub fn chain_public_key(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        match self {
+            Self::Hsm(inner) => inner.chain_public_key(payload),
+            Self::Software(inner) => inner.public_key(),
+            Self::Kms(inner) => inner.public_key(),
+        }
+    }
+
+    /// Forward one approver fingerprint to the HSM middleware. Other backends ignore it.
+    pub fn present_grant(
+        &self,
+        name: &str,
+        fingerprint: &[u8],
+        expires_unix: u64,
+    ) -> Result<(), SignerError> {
+        match self {
+            Self::Hsm(inner) => inner.present_grant(name, fingerprint, expires_unix),
+            Self::Software(_) | Self::Kms(_) => Ok(()),
+        }
+    }
+}
+
 /// Open the backend the operator named. `dir` is used only for `software` and for `auto` without a sidecar.
 ///
 /// [`BackendKind::Auto`] uses the sidecar when `kms` is `Some`, and does not
@@ -210,7 +237,9 @@ pub fn parse_hsm_ref(value: &str) -> Result<&'static str, SignerError> {
     if value == HSM_SIGNER_REF {
         Ok(HSM_SIGNER_REF)
     } else {
-        Err(SignerError::Refused("hsm reference is not hsm://desk/signer"))
+        Err(SignerError::Refused(
+            "hsm reference is not hsm://desk/signer",
+        ))
     }
 }
 
@@ -218,7 +247,9 @@ pub fn parse_hsm_ref(value: &str) -> Result<&'static str, SignerError> {
 /// A missing module, token, or PIN leaves the token closed. Software is not a fallback.
 fn open_hsm(_kms: Option<&KmsConfig>) -> Result<ConfiguredSigner, SignerError> {
     let _ = parse_hsm_ref(HSM_SIGNER_REF)?;
-    Ok(ConfiguredSigner::Hsm(adapter_hsm::HsmSigner::open_from_env()?))
+    Ok(ConfiguredSigner::Hsm(Box::new(
+        adapter_hsm::HsmSigner::open_from_env()?,
+    )))
 }
 
 /// Production opener. The vault pathway is HSM, so this does not fall back to software.
@@ -237,9 +268,9 @@ pub fn open_production(
 fn open_software(dir: &Path, passphrase: &str) -> Result<ConfiguredSigner, SignerError> {
     match SoftwareSigner::open(dir, passphrase) {
         Ok(signer) => Ok(ConfiguredSigner::Software(Box::new(signer))),
-        Err(_) => Ok(ConfiguredSigner::Software(Box::new(SoftwareSigner::generate(
-            dir, passphrase,
-        )?))),
+        Err(_) => Ok(ConfiguredSigner::Software(Box::new(
+            SoftwareSigner::generate(dir, passphrase)?,
+        ))),
     }
 }
 

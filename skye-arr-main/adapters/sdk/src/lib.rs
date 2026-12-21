@@ -26,7 +26,8 @@ mod usdc;
 
 pub use ata::{associated_token_address, ata_balance, devnet_usdc_balance, AtaBalance};
 pub use txbuild::{
-    assemble_signed, build_unsigned_chain_tx, BuildError, UnsignedChainTx, Utxo, TxRequest,
+    assemble_signed, build_unsigned_chain_tx, controls_address, BuildError, UnsignedChainTx, Utxo,
+    TxRequest,
 };
 pub use usdc::{
     broadcast_usdc_approval, encode_usdc_approval, sepolia_usdc_quote_1000, APTOS_MAINNET_USDC,

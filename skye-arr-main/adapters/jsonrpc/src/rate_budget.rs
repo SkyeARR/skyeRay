@@ -282,26 +282,28 @@ fn parse_vault(text: &str) -> Result<Vault, &'static str> {
             continue;
         }
         if let Some(endpoint) = current.as_mut()
-            && let Some((key, value)) = field(line) {
-                match key {
-                    "quota_group" => endpoint.quota_group = value,
-                    "limit_requests" => {
-                        endpoint.limit_requests = value.parse().map_err(|_| "desk vault did not parse")?;
-                    }
-                    "window_seconds" => {
-                        endpoint.window_seconds = value.parse().map_err(|_| "desk vault did not parse")?;
-                    }
-                    "method_limit_requests" => {
-                        endpoint.method_limit_requests =
-                            Some(value.parse().map_err(|_| "desk vault did not parse")?);
-                    }
-                    "method_window_seconds" => {
-                        endpoint.method_window_seconds =
-                            Some(value.parse().map_err(|_| "desk vault did not parse")?);
-                    }
-                    "dialable" => endpoint.dialable = value == "yes",
-                    _ => {}
+            && let Some((key, value)) = field(line)
+        {
+            match key {
+                "quota_group" => endpoint.quota_group = value,
+                "limit_requests" => {
+                    endpoint.limit_requests = value.parse().map_err(|_| "desk vault did not parse")?;
+                }
+                "window_seconds" => {
+                    endpoint.window_seconds = value.parse().map_err(|_| "desk vault did not parse")?;
+                }
+                "method_limit_requests" => {
+                    endpoint.method_limit_requests =
+                        Some(value.parse().map_err(|_| "desk vault did not parse")?);
+                }
+                "method_window_seconds" => {
+                    endpoint.method_window_seconds =
+                        Some(value.parse().map_err(|_| "desk vault did not parse")?);
+                }
+                "dialable" => endpoint.dialable = value == "yes",
+                _ => {}
             }
+        }
     }
     finish(&mut current, &mut endpoints);
     if network != "mainnet" || signer != "hsm" || hsm_token.is_empty() || endpoints.is_empty() {

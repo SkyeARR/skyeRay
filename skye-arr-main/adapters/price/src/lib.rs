@@ -306,7 +306,11 @@ fn split_http_body(raw: &[u8]) -> Result<Vec<u8>, PriceError> {
     let status = lines
         .next()
         .ok_or(PriceError::Unavailable("response has no status".into()))?;
-    if !status.starts_with("HTTP/1.1 200") && !status.starts_with("HTTP/1.0 200") {
+    let tokens: Vec<&str> = status.split_whitespace().collect();
+    if tokens.len() < 2
+        || (tokens[0] != "HTTP/1.1" && tokens[0] != "HTTP/1.0")
+        || tokens[1] != "200"
+    {
         return Err(PriceError::Unavailable(
             "price feed did not return 200".into(),
         ));
@@ -417,5 +421,13 @@ mod tests {
         };
         assert_eq!(tick.price_atomic, 42);
         assert!(feed.quote("BTC").is_err());
+    }
+
+    #[test]
+    fn status_line_requires_the_token_200() {
+        let bad = b"HTTP/1.1 2000 OK\r\nContent-Length: 2\r\n\r\n{}";
+        assert!(split_http_body(bad).is_err());
+        let good = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+        assert!(split_http_body(good).is_ok());
     }
 }

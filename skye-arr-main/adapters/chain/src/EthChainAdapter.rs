@@ -119,7 +119,7 @@ impl TransactionHash {
 impl RawTransaction {
     #[doc = "From hex."] pub fn from_hex(value: &str, max_bytes: usize) -> Result<Self, EthError> {
         let value = value.trim();
-        if !value.starts_with("0x") || value.len() <= 2 || (value.len() - 2) % 2 != 0 {
+        if !value.starts_with("0x") || value.len() <= 2 || !(value.len() - 2).is_multiple_of(2) {
             return Err(EthError::invalid("raw transaction must be nonempty 0x-prefixed even-length hex"));
         }
         let byte_count = (value.len() - 2) / 2;
@@ -127,7 +127,7 @@ impl RawTransaction {
             return Err(EthError::new(ErrorKind::Capacity, "raw transaction exceeds size limit", false));
         }
         let mut bytes = Vec::with_capacity(byte_count);
-        for chunk in value.as_bytes()[2..].chunks_exact(2) {
+        for chunk in value.as_bytes()[2..].as_chunks::<2>().0 {
             let text = std::str::from_utf8(chunk).map_err(|_| EthError::invalid("invalid transaction hex"))?;
             bytes.push(u8::from_str_radix(text, 16).map_err(|_| EthError::invalid("invalid transaction hex"))?);
         }

@@ -2,7 +2,7 @@
 //!
 //! `bins/integrity` calls confinement for `check` and `watch`. `bins/skye` calls
 //! [`trading_sandbox::confine_trading`] before `--dry-run` and `--live`. The no-argument
-//! desk pass is not confined. This crate does not open a network socket.
+//! desk, `keygen`, `trap`, and `baseline` call [`operator_sandbox`]. This crate does not open a network socket.
 //!
 //! Posture: Exports sign_hybrid, verify_hybrid, sign_sha256_hybrid, and verify_sha256_hybrid. SHA-256 is not an authenticity check by itself. Domains must not depend on this crate.
 
@@ -22,6 +22,7 @@ mod selftest;
 pub mod lifecycle;
 pub mod trap;
 pub mod trading_sandbox;
+pub mod operator_sandbox;
 pub mod watchdog;
 
 pub(crate) use watchdog::Severity;

@@ -571,11 +571,10 @@ impl<P: MevBundleProvider, E: EventStore, R: RandomSource> AntiSandwich<P, E, R>
         if state.shutting_down {
             return Err(MevError::new(TradeErrorCode::ShuttingDown, "engine is shut down", false));
         }
-        if let Some(data) = state.mints.get(mint.as_str()) {
-            if data.cooldown_until.map(|until| Instant::now() < until).unwrap_or(false) {
+        if let Some(data) = state.mints.get(mint.as_str())
+            && data.cooldown_until.map(|until| Instant::now() < until).unwrap_or(false) {
                 return Err(MevError::new(TradeErrorCode::Cooldown, "mint cooldown is active", false));
             }
-        }
         if !state.mints.contains_key(mint.as_str()) && state.mints.len() >= self.config.max_mints {
             if let Some(victim) = state.mints.iter().min_by_key(|(_, value)| value.last_seen).map(|(key, _)| key.clone()) {
                 state.mints.remove(&victim);

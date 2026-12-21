@@ -890,13 +890,11 @@ impl SkyeArDashboard {
         // Fast path (guard dropped before the await below).
         {
             let cache = self.cache();
-            if !opts.force {
-                if let Some(snap) = &cache.snapshot {
-                    if now - cache.ts < SNAPSHOT_TTL_MS {
+            if !opts.force
+                && let Some(snap) = &cache.snapshot
+                    && now - cache.ts < SNAPSHOT_TTL_MS {
                         return Arc::clone(snap);
                     }
-                }
-            }
         }
 
         // Stampede protection: only one builder runs at a time.
@@ -905,13 +903,11 @@ impl SkyeArDashboard {
         // Double-checked: a concurrent caller may have just populated the cache.
         {
             let cache = self.cache();
-            if !opts.force {
-                if let Some(snap) = &cache.snapshot {
-                    if self.now_ms() - cache.ts < SNAPSHOT_TTL_MS {
+            if !opts.force
+                && let Some(snap) = &cache.snapshot
+                    && self.now_ms() - cache.ts < SNAPSHOT_TTL_MS {
                         return Arc::clone(snap);
                     }
-                }
-            }
         }
 
         let snapshot = self.build_snapshot(opts).await;

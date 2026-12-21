@@ -169,19 +169,19 @@ impl PassiveAuditorEngine {
     fn audit_one(&self, adapter: &dyn AuditableAdapter, profile: &ChainProfile) -> Vec<Finding> {
         let mut out=Vec::new(); let name=adapter.name().to_owned();
         let snapshot=adapter.snapshot(self.policy.audit_timeout).ok().flatten();
-        if let Some(s)=&snapshot { if let Some(ts)=s.timestamp_wall_ms {
-            if wall().saturating_sub(ts)>ms(self.policy.stale_data_threshold) {
+        if let Some(s)=&snapshot && let Some(ts)=s.timestamp_wall_ms
+            && wall().saturating_sub(ts)>ms(self.policy.stale_data_threshold) {
                 out.push(finding(&name,"STALE_SNAPSHOT",Severity::Critical,"snapshot is stale"));
-            }}}
+            }
         let running=adapter.is_running(self.policy.audit_timeout).unwrap_or(false);
         out.push(finding(&name,"PROCESS_HEALTH",if running{Severity::Ok}else{Severity::High},if running{"adapter is running"}else{"adapter is offline"}));
         let Some(snapshot)=snapshot else { out.push(finding(&name,"SNAPSHOT_UNAVAILABLE",Severity::Critical,"snapshot unavailable")); return out; };
         let notional=snapshot.native_balance_atomic.saturating_mul(snapshot.native_price_quote_atomic)/snapshot.quote_scale.max(1);
         if notional<profile.minimum_capital_quote_atomic { out.push(finding(&name,"CAPITAL_LOW",Severity::Critical,"capital below configured minimum")); }
         if snapshot.drawdown_ppm>profile.maximum_drawdown_ppm { out.push(finding(&name,"DRAWDOWN_HIGH",Severity::High,"drawdown above configured maximum")); }
-        if let Ok(Some(h))=adapter.hierarchy_status(self.policy.audit_timeout) { if h.level>1 {
+        if let Ok(Some(h))=adapter.hierarchy_status(self.policy.audit_timeout) && h.level>1 {
             out.push(finding(&name,"HIERARCHY_DEGRADATION",if h.level==3{Severity::Critical}else{Severity::High},"valuation hierarchy degraded"));
-        }} out
+        } out
     }
     #[doc = "Emergency buffer."] pub fn emergency_buffer(&self)->Vec<EmergencyEntry>{self.state.lock().map(|s|s.emergency.iter().cloned().collect()).unwrap_or_default()}
     #[doc = "Status."] pub fn status(&self)->AuditorStatus{let s=self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());AuditorStatus{component:"PassiveAuditorEngine",version:VERSION,healthy:s.healthy&&!s.shutting_down,active_chain:self.chain.clone(),registered_adapters:s.adapters.len(),total_audits:s.audits,average_audit_ms_milli:s.latency.mean_milli,emergency_buffer_size:s.emergency.len(),shutting_down:s.shutting_down,uptime_ms:ms(self.started.elapsed()),wall_ms:wall()}}

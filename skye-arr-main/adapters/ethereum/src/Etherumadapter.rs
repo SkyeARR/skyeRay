@@ -285,9 +285,8 @@ where
 
     #[doc = "Estimate fee."] pub fn estimate_fee(&self, urgency: Urgency) -> FeeEstimate {
         let cached = self.state.lock().ok().and_then(|state| state.fee_cache.get(&urgency).cloned());
-        if let Some(entry) = &cached {
-            if entry.written.elapsed() <= self.config.fee_cache_ttl { return entry.value.clone(); }
-        }
+        if let Some(entry) = &cached
+            && entry.written.elapsed() <= self.config.fee_cache_ttl { return entry.value.clone(); }
         match self.rpc.latest_fee_data(self.config.rpc_timeout) {
             Ok(data) if data.base_fee_per_gas_wei > 0 => {
                 let priority = self.config.fallback_priority_fee_wei
@@ -302,19 +301,17 @@ where
                     base_fee_per_gas_wei: data.base_fee_per_gas_wei,
                     source: "rpc", stale: false };
                 if let Ok(mut state) = self.state.lock() {
-                    if state.fee_cache.len() >= self.config.fee_cache_capacity {
-                        if let Some(key) = state.fee_cache.keys().next().copied() { state.fee_cache.remove(&key); }
-                    }
+                    if state.fee_cache.len() >= self.config.fee_cache_capacity
+                        && let Some(key) = state.fee_cache.keys().next().copied() { state.fee_cache.remove(&key); }
                     state.fee_cache.insert(urgency, FeeCacheEntry { value: value.clone(), written: Instant::now() });
                 }
                 value
             }
             _ => {
-                if let Some(entry) = cached {
-                    if entry.written.elapsed() <= self.config.stale_fee_ttl {
+                if let Some(entry) = cached
+                    && entry.written.elapsed() <= self.config.stale_fee_ttl {
                         let mut value = entry.value; value.source = "stale-cache"; value.stale = true; return value;
                     }
-                }
                 let priority = self.config.fallback_priority_fee_wei
                     .checked_mul(urgency.multiplier()).unwrap_or(self.config.max_fee_per_gas_wei);
                 FeeEstimate { max_fee_per_gas_wei: self.config.fallback_base_fee_wei

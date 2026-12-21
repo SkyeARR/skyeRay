@@ -180,6 +180,16 @@ pub fn failure_artifact(left: &str, right: &str) -> String {
     format!("tip-failure-{left}-{right}")
 }
 
+/// Two providers must return the same integer. Disagreement is failure.
+pub fn agree_u64(left: u64, right: u64, left_name: &str, right_name: &str) -> Result<u64, VenueError> {
+    if left != right {
+        return Err(VenueError::Disagreement {
+            artifact: failure_artifact(left_name, right_name),
+        });
+    }
+    Ok(left)
+}
+
 /// Write path. Always refuses. Live send is not implemented here.
 pub fn submit_refused() -> Result<(), VenueError> {
     Err(VenueError::Refused(
@@ -302,6 +312,28 @@ mod tests {
             deadline,
         );
         assert!(matches!(wider, Err(VenueError::Disagreement { .. })));
+    }
+
+    #[test]
+    fn matching_reads_agree_and_a_split_read_fails() {
+        assert_eq!(agree_u64(10, 10, "a", "b").expect("agree"), 10);
+        assert!(matches!(
+            agree_u64(10, 11, "a", "b"),
+            Err(VenueError::Disagreement { .. })
+        ));
+    }
+
+    #[test]
+    #[ignore = "read-only venue dial; set SKYE_E2E_READ=yes to run"]
+    fn live_bitcoin_tip_read_when_operator_asks() {
+        if std::env::var("SKYE_E2E_READ").ok().as_deref() != Some("yes") {
+            return;
+        }
+        let bound = HeightBound {
+            min: 1,
+            max: 10_000_000,
+        };
+        read_bitcoin_tip(bound).expect("tip");
     }
 
     #[test]

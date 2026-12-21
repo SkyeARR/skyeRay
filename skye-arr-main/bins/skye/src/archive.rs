@@ -266,21 +266,19 @@ pub(crate) fn read_cursor(path: &Path) -> (u64, Option<u64>) {
 
 /// Record the pull time and the next `since`.
 pub(crate) fn write_cursor(path: &Path, last_ms: u64, since: Option<u64>) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;
         }
-    }
     let since = since.unwrap_or(0);
     fs::write(path, format!("{last_ms} {since}\n"))
 }
 
 fn write_rows(path: &Path, rows: &[Print]) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;
         }
-    }
     let tmp = PathBuf::from(format!("{}.tmp", path.display()));
     let mut body = String::new();
     for row in rows {

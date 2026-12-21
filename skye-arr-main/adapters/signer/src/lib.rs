@@ -85,8 +85,10 @@ pub use kms::{KmsConfig, KmsSigner};
 pub enum BackendKind {
     /// Sealed file under the directory the caller passes.
     Software,
-    /// Sidecar. The private key stays in KMS or a PKCS#11 HSM.
+    /// Sidecar. The private key stays in KMS.
     Kms,
+    /// PKCS#11 HSM. Refused until the operator module path exists. Never falls back to software.
+    Hsm,
     /// KMS or HSM when a config is present. Software only when it is absent.
     /// A present config that fails to open does not fall back.
     Auto,
@@ -94,11 +96,12 @@ pub enum BackendKind {
 
 /// Parse `software`, `kms`, `hsm`, or `auto`. Anything else fails.
 ///
-/// `hsm` is the same sidecar as `kms`. This process does not open PKCS#11.
+/// `hsm` is not the KMS sidecar. This process does not treat an HTTP URL as a token.
 pub fn backend_kind(value: &str) -> Result<BackendKind, SignerError> {
     match value {
         "software" => Ok(BackendKind::Software),
-        "kms" | "hsm" => Ok(BackendKind::Kms),
+        "kms" => Ok(BackendKind::Kms),
+        "hsm" => Ok(BackendKind::Hsm),
         "auto" => Ok(BackendKind::Auto),
         _ => Err(SignerError::Refused(
             "signer backend must be software, kms, hsm, or auto",
@@ -175,11 +178,31 @@ pub fn open_backend(
             let config = kms.ok_or(SignerError::Refused("kms config is required"))?;
             Ok(ConfiguredSigner::Kms(KmsSigner::open(config)?))
         }
+        BackendKind::Hsm => open_hsm(kms),
         BackendKind::Auto => match kms {
             Some(config) => Ok(ConfiguredSigner::Kms(KmsSigner::open(config)?)),
             None => open_software(dir, passphrase),
         },
     }
+}
+
+/// Vault reference for the desk signer. The token stays unopened until a session exists.
+pub const HSM_SIGNER_REF: &str = "hsm://desk/signer";
+
+/// Accept only the desk HSM reference. Any other `hsm://` path is refused.
+pub fn parse_hsm_ref(value: &str) -> Result<&'static str, SignerError> {
+    if value == HSM_SIGNER_REF {
+        Ok(HSM_SIGNER_REF)
+    } else {
+        Err(SignerError::Refused("hsm reference is not hsm://desk/signer"))
+    }
+}
+
+/// Open the HSM backend. This process has no PKCS#11 client, so the token stays closed.
+/// A module path on disk is not a session, and the KMS sidecar is a different backend.
+fn open_hsm(_kms: Option<&KmsConfig>) -> Result<ConfiguredSigner, SignerError> {
+    let _ = parse_hsm_ref(HSM_SIGNER_REF)?;
+    Err(SignerError::Refused("hsm://desk/signer token is not open"))
 }
 
 /// Production opener. Same rule as [`open_backend`] with [`BackendKind::Auto`].
@@ -616,13 +639,17 @@ mod tests {
         let dir = ok(tempfile::tempdir());
         let software = ok(open_production(dir.path(), "passphrase-1", None));
         assert!(matches!(software, ConfiguredSigner::Software(_)));
-        assert_eq!(backend_kind("hsm"), Ok(BackendKind::Kms));
+        assert_eq!(backend_kind("hsm"), Ok(BackendKind::Hsm));
+        assert_eq!(parse_hsm_ref("hsm://desk/signer"), Ok(HSM_SIGNER_REF));
+        assert!(parse_hsm_ref("hsm://desk/other").is_err());
+        assert!(open_backend(BackendKind::Hsm, dir.path(), "passphrase-1", None).is_err());
         assert_eq!(backend_kind("auto"), Ok(BackendKind::Auto));
         let bad = KmsConfig {
             url: "http://127.0.0.1:9".into(),
             key_id: "desk-key".into(),
             public_hex: "abcd".into(),
         };
+        assert!(open_backend(BackendKind::Hsm, dir.path(), "passphrase-1", Some(&bad)).is_err());
         assert!(open_production(dir.path(), "passphrase-1", Some(&bad)).is_err());
         assert!(open_backend(BackendKind::Kms, dir.path(), "passphrase-1", None).is_err());
     }

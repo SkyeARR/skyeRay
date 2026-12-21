@@ -281,8 +281,8 @@ fn parse_vault(text: &str) -> Result<Vault, &'static str> {
             });
             continue;
         }
-        if let Some(endpoint) = current.as_mut() {
-            if let Some((key, value)) = field(line) {
+        if let Some(endpoint) = current.as_mut()
+            && let Some((key, value)) = field(line) {
                 match key {
                     "quota_group" => endpoint.quota_group = value,
                     "limit_requests" => {
@@ -303,7 +303,6 @@ fn parse_vault(text: &str) -> Result<Vault, &'static str> {
                     _ => {}
                 }
             }
-        }
     }
     finish(&mut current, &mut endpoints);
     if network != "mainnet" || signer != "hsm" || hsm_token.is_empty() || endpoints.is_empty() {

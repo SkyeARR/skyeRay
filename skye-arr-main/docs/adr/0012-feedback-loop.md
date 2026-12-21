@@ -1,8 +1,8 @@
 # ADR 0012 — Feedback loop
 
-* Status: proposed
+* Status: accepted 2026-12-20 by SkyeARR
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted.
 
 ## Context
 
@@ -20,4 +20,4 @@ Policy-constant changes are owner commits, not model output.
 
 ## Record
 
-The first epoch has one policy constant: `MAX_DELTA`, an integer count, not a price and not a currency unit. A proposal's evidence list must include the SHA-256 of a held-out evaluation. The model does not apply the delta. An empty owner signature stays `Held`. This record closes the question of which constant and which unit. Status stays proposed.
+The first epoch has one policy constant: `MAX_DELTA`, an integer count, not a price and not a currency unit. A proposal's evidence list must include the SHA-256 of a held-out evaluation. The model does not apply the delta. An empty owner signature stays `Held`. This record closes the question of which constant and which unit.

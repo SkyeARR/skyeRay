@@ -299,11 +299,11 @@ fn is_b64(ch: char) -> bool {
 
 fn b64_decode(token: &str) -> Option<Vec<u8>> {
     let mut padded = token.trim_end_matches('=').to_owned();
-    while padded.len() % 4 != 0 {
+    while !padded.len().is_multiple_of(4) {
         padded.push('=');
     }
     let bytes = padded.as_bytes();
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);

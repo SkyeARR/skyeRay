@@ -168,9 +168,8 @@ impl RollingStats {
     }
     fn update(&mut self, value: f64) -> Result<(), MetricsError> {
         if !value.is_finite() { return Err(MetricsError::invalid("metric sample must be finite")); }
-        if self.values.len() == self.capacity {
-            if let Some(old) = self.values.pop_front() { self.stats.remove(old); }
-        }
+        if self.values.len() == self.capacity
+            && let Some(old) = self.values.pop_front() { self.stats.remove(old); }
         self.values.push_back(value);
         self.stats.add(value);
         Ok(())
@@ -722,9 +721,8 @@ impl<J: Journal, S: MetricsStore, C: DomainClock> MetricsEngine<J, S, C> {
             | MetricEvent::MitigationLatencyMs(v) => Some(*v),
             _ => None,
         };
-        if let Some(value) = value {
-            if !value.is_finite() { return Err(MetricsError::invalid("metric value must be finite")); }
-        }
+        if let Some(value) = value
+            && !value.is_finite() { return Err(MetricsError::invalid("metric value must be finite")); }
         match event {
             MetricEvent::DecisionLatencyMs(v)
             | MetricEvent::HoldDurationMs(v)

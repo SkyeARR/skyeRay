@@ -1,11 +1,10 @@
-//! Local model bundle. The manifest hash is the trust root.
+//! Model bundle. The manifest hash is the trust root.
 //!
-//! This adapter does not download an inscription and does not pass model
-//! output to a shell. `cc` is invoked only as an argument vector, and only
-//! when the caller asks to compile a `ordinance.c` whose hash already matches.
-//! If `cc` is missing, use a pre-built `ordinance` whose hash is in the manifest.
-//! The compile line, when an operator runs it by hand, is
-//! `cc -std=c99 -O2 -ffp-contract=off -o ordinance ordinance.c -lm`.
+//! A download reads the pinned `https://` source and keeps a file only when
+//! its SHA-256 matches. Model output is not passed to a shell. `cc` runs
+//! through `sandbox-exec --compile`, and only for an `ordinance.c` whose hash
+//! already matches. If the helper is missing, use a pre-built `ordinance`
+//! whose hash is in the manifest.
 
 #![forbid(unsafe_code)]
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
@@ -20,6 +19,8 @@ use std::time::{Duration, Instant};
 
 use port_bundle::{BundleError, BundleRunner, Manifest, ManifestFile};
 use sha2::{Digest, Sha256};
+
+mod fetch;
 
 const MAX_MANIFEST: usize = 64 * 1024;
 const MAX_PROMPT: usize = 1024;
@@ -157,26 +158,34 @@ pub fn verify_tree(root: &Path, manifest: &Manifest) -> Result<(), BundleError> 
     Ok(())
 }
 
-/// Compile `ordinance.c` with the fixed argument vector when its hash matches.
-/// Does not use a shell. A missing `cc` is an error, not a fallback exec.
+/// Compile `ordinance.c` inside `sandbox-exec --compile` when its hash matches.
+/// Does not use a shell. A missing helper is an error, not an unconfined `cc`.
 pub fn compile_ordinance(root: &Path, manifest: &Manifest) -> Result<(), BundleError> {
     verify_tree(root, manifest)?;
     if !manifest.files.iter().any(|file| file.name == "ordinance.c") {
         return Err(BundleError::Refused("ordinance.c is not in the manifest"));
     }
-    let mut command = Command::new("cc");
+    let helper = env_path("SKYE_SANDBOX_EXEC")?;
+    if !helper.is_absolute() || !file_name_is(&helper, &["sandbox-exec"]) {
+        return Err(BundleError::Refused("helper is not sandbox-exec"));
+    }
+    let root = root
+        .canonicalize()
+        .map_err(|_| BundleError::Refused("bundle root is missing"))?;
+    let mut command = Command::new(&helper);
     command
-        .current_dir(root)
-        .args(["-std=c99", "-O2", "-ffp-contract=off", "-o", "ordinance", "ordinance.c", "-lm"])
+        .arg("--compile")
+        .arg(&root)
+        .current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     let mut child = command
         .spawn()
-        .map_err(|_| BundleError::Refused("cc is unavailable; use a hash-matching ordinance binary"))?;
+        .map_err(|_| BundleError::Refused("sandbox helper did not start"))?;
     let finished = wait_child(&mut child, Duration::from_secs(20))?;
     if !finished.success() {
-        return Err(BundleError::Refused("cc failed"));
+        return Err(BundleError::Refused("confined cc failed"));
     }
     Ok(())
 }
@@ -195,8 +204,24 @@ pub fn check_prompt(prompt: &str) -> Result<(), BundleError> {
     Ok(())
 }
 
+/// Inscription accepted for download. The source is pinned and the tokenizer size is declared.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Inscription {
+    /// Hash list the downloaded tree must match.
+    pub manifest: Manifest,
+    /// Pinned `https://` source. No userinfo.
+    pub source_repo: String,
+    /// Exact byte length of `tokenizer.bin`.
+    pub tokenizer_bytes: u64,
+}
+
 /// Inscription rule: hash list plus a pinned `source_repo` URL. No executable bytes.
 pub fn accept_inscription(bytes: &[u8]) -> Result<Manifest, BundleError> {
+    Ok(accept_download(bytes)?.manifest)
+}
+
+/// Parse a download inscription. `tokenizer.bin` must be listed and `tokenizer_bytes` must be set.
+pub fn accept_download(bytes: &[u8]) -> Result<Inscription, BundleError> {
     let value: serde_json::Value = serde_json::from_slice(bytes)
         .map_err(|_| BundleError::Refused("manifest is not json"))?;
     for forbidden in ["code", "bytecode", "elf", "wasm"] {
@@ -211,7 +236,82 @@ pub fn accept_inscription(bytes: &[u8]) -> Result<Manifest, BundleError> {
     if !repo.starts_with("https://") || repo.contains('@') || repo.contains(' ') || repo.len() > 256 {
         return Err(BundleError::Refused("inscription source_repo rejected"));
     }
-    parse_manifest(bytes)
+    let _ = fetch::split_source(repo)?;
+    let manifest = parse_manifest(bytes)?;
+    if !manifest.files.iter().any(|file| file.name == "tokenizer.bin") {
+        return Err(BundleError::Refused("tokenizer.bin is not in the manifest"));
+    }
+    let tokenizer_bytes = value
+        .get("tokenizer_bytes")
+        .and_then(|item| item.as_u64())
+        .ok_or(BundleError::Refused("tokenizer_bytes missing"))?;
+    if tokenizer_bytes == 0 || tokenizer_bytes > 64 * 1024 * 1024 {
+        return Err(BundleError::Refused("tokenizer size rejected"));
+    }
+    Ok(Inscription {
+        manifest,
+        source_repo: repo.to_owned(),
+        tokenizer_bytes,
+    })
+}
+
+/// One file fetch. The authority is `host:port` and the path is absolute.
+pub type FetchFile<'a> = &'a dyn Fn(&str, &str) -> Result<Vec<u8>, BundleError>;
+
+/// Fetch each named file and write the tree only after every hash and the tokenizer size match.
+pub fn download_verified(
+    inscription: &Inscription,
+    dest: &Path,
+    fetch: FetchFile<'_>,
+) -> Result<(), BundleError> {
+    let (host, port, prefix) = fetch::split_source(&inscription.source_repo)?;
+    let mut staged = Vec::with_capacity(inscription.manifest.files.len());
+    for file in &inscription.manifest.files {
+        let path = join_source_path(&prefix, &file.name)?;
+        let bytes = fetch(&format!("{host}:{port}"), &path)?;
+        if file.name == "tokenizer.bin" && bytes.len() as u64 != inscription.tokenizer_bytes {
+            return Err(BundleError::Refused("tokenizer size rejected"));
+        }
+        let digest = hex_encode(&Sha256::digest(&bytes));
+        if digest != file.sha256 {
+            return Err(BundleError::Mismatch(file.name.clone()));
+        }
+        staged.push((file.name.clone(), bytes));
+    }
+    fs::create_dir_all(dest).map_err(|_| BundleError::Refused("download directory rejected"))?;
+    for (name, bytes) in staged {
+        fs::write(dest.join(name), bytes).map_err(|_| BundleError::Refused("download write failed"))?;
+    }
+    verify_tree(dest, &inscription.manifest)
+}
+
+/// Download from the pinned source. Tests use [`download_verified`] with a local fetcher.
+pub fn download_from_source(bytes: &[u8], dest: &Path) -> Result<Inscription, BundleError> {
+    let inscription = accept_download(bytes)?;
+    let (host, port, _) = fetch::split_source(&inscription.source_repo)?;
+    download_verified(&inscription, dest, &|authority, path| {
+        let expected = format!("{host}:{port}");
+        if authority != expected {
+            return Err(BundleError::Refused("download host rejected"));
+        }
+        fetch::https_get_file(&host, port, path)
+    })?;
+    Ok(inscription)
+}
+
+fn join_source_path(prefix: &str, name: &str) -> Result<String, BundleError> {
+    if !relative_name(name) {
+        return Err(BundleError::Refused("manifest file rejected"));
+    }
+    let path = if prefix.is_empty() || prefix == "/" {
+        format!("/{name}")
+    } else {
+        format!("{}/{name}", prefix.trim_end_matches('/'))
+    };
+    if path.contains("..") {
+        return Err(BundleError::Refused("download path rejected"));
+    }
+    Ok(path)
 }
 
 /// Fuzz entry for manifest bytes. Must not panic.
@@ -227,13 +327,13 @@ pub fn fuzz_tokenizer(data: &[u8]) {
     }
 }
 
-/// Remote inscription download and remote compilation stay blocked.
-pub const REMOTE_IMPORT_BLOCK: &str =
-    "remote bundle import blocked pending multi-indexer consensus and legal review";
+/// Remote import rule after ADR 0017. A hash mismatch still refuses.
+pub const REMOTE_IMPORT_RULE: &str =
+    "remote bundle import checks the pinned source and every file hash before use";
 
-/// Why stage A will not fetch or compile a remote bundle.
+/// The rule `download_from_source` enforces.
 pub fn remote_import_blocked() -> &'static str {
-    REMOTE_IMPORT_BLOCK
+    REMOTE_IMPORT_RULE
 }
 
 /// Limits passed to `sandbox-exec`. The helper also caps these.
@@ -553,8 +653,10 @@ mod tests {
     fn inscription_with_executable_bytes_is_refused() {
         let bad = b"{\"id\":\"49044121279e75df71b733fb3755c2dcb6aa7fd7\",\"source_repo\":\"https://example.invalid/src\",\"code\":\"int main(){}\",\"files\":[{\"name\":\"model.bin\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
         assert!(accept_inscription(bad).is_err());
-        let good = b"{\"id\":\"49044121279e75df71b733fb3755c2dcb6aa7fd7\",\"source_repo\":\"https://example.invalid/src\",\"files\":[{\"name\":\"model.bin\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
+        let good = b"{\"id\":\"49044121279e75df71b733fb3755c2dcb6aa7fd7\",\"source_repo\":\"https://example.invalid/src\",\"tokenizer_bytes\":4,\"files\":[{\"name\":\"tokenizer.bin\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
         assert!(accept_inscription(good).is_ok());
+        let missing_size = b"{\"id\":\"49044121279e75df71b733fb3755c2dcb6aa7fd7\",\"source_repo\":\"https://example.invalid/src\",\"files\":[{\"name\":\"tokenizer.bin\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
+        assert!(accept_download(missing_size).is_err());
         fuzz_manifest(b"{");
         fuzz_tokenizer(b"hello");
         fuzz_tokenizer(&[0xff, 0xfe]);
@@ -590,7 +692,7 @@ mod tests {
         fuzz_manifest(b"{");
         fuzz_prompt(b"ok");
         let _ = ORDINANCE_CC;
-        assert!(remote_import_blocked().contains("remote bundle import blocked"));
+        assert!(remote_import_blocked().contains("every file hash"));
         let limits = ResourceLimits::default_runner();
         assert!(plan_verified_model(
             Path::new("https://example.com/model.bin"),
@@ -601,5 +703,39 @@ mod tests {
             &limits,
         )
         .is_err());
+    }
+
+    #[test]
+    fn download_writes_only_after_the_hash_and_tokenizer_size_match() {
+        let dir = match tempfile::tempdir() {
+            Ok(dir) => dir,
+            Err(err) => fail(&err.to_string()),
+        };
+        let token = b"tokn";
+        let digest = hex_encode(&Sha256::digest(token));
+        let inscription = format!(
+            "{{\"id\":\"49044121279e75df71b733fb3755c2dcb6aa7fd7\",\"source_repo\":\"https://example.invalid/src\",\"tokenizer_bytes\":4,\"files\":[{{\"name\":\"tokenizer.bin\",\"sha256\":\"{digest}\"}}]}}"
+        );
+        let parsed = match accept_download(inscription.as_bytes()) {
+            Ok(parsed) => parsed,
+            Err(err) => fail(&err.to_string()),
+        };
+        let dest = dir.path().join("bundle");
+        if download_verified(&parsed, &dest, &|_, path| {
+            if path == "/src/tokenizer.bin" {
+                Ok(token.to_vec())
+            } else {
+                Err(BundleError::Refused("unexpected path"))
+            }
+        })
+        .is_err()
+        {
+            fail("expected verified download");
+        }
+        let bad = dir.path().join("bad");
+        assert!(download_verified(&parsed, &bad, &|_, _| Ok(b"nope".to_vec())).is_err());
+        assert!(!bad.join("tokenizer.bin").exists());
+        assert!(fetch::split_source("http://example.invalid/src").is_err());
+        assert!(fetch::split_source("https://user@example.invalid/src").is_err());
     }
 }

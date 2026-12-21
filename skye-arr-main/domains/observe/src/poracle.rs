@@ -134,9 +134,8 @@ impl Price {
 impl FeedQuote {
     fn validate(&self) -> Result<(), OracleError> {
         validate_id(&self.source_id, 128)?;
-        if let (Some(bid), Some(ask)) = (self.bid, self.ask) {
-            if bid.0 > ask.0 { return Err(OracleError::new(ErrorKind::InvalidFeed, "bid exceeds ask", false)); }
-        }
+        if let (Some(bid), Some(ask)) = (self.bid, self.ask)
+            && bid.0 > ask.0 { return Err(OracleError::new(ErrorKind::InvalidFeed, "bid exceeds ask", false)); }
         Ok(())
     }
 }
@@ -451,11 +450,10 @@ impl<J: Journal, P: FallbackStore> PriceOracle<J, P> {
                     for attempt in 0..self.config.max_retries {
                         thread::sleep(self.config.retry_base * u32::from(attempt + 1));
                         let source = sources.iter().find(|s| s.id() == id);
-                        if let Some(source) = source {
-                            if let Ok(q) = source.fetch(symbol).and_then(|q| { q.validate()?; Ok(q) }) {
+                        if let Some(source) = source
+                            && let Ok(q) = source.fetch(symbol).and_then(|q| { q.validate()?; Ok(q) }) {
                                 self.record_circuit(&id, true); bump(&self.metrics, |m| m.fetch_success += 1); out.push(q); break;
                             }
-                        }
                     }
                 }
             }

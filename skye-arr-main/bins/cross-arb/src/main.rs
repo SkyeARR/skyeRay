@@ -409,8 +409,8 @@ fn infura_call(key: &str, host: &str, method: &str, params: &str) -> Result<Stri
 }
 
 fn stark_height(key: &str) -> Result<String, String> {
-    if !key.is_empty() {
-        if let Ok(height) = infura_call(
+    if !key.is_empty()
+        && let Ok(height) = infura_call(
             key,
             "starknet-sepolia.infura.io",
             "starknet_blockNumber",
@@ -418,7 +418,6 @@ fn stark_height(key: &str) -> Result<String, String> {
         ) {
             return Ok(format!("infura:{height}"));
         }
-    }
     let body = curl_json(
         "https://sepolia.starkscan.co/rpc/v0_10/SN_SEPOLIA",
         r#"{"jsonrpc":"2.0","id":1,"method":"starknet_blockNumber","params":[]}"#,
@@ -1799,7 +1798,7 @@ fn openssl_scalar(path: &str) -> Result<[u8; 32], String> {
 }
 
 fn hex_decode(text: &str) -> Result<Vec<u8>, String> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return Err("hex".into());
     }
     let mut out = Vec::new();

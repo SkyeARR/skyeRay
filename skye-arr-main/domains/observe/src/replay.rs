@@ -300,9 +300,8 @@ impl VirtualPriceOracle {
         if !price.is_finite() || price <= 0.0 { return; }
         let key = format!("{}:{}", event.chain, mint);
         if !self.history.contains_key(&key) {
-            if self.history.len() >= self.max_assets {
-                if let Some(old) = self.order.pop_front() { self.history.remove(&old); }
-            }
+            if self.history.len() >= self.max_assets
+                && let Some(old) = self.order.pop_front() { self.history.remove(&old); }
             self.order.push_back(key.clone());
         }
         let values = self.history.entry(key).or_default();
@@ -508,9 +507,8 @@ impl<S: JournalSource, D: EventDecoder, J: AuditJournal> ReplayEngine<S, D, J> {
         if !options.epsilon.is_finite() || options.epsilon < 0.0
             || !options.risk_free_rate.is_finite() || options.trading_periods_per_year == 0
         { return Err(ReplayError::invalid("invalid replay numeric options")); }
-        if let (Some(since), Some(until)) = (options.since, options.until) {
-            if since > until { return Err(ReplayError::invalid("since must not exceed until")); }
-        }
+        if let (Some(since), Some(until)) = (options.since, options.until)
+            && since > until { return Err(ReplayError::invalid("since must not exceed until")); }
         if let Some(filter) = &options.type_filter { validate_identifier(filter, self.config.max_identifier_len)?; }
         if options.limit == Some(0) { return Err(ReplayError::invalid("limit must be positive")); }
         Ok(options)
@@ -599,9 +597,9 @@ fn event_from_value(raw: Value, max_id: usize) -> Result<ReplayEvent, ReplayErro
 fn validate_file_list(files: &mut [JournalFileMeta], config: &ReplayConfig) -> Result<(), ReplayError> {
     for file in files.iter() {
         validate_identifier(&file.id, config.max_identifier_len)?;
-        if let Some(end) = file.end_ts { if end < file.start_ts {
+        if let Some(end) = file.end_ts && end < file.start_ts {
             return Err(ReplayError::invalid("journal file metadata has inverted timestamps"));
-        }}
+        }
     }
     files.sort_by(|a, b| a.start_ts.cmp(&b.start_ts).then_with(|| a.id.cmp(&b.id)));
     Ok(())

@@ -65,3 +65,14 @@ fn dry_run_without_a_passphrase_does_not_broadcast() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("PASSPHRASE"), "{stderr}");
 }
+
+#[test]
+fn no_argument_desk_boots_and_exits_zero() {
+    let binary = env!("CARGO_BIN_EXE_skye");
+    let output = match Command::new(binary).output() {
+        Ok(output) => output,
+        Err(err) => fail(&err.to_string()),
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+}

@@ -12,6 +12,12 @@
   "components": [
     {
       "type": "library",
+      "name": "Inflector",
+      "version": "0.11.4",
+      "purl": "pkg:cargo/Inflector@0.11.4"
+    },
+    {
+      "type": "library",
       "name": "adapter-bundle",
       "version": "0.1.0",
       "purl": "pkg:cargo/adapter-bundle@0.1.0"
@@ -21,6 +27,12 @@
       "name": "adapter-ethereum",
       "version": "0.1.0",
       "purl": "pkg:cargo/adapter-ethereum@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "adapter-gather",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/adapter-gather@0.1.0"
     },
     {
       "type": "library",
@@ -42,6 +54,12 @@
     },
     {
       "type": "library",
+      "name": "adapter-monero",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/adapter-monero@0.1.0"
+    },
+    {
+      "type": "library",
       "name": "adapter-observe",
       "version": "0.1.0",
       "purl": "pkg:cargo/adapter-observe@0.1.0"
@@ -57,6 +75,12 @@
       "name": "adapter-rpc",
       "version": "0.1.0",
       "purl": "pkg:cargo/adapter-rpc@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "adapter-sdk",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/adapter-sdk@0.1.0"
     },
     {
       "type": "library",
@@ -84,15 +108,285 @@
     },
     {
       "type": "library",
+      "name": "adler2",
+      "version": "2.0.1",
+      "purl": "pkg:cargo/adler2@2.0.1"
+    },
+    {
+      "type": "library",
       "name": "aead",
       "version": "0.5.2",
       "purl": "pkg:cargo/aead@0.5.2"
     },
     {
       "type": "library",
+      "name": "agave-feature-set",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/agave-feature-set@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "agave-random",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/agave-random@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "agave-votor-messages",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/agave-votor-messages@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "ahash",
+      "version": "0.8.17",
+      "purl": "pkg:cargo/ahash@0.8.17"
+    },
+    {
+      "type": "library",
       "name": "aho-corasick",
       "version": "1.1.5",
       "purl": "pkg:cargo/aho-corasick@1.1.5"
+    },
+    {
+      "type": "library",
+      "name": "alloc-no-stdlib",
+      "version": "3.0.0",
+      "purl": "pkg:cargo/alloc-no-stdlib@3.0.0"
+    },
+    {
+      "type": "library",
+      "name": "alloc-stdlib",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/alloc-stdlib@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "allocator-api2",
+      "version": "0.2.22",
+      "purl": "pkg:cargo/allocator-api2@0.2.22"
+    },
+    {
+      "type": "library",
+      "name": "alloy",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-chains",
+      "version": "0.2.40",
+      "purl": "pkg:cargo/alloy-chains@0.2.40"
+    },
+    {
+      "type": "library",
+      "name": "alloy-consensus",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-consensus@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-consensus-any",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-consensus-any@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-contract",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-contract@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-core",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/alloy-core@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "alloy-dyn-abi",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/alloy-dyn-abi@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "alloy-eip2124",
+      "version": "0.2.0",
+      "purl": "pkg:cargo/alloy-eip2124@0.2.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-eip2930",
+      "version": "0.2.4",
+      "purl": "pkg:cargo/alloy-eip2930@0.2.4"
+    },
+    {
+      "type": "library",
+      "name": "alloy-eip7702",
+      "version": "0.6.4",
+      "purl": "pkg:cargo/alloy-eip7702@0.6.4"
+    },
+    {
+      "type": "library",
+      "name": "alloy-eip7928",
+      "version": "0.4.14",
+      "purl": "pkg:cargo/alloy-eip7928@0.4.14"
+    },
+    {
+      "type": "library",
+      "name": "alloy-eip8141",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/alloy-eip8141@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-eips",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-eips@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-ens",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-ens@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-json-abi",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/alloy-json-abi@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "alloy-json-rpc",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-json-rpc@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-network",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-network@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-network-primitives",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-network-primitives@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-primitives",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/alloy-primitives@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "alloy-provider",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-provider@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-rlp",
+      "version": "0.3.17",
+      "purl": "pkg:cargo/alloy-rlp@0.3.17"
+    },
+    {
+      "type": "library",
+      "name": "alloy-rlp-derive",
+      "version": "0.3.17",
+      "purl": "pkg:cargo/alloy-rlp-derive@0.3.17"
+    },
+    {
+      "type": "library",
+      "name": "alloy-rpc-client",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-rpc-client@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-rpc-types",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-rpc-types@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-rpc-types-any",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-rpc-types-any@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-rpc-types-eth",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-rpc-types-eth@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-serde",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-serde@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-signer",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-signer@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-sol-macro",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/alloy-sol-macro@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "alloy-sol-macro-expander",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/alloy-sol-macro-expander@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "alloy-sol-macro-input",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/alloy-sol-macro-input@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "alloy-sol-type-parser",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/alloy-sol-type-parser@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "alloy-sol-types",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/alloy-sol-types@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "alloy-transport",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-transport@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-transport-http",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-transport-http@2.9.0"
+    },
+    {
+      "type": "library",
+      "name": "alloy-trie",
+      "version": "0.9.9",
+      "purl": "pkg:cargo/alloy-trie@0.9.9"
+    },
+    {
+      "type": "library",
+      "name": "alloy-tx-macros",
+      "version": "2.9.0",
+      "purl": "pkg:cargo/alloy-tx-macros@2.9.0"
     },
     {
       "type": "library",
@@ -138,15 +432,171 @@
     },
     {
       "type": "library",
+      "name": "anza-blstrs",
+      "version": "0.7.1",
+      "purl": "pkg:cargo/anza-blstrs@0.7.1"
+    },
+    {
+      "type": "library",
+      "name": "ar_archive_writer",
+      "version": "0.5.1",
+      "purl": "pkg:cargo/ar_archive_writer@0.5.1"
+    },
+    {
+      "type": "library",
       "name": "argon2",
       "version": "0.5.3",
       "purl": "pkg:cargo/argon2@0.5.3"
     },
     {
       "type": "library",
+      "name": "ark-ff",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/ark-ff@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-ff",
+      "version": "0.4.2",
+      "purl": "pkg:cargo/ark-ff@0.4.2"
+    },
+    {
+      "type": "library",
+      "name": "ark-ff",
+      "version": "0.5.0",
+      "purl": "pkg:cargo/ark-ff@0.5.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-ff-asm",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/ark-ff-asm@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-ff-asm",
+      "version": "0.4.2",
+      "purl": "pkg:cargo/ark-ff-asm@0.4.2"
+    },
+    {
+      "type": "library",
+      "name": "ark-ff-asm",
+      "version": "0.5.0",
+      "purl": "pkg:cargo/ark-ff-asm@0.5.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-ff-macros",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/ark-ff-macros@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-ff-macros",
+      "version": "0.4.2",
+      "purl": "pkg:cargo/ark-ff-macros@0.4.2"
+    },
+    {
+      "type": "library",
+      "name": "ark-ff-macros",
+      "version": "0.5.0",
+      "purl": "pkg:cargo/ark-ff-macros@0.5.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-serialize",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/ark-serialize@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-serialize",
+      "version": "0.4.2",
+      "purl": "pkg:cargo/ark-serialize@0.4.2"
+    },
+    {
+      "type": "library",
+      "name": "ark-serialize",
+      "version": "0.5.0",
+      "purl": "pkg:cargo/ark-serialize@0.5.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-std",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/ark-std@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-std",
+      "version": "0.4.0",
+      "purl": "pkg:cargo/ark-std@0.4.0"
+    },
+    {
+      "type": "library",
+      "name": "ark-std",
+      "version": "0.5.0",
+      "purl": "pkg:cargo/ark-std@0.5.0"
+    },
+    {
+      "type": "library",
+      "name": "arrayref",
+      "version": "0.3.9",
+      "purl": "pkg:cargo/arrayref@0.3.9"
+    },
+    {
+      "type": "library",
+      "name": "arrayvec",
+      "version": "0.7.9",
+      "purl": "pkg:cargo/arrayvec@0.7.9"
+    },
+    {
+      "type": "library",
+      "name": "ascii",
+      "version": "0.9.3",
+      "purl": "pkg:cargo/ascii@0.9.3"
+    },
+    {
+      "type": "library",
+      "name": "async-compression",
+      "version": "0.4.54",
+      "purl": "pkg:cargo/async-compression@0.4.54"
+    },
+    {
+      "type": "library",
+      "name": "async-stream",
+      "version": "0.3.6",
+      "purl": "pkg:cargo/async-stream@0.3.6"
+    },
+    {
+      "type": "library",
+      "name": "async-stream-impl",
+      "version": "0.3.6",
+      "purl": "pkg:cargo/async-stream-impl@0.3.6"
+    },
+    {
+      "type": "library",
+      "name": "async-throttle-rs",
+      "version": "0.1.1",
+      "purl": "pkg:cargo/async-throttle-rs@0.1.1"
+    },
+    {
+      "type": "library",
       "name": "async-trait",
       "version": "0.1.92",
       "purl": "pkg:cargo/async-trait@0.1.92"
+    },
+    {
+      "type": "library",
+      "name": "atomic-waker",
+      "version": "1.1.2",
+      "purl": "pkg:cargo/atomic-waker@1.1.2"
+    },
+    {
+      "type": "library",
+      "name": "auto_impl",
+      "version": "1.4.0",
+      "purl": "pkg:cargo/auto_impl@1.4.0"
     },
     {
       "type": "library",
@@ -168,15 +618,117 @@
     },
     {
       "type": "library",
+      "name": "base16ct",
+      "version": "0.2.0",
+      "purl": "pkg:cargo/base16ct@0.2.0"
+    },
+    {
+      "type": "library",
+      "name": "base58-monero",
+      "version": "2.1.0",
+      "purl": "pkg:cargo/base58-monero@2.1.0"
+    },
+    {
+      "type": "library",
+      "name": "base58ck",
+      "version": "0.1.101",
+      "purl": "pkg:cargo/base58ck@0.1.101"
+    },
+    {
+      "type": "library",
+      "name": "base64",
+      "version": "0.13.1",
+      "purl": "pkg:cargo/base64@0.13.1"
+    },
+    {
+      "type": "library",
+      "name": "base64",
+      "version": "0.22.1",
+      "purl": "pkg:cargo/base64@0.22.1"
+    },
+    {
+      "type": "library",
+      "name": "base64",
+      "version": "0.23.1",
+      "purl": "pkg:cargo/base64@0.23.1"
+    },
+    {
+      "type": "library",
       "name": "base64ct",
       "version": "1.8.3",
       "purl": "pkg:cargo/base64ct@1.8.3"
     },
     {
       "type": "library",
+      "name": "bech32",
+      "version": "0.11.1",
+      "purl": "pkg:cargo/bech32@0.11.1"
+    },
+    {
+      "type": "library",
+      "name": "bincode",
+      "version": "1.3.3",
+      "purl": "pkg:cargo/bincode@1.3.3"
+    },
+    {
+      "type": "library",
+      "name": "bitcoin",
+      "version": "0.32.103",
+      "purl": "pkg:cargo/bitcoin@0.32.103"
+    },
+    {
+      "type": "library",
+      "name": "bitcoin-consensus-encoding",
+      "version": "1.3.0",
+      "purl": "pkg:cargo/bitcoin-consensus-encoding@1.3.0"
+    },
+    {
+      "type": "library",
+      "name": "bitcoin-internals",
+      "version": "0.7.0",
+      "purl": "pkg:cargo/bitcoin-internals@0.7.0"
+    },
+    {
+      "type": "library",
+      "name": "bitcoin-io",
+      "version": "0.1.101",
+      "purl": "pkg:cargo/bitcoin-io@0.1.101"
+    },
+    {
+      "type": "library",
+      "name": "bitcoin-units",
+      "version": "0.1.102",
+      "purl": "pkg:cargo/bitcoin-units@0.1.102"
+    },
+    {
+      "type": "library",
+      "name": "bitcoin_hashes",
+      "version": "0.14.101",
+      "purl": "pkg:cargo/bitcoin_hashes@0.14.101"
+    },
+    {
+      "type": "library",
+      "name": "bitcoincore-rpc",
+      "version": "0.19.0",
+      "purl": "pkg:cargo/bitcoincore-rpc@0.19.0"
+    },
+    {
+      "type": "library",
+      "name": "bitcoincore-rpc-json",
+      "version": "0.19.0",
+      "purl": "pkg:cargo/bitcoincore-rpc-json@0.19.0"
+    },
+    {
+      "type": "library",
       "name": "bitflags",
       "version": "2.13.2",
       "purl": "pkg:cargo/bitflags@2.13.2"
+    },
+    {
+      "type": "library",
+      "name": "bitvec",
+      "version": "1.1.1",
+      "purl": "pkg:cargo/bitvec@1.1.1"
     },
     {
       "type": "library",
@@ -192,9 +744,51 @@
     },
     {
       "type": "library",
+      "name": "block-buffer",
+      "version": "0.12.2",
+      "purl": "pkg:cargo/block-buffer@0.12.2"
+    },
+    {
+      "type": "library",
       "name": "block2",
       "version": "0.6.2",
       "purl": "pkg:cargo/block2@0.6.2"
+    },
+    {
+      "type": "library",
+      "name": "blst",
+      "version": "0.3.17",
+      "purl": "pkg:cargo/blst@0.3.17"
+    },
+    {
+      "type": "library",
+      "name": "borsh",
+      "version": "1.9.0",
+      "purl": "pkg:cargo/borsh@1.9.0"
+    },
+    {
+      "type": "library",
+      "name": "borsh-derive",
+      "version": "1.9.0",
+      "purl": "pkg:cargo/borsh-derive@1.9.0"
+    },
+    {
+      "type": "library",
+      "name": "brotli",
+      "version": "9.1.6",
+      "purl": "pkg:cargo/brotli@9.1.6"
+    },
+    {
+      "type": "library",
+      "name": "brotli-decompressor",
+      "version": "6.4.2",
+      "purl": "pkg:cargo/brotli-decompressor@6.4.2"
+    },
+    {
+      "type": "library",
+      "name": "bs58",
+      "version": "0.5.1",
+      "purl": "pkg:cargo/bs58@0.5.1"
     },
     {
       "type": "library",
@@ -204,9 +798,45 @@
     },
     {
       "type": "library",
+      "name": "bv",
+      "version": "0.11.1",
+      "purl": "pkg:cargo/bv@0.11.1"
+    },
+    {
+      "type": "library",
+      "name": "byte-slice-cast",
+      "version": "1.2.3",
+      "purl": "pkg:cargo/byte-slice-cast@1.2.3"
+    },
+    {
+      "type": "library",
+      "name": "bytemuck",
+      "version": "1.25.2",
+      "purl": "pkg:cargo/bytemuck@1.25.2"
+    },
+    {
+      "type": "library",
+      "name": "bytemuck_derive",
+      "version": "1.12.1",
+      "purl": "pkg:cargo/bytemuck_derive@1.12.1"
+    },
+    {
+      "type": "library",
+      "name": "byteorder",
+      "version": "1.5.1",
+      "purl": "pkg:cargo/byteorder@1.5.1"
+    },
+    {
+      "type": "library",
       "name": "bytes",
       "version": "1.12.2",
       "purl": "pkg:cargo/bytes@1.12.2"
+    },
+    {
+      "type": "library",
+      "name": "c-kzg",
+      "version": "2.1.8",
+      "purl": "pkg:cargo/c-kzg@2.1.8"
     },
     {
       "type": "library",
@@ -228,9 +858,21 @@
     },
     {
       "type": "library",
+      "name": "cfg_eval",
+      "version": "0.1.2",
+      "purl": "pkg:cargo/cfg_eval@0.1.2"
+    },
+    {
+      "type": "library",
       "name": "chacha20",
       "version": "0.9.1",
       "purl": "pkg:cargo/chacha20@0.9.1"
+    },
+    {
+      "type": "library",
+      "name": "chacha20",
+      "version": "0.10.2",
+      "purl": "pkg:cargo/chacha20@0.10.2"
     },
     {
       "type": "library",
@@ -247,8 +889,8 @@
     {
       "type": "library",
       "name": "chrono",
-      "version": "0.4.45",
-      "purl": "pkg:cargo/chrono@0.4.45"
+      "version": "0.4.46",
+      "purl": "pkg:cargo/chrono@0.4.46"
     },
     {
       "type": "library",
@@ -294,9 +936,81 @@
     },
     {
       "type": "library",
+      "name": "combine",
+      "version": "3.8.1",
+      "purl": "pkg:cargo/combine@3.8.1"
+    },
+    {
+      "type": "library",
+      "name": "compression-codecs",
+      "version": "0.4.49",
+      "purl": "pkg:cargo/compression-codecs@0.4.49"
+    },
+    {
+      "type": "library",
+      "name": "compression-core",
+      "version": "0.4.34",
+      "purl": "pkg:cargo/compression-core@0.4.34"
+    },
+    {
+      "type": "library",
+      "name": "console",
+      "version": "0.16.8",
+      "purl": "pkg:cargo/console@0.16.8"
+    },
+    {
+      "type": "library",
+      "name": "const-hex",
+      "version": "1.20.0",
+      "purl": "pkg:cargo/const-hex@1.20.0"
+    },
+    {
+      "type": "library",
       "name": "const-oid",
       "version": "0.9.6",
       "purl": "pkg:cargo/const-oid@0.9.6"
+    },
+    {
+      "type": "library",
+      "name": "const-oid",
+      "version": "0.10.3",
+      "purl": "pkg:cargo/const-oid@0.10.3"
+    },
+    {
+      "type": "library",
+      "name": "const-random",
+      "version": "0.1.20",
+      "purl": "pkg:cargo/const-random@0.1.20"
+    },
+    {
+      "type": "library",
+      "name": "const-random-macro",
+      "version": "0.1.18",
+      "purl": "pkg:cargo/const-random-macro@0.1.18"
+    },
+    {
+      "type": "library",
+      "name": "const_format",
+      "version": "0.2.37",
+      "purl": "pkg:cargo/const_format@0.2.37"
+    },
+    {
+      "type": "library",
+      "name": "const_format_proc_macros",
+      "version": "0.2.37",
+      "purl": "pkg:cargo/const_format_proc_macros@0.2.37"
+    },
+    {
+      "type": "library",
+      "name": "convert_case",
+      "version": "0.10.0",
+      "purl": "pkg:cargo/convert_case@0.10.0"
+    },
+    {
+      "type": "library",
+      "name": "core-foundation",
+      "version": "0.10.1",
+      "purl": "pkg:cargo/core-foundation@0.10.1"
     },
     {
       "type": "library",
@@ -312,6 +1026,48 @@
     },
     {
       "type": "library",
+      "name": "cpufeatures",
+      "version": "0.3.2",
+      "purl": "pkg:cargo/cpufeatures@0.3.2"
+    },
+    {
+      "type": "library",
+      "name": "crc",
+      "version": "3.4.0",
+      "purl": "pkg:cargo/crc@3.4.0"
+    },
+    {
+      "type": "library",
+      "name": "crc-catalog",
+      "version": "2.5.0",
+      "purl": "pkg:cargo/crc-catalog@2.5.0"
+    },
+    {
+      "type": "library",
+      "name": "crc32fast",
+      "version": "1.5.6",
+      "purl": "pkg:cargo/crc32fast@1.5.6"
+    },
+    {
+      "type": "library",
+      "name": "cross-arb",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/cross-arb@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "crossbeam",
+      "version": "0.8.5",
+      "purl": "pkg:cargo/crossbeam@0.8.5"
+    },
+    {
+      "type": "library",
+      "name": "crossbeam-channel",
+      "version": "0.5.17",
+      "purl": "pkg:cargo/crossbeam-channel@0.5.17"
+    },
+    {
+      "type": "library",
       "name": "crossbeam-deque",
       "version": "0.8.8",
       "purl": "pkg:cargo/crossbeam-deque@0.8.8"
@@ -324,15 +1080,45 @@
     },
     {
       "type": "library",
+      "name": "crossbeam-queue",
+      "version": "0.3.14",
+      "purl": "pkg:cargo/crossbeam-queue@0.3.14"
+    },
+    {
+      "type": "library",
+      "name": "crossbeam-skiplist",
+      "version": "0.1.3",
+      "purl": "pkg:cargo/crossbeam-skiplist@0.1.3"
+    },
+    {
+      "type": "library",
       "name": "crossbeam-utils",
       "version": "0.8.23",
       "purl": "pkg:cargo/crossbeam-utils@0.8.23"
     },
     {
       "type": "library",
+      "name": "crunchy",
+      "version": "0.2.4",
+      "purl": "pkg:cargo/crunchy@0.2.4"
+    },
+    {
+      "type": "library",
+      "name": "crypto-bigint",
+      "version": "0.5.5",
+      "purl": "pkg:cargo/crypto-bigint@0.5.5"
+    },
+    {
+      "type": "library",
       "name": "crypto-common",
       "version": "0.1.7",
       "purl": "pkg:cargo/crypto-common@0.1.7"
+    },
+    {
+      "type": "library",
+      "name": "crypto-common",
+      "version": "0.2.2",
+      "purl": "pkg:cargo/crypto-common@0.2.2"
     },
     {
       "type": "library",
@@ -348,9 +1134,75 @@
     },
     {
       "type": "library",
+      "name": "curve25519-dalek",
+      "version": "5.1.0",
+      "purl": "pkg:cargo/curve25519-dalek@5.1.0"
+    },
+    {
+      "type": "library",
       "name": "curve25519-dalek-derive",
       "version": "0.1.1",
       "purl": "pkg:cargo/curve25519-dalek-derive@0.1.1"
+    },
+    {
+      "type": "library",
+      "name": "darling",
+      "version": "0.21.3",
+      "purl": "pkg:cargo/darling@0.21.3"
+    },
+    {
+      "type": "library",
+      "name": "darling",
+      "version": "0.23.0",
+      "purl": "pkg:cargo/darling@0.23.0"
+    },
+    {
+      "type": "library",
+      "name": "darling",
+      "version": "0.24.1",
+      "purl": "pkg:cargo/darling@0.24.1"
+    },
+    {
+      "type": "library",
+      "name": "darling_core",
+      "version": "0.21.3",
+      "purl": "pkg:cargo/darling_core@0.21.3"
+    },
+    {
+      "type": "library",
+      "name": "darling_core",
+      "version": "0.23.0",
+      "purl": "pkg:cargo/darling_core@0.23.0"
+    },
+    {
+      "type": "library",
+      "name": "darling_core",
+      "version": "0.24.1",
+      "purl": "pkg:cargo/darling_core@0.24.1"
+    },
+    {
+      "type": "library",
+      "name": "darling_macro",
+      "version": "0.21.3",
+      "purl": "pkg:cargo/darling_macro@0.21.3"
+    },
+    {
+      "type": "library",
+      "name": "darling_macro",
+      "version": "0.23.0",
+      "purl": "pkg:cargo/darling_macro@0.23.0"
+    },
+    {
+      "type": "library",
+      "name": "darling_macro",
+      "version": "0.24.1",
+      "purl": "pkg:cargo/darling_macro@0.24.1"
+    },
+    {
+      "type": "library",
+      "name": "dashmap",
+      "version": "6.2.1",
+      "purl": "pkg:cargo/dashmap@6.2.1"
     },
     {
       "type": "library",
@@ -360,15 +1212,57 @@
     },
     {
       "type": "library",
+      "name": "deranged",
+      "version": "0.5.9",
+      "purl": "pkg:cargo/deranged@0.5.9"
+    },
+    {
+      "type": "library",
+      "name": "derivative",
+      "version": "2.2.0",
+      "purl": "pkg:cargo/derivative@2.2.0"
+    },
+    {
+      "type": "library",
+      "name": "derive_more",
+      "version": "2.1.1",
+      "purl": "pkg:cargo/derive_more@2.1.1"
+    },
+    {
+      "type": "library",
+      "name": "derive_more-impl",
+      "version": "2.1.1",
+      "purl": "pkg:cargo/derive_more-impl@2.1.1"
+    },
+    {
+      "type": "library",
+      "name": "digest",
+      "version": "0.9.0",
+      "purl": "pkg:cargo/digest@0.9.0"
+    },
+    {
+      "type": "library",
       "name": "digest",
       "version": "0.10.7",
       "purl": "pkg:cargo/digest@0.10.7"
     },
     {
       "type": "library",
+      "name": "digest",
+      "version": "0.11.3",
+      "purl": "pkg:cargo/digest@0.11.3"
+    },
+    {
+      "type": "library",
       "name": "dispatch2",
       "version": "0.3.1",
       "purl": "pkg:cargo/dispatch2@0.3.1"
+    },
+    {
+      "type": "library",
+      "name": "displaydoc",
+      "version": "0.2.7",
+      "purl": "pkg:cargo/displaydoc@0.2.7"
     },
     {
       "type": "library",
@@ -444,6 +1338,18 @@
     },
     {
       "type": "library",
+      "name": "dyn-clone",
+      "version": "1.0.20",
+      "purl": "pkg:cargo/dyn-clone@1.0.20"
+    },
+    {
+      "type": "library",
+      "name": "ecdsa",
+      "version": "0.16.9",
+      "purl": "pkg:cargo/ecdsa@0.16.9"
+    },
+    {
+      "type": "library",
       "name": "ed25519",
       "version": "2.2.3",
       "purl": "pkg:cargo/ed25519@2.2.3"
@@ -456,9 +1362,39 @@
     },
     {
       "type": "library",
+      "name": "educe",
+      "version": "0.6.0",
+      "purl": "pkg:cargo/educe@0.6.0"
+    },
+    {
+      "type": "library",
       "name": "either",
       "version": "1.19.0",
       "purl": "pkg:cargo/either@1.19.0"
+    },
+    {
+      "type": "library",
+      "name": "elliptic-curve",
+      "version": "0.13.8",
+      "purl": "pkg:cargo/elliptic-curve@0.13.8"
+    },
+    {
+      "type": "library",
+      "name": "encode_unicode",
+      "version": "1.0.0",
+      "purl": "pkg:cargo/encode_unicode@1.0.0"
+    },
+    {
+      "type": "library",
+      "name": "enum-ordinalize",
+      "version": "4.3.2",
+      "purl": "pkg:cargo/enum-ordinalize@4.3.2"
+    },
+    {
+      "type": "library",
+      "name": "enum-ordinalize-derive",
+      "version": "4.3.2",
+      "purl": "pkg:cargo/enum-ordinalize-derive@4.3.2"
     },
     {
       "type": "library",
@@ -474,6 +1410,12 @@
     },
     {
       "type": "library",
+      "name": "equivalent",
+      "version": "1.0.3",
+      "purl": "pkg:cargo/equivalent@1.0.3"
+    },
+    {
+      "type": "library",
       "name": "errno",
       "version": "0.3.15",
       "purl": "pkg:cargo/errno@0.3.15"
@@ -486,9 +1428,45 @@
     },
     {
       "type": "library",
+      "name": "fastrlp",
+      "version": "0.3.1",
+      "purl": "pkg:cargo/fastrlp@0.3.1"
+    },
+    {
+      "type": "library",
+      "name": "fastrlp",
+      "version": "0.4.0",
+      "purl": "pkg:cargo/fastrlp@0.4.0"
+    },
+    {
+      "type": "library",
+      "name": "feature-probe",
+      "version": "0.1.1",
+      "purl": "pkg:cargo/feature-probe@0.1.1"
+    },
+    {
+      "type": "library",
+      "name": "ff",
+      "version": "0.13.1",
+      "purl": "pkg:cargo/ff@0.13.1"
+    },
+    {
+      "type": "library",
       "name": "fiat-crypto",
       "version": "0.2.9",
       "purl": "pkg:cargo/fiat-crypto@0.2.9"
+    },
+    {
+      "type": "library",
+      "name": "fiat-crypto",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/fiat-crypto@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "financial_types",
+      "version": "0.3.4",
+      "purl": "pkg:cargo/financial_types@0.3.4"
     },
     {
       "type": "library",
@@ -499,8 +1477,86 @@
     {
       "type": "library",
       "name": "fips204",
-      "version": "0.5.0",
-      "purl": "pkg:cargo/fips204@0.5.0"
+      "version": "0.5.1",
+      "purl": "pkg:cargo/fips204@0.5.1"
+    },
+    {
+      "type": "library",
+      "name": "five8",
+      "version": "1.0.0",
+      "purl": "pkg:cargo/five8@1.0.0"
+    },
+    {
+      "type": "library",
+      "name": "five8_const",
+      "version": "1.0.0",
+      "purl": "pkg:cargo/five8_const@1.0.0"
+    },
+    {
+      "type": "library",
+      "name": "five8_core",
+      "version": "1.0.0",
+      "purl": "pkg:cargo/five8_core@1.0.0"
+    },
+    {
+      "type": "library",
+      "name": "fix44",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/fix44@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "fix_codegen",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/fix_codegen@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "fixed-cache",
+      "version": "0.1.11",
+      "purl": "pkg:cargo/fixed-cache@0.1.11"
+    },
+    {
+      "type": "library",
+      "name": "fixed-hash",
+      "version": "0.8.0",
+      "purl": "pkg:cargo/fixed-hash@0.8.0"
+    },
+    {
+      "type": "library",
+      "name": "flate2",
+      "version": "1.1.11",
+      "purl": "pkg:cargo/flate2@1.1.11"
+    },
+    {
+      "type": "library",
+      "name": "flurry",
+      "version": "0.5.2",
+      "purl": "pkg:cargo/flurry@0.5.2"
+    },
+    {
+      "type": "library",
+      "name": "fnv",
+      "version": "1.0.7",
+      "purl": "pkg:cargo/fnv@1.0.7"
+    },
+    {
+      "type": "library",
+      "name": "foldhash",
+      "version": "0.1.5",
+      "purl": "pkg:cargo/foldhash@0.1.5"
+    },
+    {
+      "type": "library",
+      "name": "foldhash",
+      "version": "0.2.0",
+      "purl": "pkg:cargo/foldhash@0.2.0"
+    },
+    {
+      "type": "library",
+      "name": "form_urlencoded",
+      "version": "1.2.3",
+      "purl": "pkg:cargo/form_urlencoded@1.2.3"
     },
     {
       "type": "library",
@@ -516,9 +1572,51 @@
     },
     {
       "type": "library",
+      "name": "funty",
+      "version": "2.0.0",
+      "purl": "pkg:cargo/funty@2.0.0"
+    },
+    {
+      "type": "library",
+      "name": "futures",
+      "version": "0.3.34",
+      "purl": "pkg:cargo/futures@0.3.34"
+    },
+    {
+      "type": "library",
+      "name": "futures-channel",
+      "version": "0.3.34",
+      "purl": "pkg:cargo/futures-channel@0.3.34"
+    },
+    {
+      "type": "library",
       "name": "futures-core",
       "version": "0.3.34",
       "purl": "pkg:cargo/futures-core@0.3.34"
+    },
+    {
+      "type": "library",
+      "name": "futures-executor",
+      "version": "0.3.34",
+      "purl": "pkg:cargo/futures-executor@0.3.34"
+    },
+    {
+      "type": "library",
+      "name": "futures-io",
+      "version": "0.3.34",
+      "purl": "pkg:cargo/futures-io@0.3.34"
+    },
+    {
+      "type": "library",
+      "name": "futures-macro",
+      "version": "0.3.34",
+      "purl": "pkg:cargo/futures-macro@0.3.34"
+    },
+    {
+      "type": "library",
+      "name": "futures-sink",
+      "version": "0.3.34",
+      "purl": "pkg:cargo/futures-sink@0.3.34"
     },
     {
       "type": "library",
@@ -531,6 +1629,12 @@
       "name": "futures-util",
       "version": "0.3.34",
       "purl": "pkg:cargo/futures-util@0.3.34"
+    },
+    {
+      "type": "library",
+      "name": "futures-utils-wasm",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/futures-utils-wasm@0.1.0"
     },
     {
       "type": "library",
@@ -547,8 +1651,62 @@
     {
       "type": "library",
       "name": "getrandom",
+      "version": "0.3.4",
+      "purl": "pkg:cargo/getrandom@0.3.4"
+    },
+    {
+      "type": "library",
+      "name": "getrandom",
       "version": "0.4.4",
       "purl": "pkg:cargo/getrandom@0.4.4"
+    },
+    {
+      "type": "library",
+      "name": "glob",
+      "version": "0.3.4",
+      "purl": "pkg:cargo/glob@0.3.4"
+    },
+    {
+      "type": "library",
+      "name": "group",
+      "version": "0.13.0",
+      "purl": "pkg:cargo/group@0.13.0"
+    },
+    {
+      "type": "library",
+      "name": "hash32",
+      "version": "0.3.1",
+      "purl": "pkg:cargo/hash32@0.3.1"
+    },
+    {
+      "type": "library",
+      "name": "hashbrown",
+      "version": "0.12.3",
+      "purl": "pkg:cargo/hashbrown@0.12.3"
+    },
+    {
+      "type": "library",
+      "name": "hashbrown",
+      "version": "0.14.5",
+      "purl": "pkg:cargo/hashbrown@0.14.5"
+    },
+    {
+      "type": "library",
+      "name": "hashbrown",
+      "version": "0.15.5",
+      "purl": "pkg:cargo/hashbrown@0.15.5"
+    },
+    {
+      "type": "library",
+      "name": "hashbrown",
+      "version": "0.16.1",
+      "purl": "pkg:cargo/hashbrown@0.16.1"
+    },
+    {
+      "type": "library",
+      "name": "hashbrown",
+      "version": "0.17.2",
+      "purl": "pkg:cargo/hashbrown@0.17.2"
     },
     {
       "type": "library",
@@ -558,9 +1716,93 @@
     },
     {
       "type": "library",
+      "name": "hermit-abi",
+      "version": "0.5.3",
+      "purl": "pkg:cargo/hermit-abi@0.5.3"
+    },
+    {
+      "type": "library",
       "name": "hex",
       "version": "0.4.3",
       "purl": "pkg:cargo/hex@0.4.3"
+    },
+    {
+      "type": "library",
+      "name": "hex-conservative",
+      "version": "0.2.3",
+      "purl": "pkg:cargo/hex-conservative@0.2.3"
+    },
+    {
+      "type": "library",
+      "name": "hex-conservative",
+      "version": "1.3.0",
+      "purl": "pkg:cargo/hex-conservative@1.3.0"
+    },
+    {
+      "type": "library",
+      "name": "hex-literal",
+      "version": "1.1.0",
+      "purl": "pkg:cargo/hex-literal@1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "hex_lit",
+      "version": "0.1.1",
+      "purl": "pkg:cargo/hex_lit@0.1.1"
+    },
+    {
+      "type": "library",
+      "name": "hmac",
+      "version": "0.12.1",
+      "purl": "pkg:cargo/hmac@0.12.1"
+    },
+    {
+      "type": "library",
+      "name": "http",
+      "version": "1.6.0",
+      "purl": "pkg:cargo/http@1.6.0"
+    },
+    {
+      "type": "library",
+      "name": "http-body",
+      "version": "1.1.0",
+      "purl": "pkg:cargo/http-body@1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "http-body-util",
+      "version": "0.1.5",
+      "purl": "pkg:cargo/http-body-util@0.1.5"
+    },
+    {
+      "type": "library",
+      "name": "httparse",
+      "version": "1.10.1",
+      "purl": "pkg:cargo/httparse@1.10.1"
+    },
+    {
+      "type": "library",
+      "name": "hybrid-array",
+      "version": "0.4.16",
+      "purl": "pkg:cargo/hybrid-array@0.4.16"
+    },
+    {
+      "type": "library",
+      "name": "hyper",
+      "version": "1.13.1",
+      "purl": "pkg:cargo/hyper@1.13.1"
+    },
+    {
+      "type": "library",
+      "name": "hyper-rustls",
+      "version": "0.27.11",
+      "purl": "pkg:cargo/hyper-rustls@0.27.11"
+    },
+    {
+      "type": "library",
+      "name": "hyper-util",
+      "version": "0.1.22",
+      "purl": "pkg:cargo/hyper-util@0.1.22"
     },
     {
       "type": "library",
@@ -576,6 +1818,96 @@
     },
     {
       "type": "library",
+      "name": "icu_collections",
+      "version": "2.1.1",
+      "purl": "pkg:cargo/icu_collections@2.1.1"
+    },
+    {
+      "type": "library",
+      "name": "icu_locale_core",
+      "version": "2.1.1",
+      "purl": "pkg:cargo/icu_locale_core@2.1.1"
+    },
+    {
+      "type": "library",
+      "name": "icu_normalizer",
+      "version": "2.1.1",
+      "purl": "pkg:cargo/icu_normalizer@2.1.1"
+    },
+    {
+      "type": "library",
+      "name": "icu_normalizer_data",
+      "version": "2.1.1",
+      "purl": "pkg:cargo/icu_normalizer_data@2.1.1"
+    },
+    {
+      "type": "library",
+      "name": "icu_properties",
+      "version": "2.1.2",
+      "purl": "pkg:cargo/icu_properties@2.1.2"
+    },
+    {
+      "type": "library",
+      "name": "icu_properties_data",
+      "version": "2.1.2",
+      "purl": "pkg:cargo/icu_properties_data@2.1.2"
+    },
+    {
+      "type": "library",
+      "name": "icu_provider",
+      "version": "2.1.1",
+      "purl": "pkg:cargo/icu_provider@2.1.1"
+    },
+    {
+      "type": "library",
+      "name": "ident_case",
+      "version": "1.0.1",
+      "purl": "pkg:cargo/ident_case@1.0.1"
+    },
+    {
+      "type": "library",
+      "name": "idna",
+      "version": "1.1.0",
+      "purl": "pkg:cargo/idna@1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "idna_adapter",
+      "version": "1.2.1",
+      "purl": "pkg:cargo/idna_adapter@1.2.1"
+    },
+    {
+      "type": "library",
+      "name": "impl-codec",
+      "version": "0.6.0",
+      "purl": "pkg:cargo/impl-codec@0.6.0"
+    },
+    {
+      "type": "library",
+      "name": "impl-trait-for-tuples",
+      "version": "0.2.3",
+      "purl": "pkg:cargo/impl-trait-for-tuples@0.2.3"
+    },
+    {
+      "type": "library",
+      "name": "indexmap",
+      "version": "1.9.3",
+      "purl": "pkg:cargo/indexmap@1.9.3"
+    },
+    {
+      "type": "library",
+      "name": "indexmap",
+      "version": "2.15.0",
+      "purl": "pkg:cargo/indexmap@2.15.0"
+    },
+    {
+      "type": "library",
+      "name": "indicatif",
+      "version": "0.18.6",
+      "purl": "pkg:cargo/indicatif@0.18.6"
+    },
+    {
+      "type": "library",
       "name": "inout",
       "version": "0.1.4",
       "purl": "pkg:cargo/inout@0.1.4"
@@ -588,15 +1920,87 @@
     },
     {
       "type": "library",
+      "name": "ipnet",
+      "version": "2.12.3",
+      "purl": "pkg:cargo/ipnet@2.12.3"
+    },
+    {
+      "type": "library",
       "name": "is_terminal_polyfill",
       "version": "1.70.2",
       "purl": "pkg:cargo/is_terminal_polyfill@1.70.2"
     },
     {
       "type": "library",
+      "name": "itertools",
+      "version": "0.10.5",
+      "purl": "pkg:cargo/itertools@0.10.5"
+    },
+    {
+      "type": "library",
+      "name": "itertools",
+      "version": "0.13.0",
+      "purl": "pkg:cargo/itertools@0.13.0"
+    },
+    {
+      "type": "library",
+      "name": "itertools",
+      "version": "0.14.0",
+      "purl": "pkg:cargo/itertools@0.14.0"
+    },
+    {
+      "type": "library",
+      "name": "itertools",
+      "version": "0.15.0",
+      "purl": "pkg:cargo/itertools@0.15.0"
+    },
+    {
+      "type": "library",
       "name": "itoa",
       "version": "1.0.19",
       "purl": "pkg:cargo/itoa@1.0.19"
+    },
+    {
+      "type": "library",
+      "name": "jiff",
+      "version": "1.1.1",
+      "purl": "pkg:cargo/jiff@1.1.1"
+    },
+    {
+      "type": "library",
+      "name": "jiff-core",
+      "version": "1.1.1",
+      "purl": "pkg:cargo/jiff-core@1.1.1"
+    },
+    {
+      "type": "library",
+      "name": "jiff-static",
+      "version": "1.1.1",
+      "purl": "pkg:cargo/jiff-static@1.1.1"
+    },
+    {
+      "type": "library",
+      "name": "jni",
+      "version": "0.22.5",
+      "purl": "pkg:cargo/jni@0.22.5"
+    },
+    {
+      "type": "library",
+      "name": "jni-macros",
+      "version": "0.22.5",
+      "purl": "pkg:cargo/jni-macros@0.22.5"
+    },
+    {
+      "type": "library",
+      "name": "jni-sys",
+      "version": "0.4.1",
+      "purl": "pkg:cargo/jni-sys@0.4.1"
+    },
+    {
+      "type": "library",
+      "name": "jni-sys-macros",
+      "version": "0.4.1",
+      "purl": "pkg:cargo/jni-sys-macros@0.4.1"
     },
     {
       "type": "library",
@@ -612,9 +2016,51 @@
     },
     {
       "type": "library",
+      "name": "jsonrpc",
+      "version": "0.18.0",
+      "purl": "pkg:cargo/jsonrpc@0.18.0"
+    },
+    {
+      "type": "library",
+      "name": "jsonrpc-core",
+      "version": "18.0.0",
+      "purl": "pkg:cargo/jsonrpc-core@18.0.0"
+    },
+    {
+      "type": "library",
+      "name": "k256",
+      "version": "0.13.4",
+      "purl": "pkg:cargo/k256@0.13.4"
+    },
+    {
+      "type": "library",
       "name": "keccak",
       "version": "0.1.6",
       "purl": "pkg:cargo/keccak@0.1.6"
+    },
+    {
+      "type": "library",
+      "name": "keccak",
+      "version": "0.2.2",
+      "purl": "pkg:cargo/keccak@0.2.2"
+    },
+    {
+      "type": "library",
+      "name": "keccak-asm",
+      "version": "0.1.8",
+      "purl": "pkg:cargo/keccak-asm@0.1.8"
+    },
+    {
+      "type": "library",
+      "name": "konst",
+      "version": "0.2.20",
+      "purl": "pkg:cargo/konst@0.2.20"
+    },
+    {
+      "type": "library",
+      "name": "konst_macro_rules",
+      "version": "0.2.19",
+      "purl": "pkg:cargo/konst_macro_rules@0.2.19"
     },
     {
       "type": "library",
@@ -630,9 +2076,21 @@
     },
     {
       "type": "library",
+      "name": "lazy_static",
+      "version": "1.5.1",
+      "purl": "pkg:cargo/lazy_static@1.5.1"
+    },
+    {
+      "type": "library",
       "name": "libc",
       "version": "0.2.191",
       "purl": "pkg:cargo/libc@0.2.191"
+    },
+    {
+      "type": "library",
+      "name": "libm",
+      "version": "0.2.16",
+      "purl": "pkg:cargo/libm@0.2.16"
     },
     {
       "type": "library",
@@ -648,9 +2106,45 @@
     },
     {
       "type": "library",
+      "name": "litemap",
+      "version": "0.8.3",
+      "purl": "pkg:cargo/litemap@0.8.3"
+    },
+    {
+      "type": "library",
+      "name": "lock_api",
+      "version": "0.4.14",
+      "purl": "pkg:cargo/lock_api@0.4.14"
+    },
+    {
+      "type": "library",
       "name": "log",
       "version": "0.4.35",
       "purl": "pkg:cargo/log@0.4.35"
+    },
+    {
+      "type": "library",
+      "name": "lru",
+      "version": "0.18.5",
+      "purl": "pkg:cargo/lru@0.18.5"
+    },
+    {
+      "type": "library",
+      "name": "lru-slab",
+      "version": "0.1.3",
+      "purl": "pkg:cargo/lru-slab@0.1.3"
+    },
+    {
+      "type": "library",
+      "name": "macro-string",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/macro-string@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "market-maker-rs",
+      "version": "0.10.0",
+      "purl": "pkg:cargo/market-maker-rs@0.10.0"
     },
     {
       "type": "library",
@@ -666,6 +2160,18 @@
     },
     {
       "type": "library",
+      "name": "miniz_oxide",
+      "version": "0.9.1",
+      "purl": "pkg:cargo/miniz_oxide@0.9.1"
+    },
+    {
+      "type": "library",
+      "name": "minreq",
+      "version": "2.14.1",
+      "purl": "pkg:cargo/minreq@2.14.1"
+    },
+    {
+      "type": "library",
       "name": "mio",
       "version": "1.2.5",
       "purl": "pkg:cargo/mio@1.2.5"
@@ -678,15 +2184,99 @@
     },
     {
       "type": "library",
+      "name": "monero",
+      "version": "0.22.1",
+      "purl": "pkg:cargo/monero@0.22.1"
+    },
+    {
+      "type": "library",
+      "name": "monero-clsag",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/monero-clsag@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "monero-ed25519",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/monero-ed25519@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "monero-io",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/monero-io@0.1.0"
+    },
+    {
+      "type": "library",
       "name": "nix",
       "version": "0.32.0",
       "purl": "pkg:cargo/nix@0.32.0"
     },
     {
       "type": "library",
+      "name": "nu-ansi-term",
+      "version": "0.50.3",
+      "purl": "pkg:cargo/nu-ansi-term@0.50.3"
+    },
+    {
+      "type": "library",
+      "name": "num-bigint",
+      "version": "0.4.8",
+      "purl": "pkg:cargo/num-bigint@0.4.8"
+    },
+    {
+      "type": "library",
+      "name": "num-conv",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/num-conv@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "num-derive",
+      "version": "0.4.2",
+      "purl": "pkg:cargo/num-derive@0.4.2"
+    },
+    {
+      "type": "library",
+      "name": "num-derive",
+      "version": "0.5.1",
+      "purl": "pkg:cargo/num-derive@0.5.1"
+    },
+    {
+      "type": "library",
+      "name": "num-integer",
+      "version": "0.1.47",
+      "purl": "pkg:cargo/num-integer@0.1.47"
+    },
+    {
+      "type": "library",
       "name": "num-traits",
       "version": "0.2.19",
       "purl": "pkg:cargo/num-traits@0.2.19"
+    },
+    {
+      "type": "library",
+      "name": "num_cpus",
+      "version": "1.17.0",
+      "purl": "pkg:cargo/num_cpus@1.17.0"
+    },
+    {
+      "type": "library",
+      "name": "num_enum",
+      "version": "0.7.6",
+      "purl": "pkg:cargo/num_enum@0.7.6"
+    },
+    {
+      "type": "library",
+      "name": "num_enum_derive",
+      "version": "0.7.6",
+      "purl": "pkg:cargo/num_enum_derive@0.7.6"
+    },
+    {
+      "type": "library",
+      "name": "nybbles",
+      "version": "0.4.7",
+      "purl": "pkg:cargo/nybbles@0.4.7"
     },
     {
       "type": "library",
@@ -699,6 +2289,12 @@
       "name": "objc2-encode",
       "version": "4.1.0",
       "purl": "pkg:cargo/objc2-encode@4.1.0"
+    },
+    {
+      "type": "library",
+      "name": "object",
+      "version": "0.37.3",
+      "purl": "pkg:cargo/object@0.37.3"
     },
     {
       "type": "library",
@@ -720,15 +2316,117 @@
     },
     {
       "type": "library",
+      "name": "openssl-probe",
+      "version": "0.2.2",
+      "purl": "pkg:cargo/openssl-probe@0.2.2"
+    },
+    {
+      "type": "library",
+      "name": "orderbook-rs",
+      "version": "0.15.1",
+      "purl": "pkg:cargo/orderbook-rs@0.15.1"
+    },
+    {
+      "type": "library",
+      "name": "pairing",
+      "version": "0.23.0",
+      "purl": "pkg:cargo/pairing@0.23.0"
+    },
+    {
+      "type": "library",
+      "name": "parity-scale-codec",
+      "version": "3.8.0",
+      "purl": "pkg:cargo/parity-scale-codec@3.8.0"
+    },
+    {
+      "type": "library",
+      "name": "parity-scale-codec-derive",
+      "version": "3.8.0",
+      "purl": "pkg:cargo/parity-scale-codec-derive@3.8.0"
+    },
+    {
+      "type": "library",
+      "name": "parking_lot",
+      "version": "0.12.5",
+      "purl": "pkg:cargo/parking_lot@0.12.5"
+    },
+    {
+      "type": "library",
+      "name": "parking_lot_core",
+      "version": "0.9.12",
+      "purl": "pkg:cargo/parking_lot_core@0.9.12"
+    },
+    {
+      "type": "library",
       "name": "password-hash",
       "version": "0.5.0",
       "purl": "pkg:cargo/password-hash@0.5.0"
     },
     {
       "type": "library",
+      "name": "paste",
+      "version": "1.0.15",
+      "purl": "pkg:cargo/paste@1.0.15"
+    },
+    {
+      "type": "library",
+      "name": "pastey",
+      "version": "0.2.3",
+      "purl": "pkg:cargo/pastey@0.2.3"
+    },
+    {
+      "type": "library",
+      "name": "pbkdf2",
+      "version": "0.11.0",
+      "purl": "pkg:cargo/pbkdf2@0.11.0"
+    },
+    {
+      "type": "library",
+      "name": "percent-encoding",
+      "version": "2.3.2",
+      "purl": "pkg:cargo/percent-encoding@2.3.2"
+    },
+    {
+      "type": "library",
+      "name": "pest",
+      "version": "2.9.5",
+      "purl": "pkg:cargo/pest@2.9.5"
+    },
+    {
+      "type": "library",
+      "name": "pest_stack_guard",
+      "version": "1.0.1",
+      "purl": "pkg:cargo/pest_stack_guard@1.0.1"
+    },
+    {
+      "type": "library",
+      "name": "phf",
+      "version": "0.14.0",
+      "purl": "pkg:cargo/phf@0.14.0"
+    },
+    {
+      "type": "library",
+      "name": "phf_shared",
+      "version": "0.14.0",
+      "purl": "pkg:cargo/phf_shared@0.14.0"
+    },
+    {
+      "type": "library",
+      "name": "pin-project",
+      "version": "1.2.0",
+      "purl": "pkg:cargo/pin-project@1.2.0"
+    },
+    {
+      "type": "library",
+      "name": "pin-project-internal",
+      "version": "1.2.0",
+      "purl": "pkg:cargo/pin-project-internal@1.2.0"
+    },
+    {
+      "type": "library",
       "name": "pin-project-lite",
-      "version": "0.2.18",
-      "purl": "pkg:cargo/pin-project-lite@0.2.18"
+      "version": "0.2.19",
+      "purl": "pkg:cargo/pin-project-lite@0.2.19"
     },
     {
       "type": "library",
@@ -810,15 +2508,105 @@
     },
     {
       "type": "library",
+      "name": "portable-atomic",
+      "version": "1.15.0",
+      "purl": "pkg:cargo/portable-atomic@1.15.0"
+    },
+    {
+      "type": "library",
+      "name": "portable-atomic-util",
+      "version": "0.2.8",
+      "purl": "pkg:cargo/portable-atomic-util@0.2.8"
+    },
+    {
+      "type": "library",
+      "name": "potential_utf",
+      "version": "0.1.6",
+      "purl": "pkg:cargo/potential_utf@0.1.6"
+    },
+    {
+      "type": "library",
+      "name": "powerfmt",
+      "version": "0.2.1",
+      "purl": "pkg:cargo/powerfmt@0.2.1"
+    },
+    {
+      "type": "library",
       "name": "ppv-lite86",
       "version": "0.2.21",
       "purl": "pkg:cargo/ppv-lite86@0.2.21"
     },
     {
       "type": "library",
+      "name": "pricelevel",
+      "version": "0.10.2",
+      "purl": "pkg:cargo/pricelevel@0.10.2"
+    },
+    {
+      "type": "library",
+      "name": "primitive-types",
+      "version": "0.12.2",
+      "purl": "pkg:cargo/primitive-types@0.12.2"
+    },
+    {
+      "type": "library",
+      "name": "probe",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/probe@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "proc-macro-crate",
+      "version": "3.5.0",
+      "purl": "pkg:cargo/proc-macro-crate@3.5.0"
+    },
+    {
+      "type": "library",
+      "name": "proc-macro-error-attr3",
+      "version": "3.1.1",
+      "purl": "pkg:cargo/proc-macro-error-attr3@3.1.1"
+    },
+    {
+      "type": "library",
+      "name": "proc-macro-error3",
+      "version": "3.1.1",
+      "purl": "pkg:cargo/proc-macro-error3@3.1.1"
+    },
+    {
+      "type": "library",
       "name": "proc-macro2",
       "version": "1.0.107",
       "purl": "pkg:cargo/proc-macro2@1.0.107"
+    },
+    {
+      "type": "library",
+      "name": "proptest",
+      "version": "1.11.0",
+      "purl": "pkg:cargo/proptest@1.11.0"
+    },
+    {
+      "type": "library",
+      "name": "psm",
+      "version": "0.1.31",
+      "purl": "pkg:cargo/psm@0.1.31"
+    },
+    {
+      "type": "library",
+      "name": "quinn",
+      "version": "0.11.12",
+      "purl": "pkg:cargo/quinn@0.11.12"
+    },
+    {
+      "type": "library",
+      "name": "quinn-proto",
+      "version": "0.11.19",
+      "purl": "pkg:cargo/quinn-proto@0.11.19"
+    },
+    {
+      "type": "library",
+      "name": "quinn-udp",
+      "version": "0.5.16",
+      "purl": "pkg:cargo/quinn-udp@0.5.16"
     },
     {
       "type": "library",
@@ -829,8 +2617,20 @@
     {
       "type": "library",
       "name": "r-efi",
+      "version": "5.3.0",
+      "purl": "pkg:cargo/r-efi@5.3.0"
+    },
+    {
+      "type": "library",
+      "name": "r-efi",
       "version": "7.2.0",
       "purl": "pkg:cargo/r-efi@7.2.0"
+    },
+    {
+      "type": "library",
+      "name": "radium",
+      "version": "0.7.0",
+      "purl": "pkg:cargo/radium@0.7.0"
     },
     {
       "type": "library",
@@ -840,15 +2640,69 @@
     },
     {
       "type": "library",
+      "name": "rand",
+      "version": "0.9.5",
+      "purl": "pkg:cargo/rand@0.9.5"
+    },
+    {
+      "type": "library",
+      "name": "rand",
+      "version": "0.10.5",
+      "purl": "pkg:cargo/rand@0.10.5"
+    },
+    {
+      "type": "library",
       "name": "rand_chacha",
       "version": "0.3.1",
       "purl": "pkg:cargo/rand_chacha@0.3.1"
     },
     {
       "type": "library",
+      "name": "rand_chacha",
+      "version": "0.9.0",
+      "purl": "pkg:cargo/rand_chacha@0.9.0"
+    },
+    {
+      "type": "library",
       "name": "rand_core",
       "version": "0.6.4",
       "purl": "pkg:cargo/rand_core@0.6.4"
+    },
+    {
+      "type": "library",
+      "name": "rand_core",
+      "version": "0.9.5",
+      "purl": "pkg:cargo/rand_core@0.9.5"
+    },
+    {
+      "type": "library",
+      "name": "rand_core",
+      "version": "0.10.1",
+      "purl": "pkg:cargo/rand_core@0.10.1"
+    },
+    {
+      "type": "library",
+      "name": "rand_pcg",
+      "version": "0.10.3",
+      "purl": "pkg:cargo/rand_pcg@0.10.3"
+    },
+    {
+      "type": "library",
+      "name": "rand_xorshift",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/rand_xorshift@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "rand_xorshift",
+      "version": "0.4.0",
+      "purl": "pkg:cargo/rand_xorshift@0.4.0"
+    },
+    {
+      "type": "library",
+      "name": "rapidhash",
+      "version": "4.5.1",
+      "purl": "pkg:cargo/rapidhash@4.5.1"
     },
     {
       "type": "library",
@@ -861,6 +2715,24 @@
       "name": "rayon-core",
       "version": "1.13.0",
       "purl": "pkg:cargo/rayon-core@1.13.0"
+    },
+    {
+      "type": "library",
+      "name": "redox_syscall",
+      "version": "0.5.18",
+      "purl": "pkg:cargo/redox_syscall@0.5.18"
+    },
+    {
+      "type": "library",
+      "name": "ref-cast",
+      "version": "1.0.27",
+      "purl": "pkg:cargo/ref-cast@1.0.27"
+    },
+    {
+      "type": "library",
+      "name": "ref-cast-impl",
+      "version": "1.0.27",
+      "purl": "pkg:cargo/ref-cast-impl@1.0.27"
     },
     {
       "type": "library",
@@ -882,9 +2754,51 @@
     },
     {
       "type": "library",
+      "name": "reqwest",
+      "version": "0.12.28",
+      "purl": "pkg:cargo/reqwest@0.12.28"
+    },
+    {
+      "type": "library",
+      "name": "reqwest",
+      "version": "0.13.5",
+      "purl": "pkg:cargo/reqwest@0.13.5"
+    },
+    {
+      "type": "library",
+      "name": "reqwest-middleware",
+      "version": "0.4.2",
+      "purl": "pkg:cargo/reqwest-middleware@0.4.2"
+    },
+    {
+      "type": "library",
+      "name": "rfc6979",
+      "version": "0.4.0",
+      "purl": "pkg:cargo/rfc6979@0.4.0"
+    },
+    {
+      "type": "library",
       "name": "ring",
       "version": "0.17.14",
       "purl": "pkg:cargo/ring@0.17.14"
+    },
+    {
+      "type": "library",
+      "name": "ripemd",
+      "version": "0.1.3",
+      "purl": "pkg:cargo/ripemd@0.1.3"
+    },
+    {
+      "type": "library",
+      "name": "rlp",
+      "version": "0.5.2",
+      "purl": "pkg:cargo/rlp@0.5.2"
+    },
+    {
+      "type": "library",
+      "name": "roxmltree",
+      "version": "0.21.3",
+      "purl": "pkg:cargo/roxmltree@0.21.3"
     },
     {
       "type": "library",
@@ -897,6 +2811,54 @@
       "name": "rtoolbox",
       "version": "0.0.6",
       "purl": "pkg:cargo/rtoolbox@0.0.6"
+    },
+    {
+      "type": "library",
+      "name": "ruint",
+      "version": "1.17.2",
+      "purl": "pkg:cargo/ruint@1.17.2"
+    },
+    {
+      "type": "library",
+      "name": "ruint-macro",
+      "version": "1.2.1",
+      "purl": "pkg:cargo/ruint-macro@1.2.1"
+    },
+    {
+      "type": "library",
+      "name": "rust_decimal",
+      "version": "1.43.0",
+      "purl": "pkg:cargo/rust_decimal@1.43.0"
+    },
+    {
+      "type": "library",
+      "name": "rust_decimal_macros",
+      "version": "1.40.0",
+      "purl": "pkg:cargo/rust_decimal_macros@1.40.0"
+    },
+    {
+      "type": "library",
+      "name": "rustc-demangle",
+      "version": "0.1.28",
+      "purl": "pkg:cargo/rustc-demangle@0.1.28"
+    },
+    {
+      "type": "library",
+      "name": "rustc-hash",
+      "version": "2.1.5",
+      "purl": "pkg:cargo/rustc-hash@2.1.5"
+    },
+    {
+      "type": "library",
+      "name": "rustc-hex",
+      "version": "2.1.0",
+      "purl": "pkg:cargo/rustc-hex@2.1.0"
+    },
+    {
+      "type": "library",
+      "name": "rustc_version",
+      "version": "0.3.3",
+      "purl": "pkg:cargo/rustc_version@0.3.3"
     },
     {
       "type": "library",
@@ -924,9 +2886,27 @@
     },
     {
       "type": "library",
+      "name": "rustls-native-certs",
+      "version": "0.8.5",
+      "purl": "pkg:cargo/rustls-native-certs@0.8.5"
+    },
+    {
+      "type": "library",
       "name": "rustls-pki-types",
       "version": "1.16.0",
       "purl": "pkg:cargo/rustls-pki-types@1.16.0"
+    },
+    {
+      "type": "library",
+      "name": "rustls-platform-verifier",
+      "version": "0.7.1",
+      "purl": "pkg:cargo/rustls-platform-verifier@0.7.1"
+    },
+    {
+      "type": "library",
+      "name": "rustls-platform-verifier-android",
+      "version": "0.2.0",
+      "purl": "pkg:cargo/rustls-platform-verifier-android@0.2.0"
     },
     {
       "type": "library",
@@ -942,6 +2922,12 @@
     },
     {
       "type": "library",
+      "name": "ryu",
+      "version": "1.0.23",
+      "purl": "pkg:cargo/ryu@1.0.23"
+    },
+    {
+      "type": "library",
       "name": "same-file",
       "version": "1.0.6",
       "purl": "pkg:cargo/same-file@1.0.6"
@@ -954,9 +2940,99 @@
     },
     {
       "type": "library",
+      "name": "schannel",
+      "version": "0.1.31",
+      "purl": "pkg:cargo/schannel@0.1.31"
+    },
+    {
+      "type": "library",
+      "name": "schemars",
+      "version": "0.9.0",
+      "purl": "pkg:cargo/schemars@0.9.0"
+    },
+    {
+      "type": "library",
+      "name": "schemars",
+      "version": "1.2.3",
+      "purl": "pkg:cargo/schemars@1.2.3"
+    },
+    {
+      "type": "library",
+      "name": "scopeguard",
+      "version": "1.2.0",
+      "purl": "pkg:cargo/scopeguard@1.2.0"
+    },
+    {
+      "type": "library",
+      "name": "sealed",
+      "version": "0.6.0",
+      "purl": "pkg:cargo/sealed@0.6.0"
+    },
+    {
+      "type": "library",
+      "name": "sec1",
+      "version": "0.7.3",
+      "purl": "pkg:cargo/sec1@0.7.3"
+    },
+    {
+      "type": "library",
       "name": "seccompiler",
       "version": "0.4.0",
       "purl": "pkg:cargo/seccompiler@0.4.0"
+    },
+    {
+      "type": "library",
+      "name": "secp256k1",
+      "version": "0.29.100",
+      "purl": "pkg:cargo/secp256k1@0.29.100"
+    },
+    {
+      "type": "library",
+      "name": "secp256k1",
+      "version": "0.30.0",
+      "purl": "pkg:cargo/secp256k1@0.30.0"
+    },
+    {
+      "type": "library",
+      "name": "secp256k1",
+      "version": "0.31.1",
+      "purl": "pkg:cargo/secp256k1@0.31.1"
+    },
+    {
+      "type": "library",
+      "name": "secp256k1-sys",
+      "version": "0.10.1",
+      "purl": "pkg:cargo/secp256k1-sys@0.10.1"
+    },
+    {
+      "type": "library",
+      "name": "secp256k1-sys",
+      "version": "0.11.0",
+      "purl": "pkg:cargo/secp256k1-sys@0.11.0"
+    },
+    {
+      "type": "library",
+      "name": "security-framework",
+      "version": "3.7.0",
+      "purl": "pkg:cargo/security-framework@3.7.0"
+    },
+    {
+      "type": "library",
+      "name": "security-framework-sys",
+      "version": "2.17.0",
+      "purl": "pkg:cargo/security-framework-sys@2.17.0"
+    },
+    {
+      "type": "library",
+      "name": "seize",
+      "version": "0.3.3",
+      "purl": "pkg:cargo/seize@0.3.3"
+    },
+    {
+      "type": "library",
+      "name": "semver",
+      "version": "0.11.0",
+      "purl": "pkg:cargo/semver@0.11.0"
     },
     {
       "type": "library",
@@ -966,27 +3042,81 @@
     },
     {
       "type": "library",
+      "name": "semver-parser",
+      "version": "0.10.3",
+      "purl": "pkg:cargo/semver-parser@0.10.3"
+    },
+    {
+      "type": "library",
       "name": "serde",
-      "version": "1.0.229",
-      "purl": "pkg:cargo/serde@1.0.229"
+      "version": "1.0.230",
+      "purl": "pkg:cargo/serde@1.0.230"
+    },
+    {
+      "type": "library",
+      "name": "serde-big-array",
+      "version": "0.5.1",
+      "purl": "pkg:cargo/serde-big-array@0.5.1"
+    },
+    {
+      "type": "library",
+      "name": "serde_bytes",
+      "version": "0.11.19",
+      "purl": "pkg:cargo/serde_bytes@0.11.19"
     },
     {
       "type": "library",
       "name": "serde_core",
-      "version": "1.0.229",
-      "purl": "pkg:cargo/serde_core@1.0.229"
+      "version": "1.0.230",
+      "purl": "pkg:cargo/serde_core@1.0.230"
     },
     {
       "type": "library",
       "name": "serde_derive",
-      "version": "1.0.229",
-      "purl": "pkg:cargo/serde_derive@1.0.229"
+      "version": "1.0.230",
+      "purl": "pkg:cargo/serde_derive@1.0.230"
+    },
+    {
+      "type": "library",
+      "name": "serde_fix",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/serde_fix@0.1.0"
     },
     {
       "type": "library",
       "name": "serde_json",
-      "version": "1.0.154",
-      "purl": "pkg:cargo/serde_json@1.0.154"
+      "version": "1.0.157",
+      "purl": "pkg:cargo/serde_json@1.0.157"
+    },
+    {
+      "type": "library",
+      "name": "serde_urlencoded",
+      "version": "0.7.1",
+      "purl": "pkg:cargo/serde_urlencoded@0.7.1"
+    },
+    {
+      "type": "library",
+      "name": "serde_with",
+      "version": "3.17.0",
+      "purl": "pkg:cargo/serde_with@3.17.0"
+    },
+    {
+      "type": "library",
+      "name": "serde_with_macros",
+      "version": "3.17.0",
+      "purl": "pkg:cargo/serde_with_macros@3.17.0"
+    },
+    {
+      "type": "library",
+      "name": "serdect",
+      "version": "0.2.0",
+      "purl": "pkg:cargo/serdect@0.2.0"
+    },
+    {
+      "type": "library",
+      "name": "sha1_smol",
+      "version": "1.0.1",
+      "purl": "pkg:cargo/sha1_smol@1.0.1"
     },
     {
       "type": "library",
@@ -996,9 +3126,39 @@
     },
     {
       "type": "library",
+      "name": "sha2",
+      "version": "0.11.0",
+      "purl": "pkg:cargo/sha2@0.11.0"
+    },
+    {
+      "type": "library",
+      "name": "sha2-const-stable",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/sha2-const-stable@0.1.0"
+    },
+    {
+      "type": "library",
       "name": "sha3",
       "version": "0.10.9",
       "purl": "pkg:cargo/sha3@0.10.9"
+    },
+    {
+      "type": "library",
+      "name": "sha3",
+      "version": "0.11.0",
+      "purl": "pkg:cargo/sha3@0.11.0"
+    },
+    {
+      "type": "library",
+      "name": "sha3-asm",
+      "version": "0.1.8",
+      "purl": "pkg:cargo/sha3-asm@0.1.8"
+    },
+    {
+      "type": "library",
+      "name": "sharded-slab",
+      "version": "0.1.7",
+      "purl": "pkg:cargo/sharded-slab@0.1.7"
     },
     {
       "type": "library",
@@ -1026,6 +3186,30 @@
     },
     {
       "type": "library",
+      "name": "simd-adler32",
+      "version": "0.3.10",
+      "purl": "pkg:cargo/simd-adler32@0.3.10"
+    },
+    {
+      "type": "library",
+      "name": "simd_cesu8",
+      "version": "1.2.1",
+      "purl": "pkg:cargo/simd_cesu8@1.2.1"
+    },
+    {
+      "type": "library",
+      "name": "simdutf8",
+      "version": "0.1.5",
+      "purl": "pkg:cargo/simdutf8@0.1.5"
+    },
+    {
+      "type": "library",
+      "name": "siphasher",
+      "version": "1.0.5",
+      "purl": "pkg:cargo/siphasher@1.0.5"
+    },
+    {
+      "type": "library",
       "name": "skye",
       "version": "0.1.0",
       "purl": "pkg:cargo/skye@0.1.0"
@@ -1038,9 +3222,645 @@
     },
     {
       "type": "library",
+      "name": "smallvec",
+      "version": "1.16.6",
+      "purl": "pkg:cargo/smallvec@1.16.6"
+    },
+    {
+      "type": "library",
+      "name": "socket2",
+      "version": "0.6.7",
+      "purl": "pkg:cargo/socket2@0.6.7"
+    },
+    {
+      "type": "library",
+      "name": "solana-account",
+      "version": "5.4.0",
+      "purl": "pkg:cargo/solana-account@5.4.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-account-decoder",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-account-decoder@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-account-decoder-client-types",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-account-decoder-client-types@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-account-info",
+      "version": "3.2.0",
+      "purl": "pkg:cargo/solana-account-info@3.2.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-address",
+      "version": "1.1.0",
+      "purl": "pkg:cargo/solana-address@1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-address",
+      "version": "2.10.0",
+      "purl": "pkg:cargo/solana-address@2.10.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-address-lookup-table-interface",
+      "version": "4.0.0",
+      "purl": "pkg:cargo/solana-address-lookup-table-interface@4.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-atomic-u64",
+      "version": "3.0.1",
+      "purl": "pkg:cargo/solana-atomic-u64@3.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-bincode",
+      "version": "4.0.0",
+      "purl": "pkg:cargo/solana-bincode@4.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-bls-signatures",
+      "version": "4.1.0",
+      "purl": "pkg:cargo/solana-bls-signatures@4.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-borsh",
+      "version": "3.0.2",
+      "purl": "pkg:cargo/solana-borsh@3.0.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-clock",
+      "version": "4.0.0",
+      "purl": "pkg:cargo/solana-clock@4.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-commitment-config",
+      "version": "3.1.1",
+      "purl": "pkg:cargo/solana-commitment-config@3.1.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-config-interface",
+      "version": "2.0.1",
+      "purl": "pkg:cargo/solana-config-interface@2.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-cpi",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-cpi@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-curve25519",
+      "version": "4.0.1",
+      "purl": "pkg:cargo/solana-curve25519@4.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-define-syscall",
+      "version": "4.0.1",
+      "purl": "pkg:cargo/solana-define-syscall@4.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-define-syscall",
+      "version": "5.4.0",
+      "purl": "pkg:cargo/solana-define-syscall@5.4.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-ed25519",
+      "version": "0.2.4",
+      "purl": "pkg:cargo/solana-ed25519@0.2.4"
+    },
+    {
+      "type": "library",
+      "name": "solana-ed25519",
+      "version": "0.3.0",
+      "purl": "pkg:cargo/solana-ed25519@0.3.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-epoch-info",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-epoch-info@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-epoch-rewards",
+      "version": "3.2.0",
+      "purl": "pkg:cargo/solana-epoch-rewards@3.2.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-epoch-schedule",
+      "version": "3.4.0",
+      "purl": "pkg:cargo/solana-epoch-schedule@3.4.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-feature-gate-interface",
+      "version": "5.0.0",
+      "purl": "pkg:cargo/solana-feature-gate-interface@5.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-fee-calculator",
+      "version": "3.4.0",
+      "purl": "pkg:cargo/solana-fee-calculator@3.4.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-get-sysvar",
+      "version": "1.0.0",
+      "purl": "pkg:cargo/solana-get-sysvar@1.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-hash",
+      "version": "4.7.0",
+      "purl": "pkg:cargo/solana-hash@4.7.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-inflation",
+      "version": "3.3.0",
+      "purl": "pkg:cargo/solana-inflation@3.3.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-instruction",
+      "version": "3.5.1",
+      "purl": "pkg:cargo/solana-instruction@3.5.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-instruction",
+      "version": "4.0.0",
+      "purl": "pkg:cargo/solana-instruction@4.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-instruction-error",
+      "version": "2.5.0",
+      "purl": "pkg:cargo/solana-instruction-error@2.5.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-instruction-error",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-instruction-error@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-instructions-sysvar",
+      "version": "3.0.1",
+      "purl": "pkg:cargo/solana-instructions-sysvar@3.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-instructions-sysvar",
+      "version": "5.0.0",
+      "purl": "pkg:cargo/solana-instructions-sysvar@5.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-keypair",
+      "version": "4.0.1",
+      "purl": "pkg:cargo/solana-keypair@4.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-last-restart-slot",
+      "version": "3.2.0",
+      "purl": "pkg:cargo/solana-last-restart-slot@3.2.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-leader-schedule",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-leader-schedule@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-loader-v3-interface",
+      "version": "9.0.0",
+      "purl": "pkg:cargo/solana-loader-v3-interface@9.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-message",
+      "version": "5.1.0",
+      "purl": "pkg:cargo/solana-message@5.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-msg",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-msg@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-nonce",
+      "version": "3.4.0",
+      "purl": "pkg:cargo/solana-nonce@3.4.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-nullable",
+      "version": "1.4.0",
+      "purl": "pkg:cargo/solana-nullable@1.4.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-packet",
+      "version": "4.5.0",
+      "purl": "pkg:cargo/solana-packet@4.5.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-program-entrypoint",
+      "version": "3.1.1",
+      "purl": "pkg:cargo/solana-program-entrypoint@3.1.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-program-error",
+      "version": "3.0.1",
+      "purl": "pkg:cargo/solana-program-error@3.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-program-memory",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-program-memory@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-program-option",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-program-option@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-program-pack",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-program-pack@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-pubkey",
+      "version": "3.0.0",
+      "purl": "pkg:cargo/solana-pubkey@3.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-pubkey",
+      "version": "4.4.0",
+      "purl": "pkg:cargo/solana-pubkey@4.4.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-rent",
+      "version": "4.5.0",
+      "purl": "pkg:cargo/solana-rent@4.5.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-reward-info",
+      "version": "7.0.0",
+      "purl": "pkg:cargo/solana-reward-info@7.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-rpc-client",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-rpc-client@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-rpc-client-api",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-rpc-client-api@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-rpc-client-types",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-rpc-client-types@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-sanitize",
+      "version": "3.0.1",
+      "purl": "pkg:cargo/solana-sanitize@3.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-sbpf",
+      "version": "0.24.0",
+      "purl": "pkg:cargo/solana-sbpf@0.24.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-sdk-ids",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-sdk-ids@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-sdk-macro",
+      "version": "3.0.1",
+      "purl": "pkg:cargo/solana-sdk-macro@3.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-seed-phrase",
+      "version": "3.0.1",
+      "purl": "pkg:cargo/solana-seed-phrase@3.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-serde-varint",
+      "version": "3.0.1",
+      "purl": "pkg:cargo/solana-serde-varint@3.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-serialize-utils",
+      "version": "3.1.2",
+      "purl": "pkg:cargo/solana-serialize-utils@3.1.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-serialize-utils",
+      "version": "4.0.0",
+      "purl": "pkg:cargo/solana-serialize-utils@4.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-sha256-hasher",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-sha256-hasher@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-short-vec",
+      "version": "3.3.0",
+      "purl": "pkg:cargo/solana-short-vec@3.3.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-signature",
+      "version": "3.6.0",
+      "purl": "pkg:cargo/solana-signature@3.6.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-signer",
+      "version": "4.0.0",
+      "purl": "pkg:cargo/solana-signer@4.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-signer-store",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/solana-signer-store@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-slot-hashes",
+      "version": "4.0.0",
+      "purl": "pkg:cargo/solana-slot-hashes@4.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-slot-history",
+      "version": "3.2.0",
+      "purl": "pkg:cargo/solana-slot-history@3.2.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-stable-layout",
+      "version": "3.0.1",
+      "purl": "pkg:cargo/solana-stable-layout@3.0.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-stake-history",
+      "version": "2.1.0",
+      "purl": "pkg:cargo/solana-stake-history@2.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-stake-interface",
+      "version": "5.1.1",
+      "purl": "pkg:cargo/solana-stake-interface@5.1.1"
+    },
+    {
+      "type": "library",
+      "name": "solana-svm-feature-set",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-svm-feature-set@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-svm-transaction",
+      "version": "6.0.0",
+      "purl": "pkg:cargo/solana-svm-transaction@6.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-system-interface",
+      "version": "3.3.0",
+      "purl": "pkg:cargo/solana-system-interface@3.3.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-sysvar",
+      "version": "5.0.0",
+      "purl": "pkg:cargo/solana-sysvar@5.0.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-sysvar-id",
+      "version": "3.1.0",
+      "purl": "pkg:cargo/solana-sysvar-id@3.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-transaction",
+      "version": "5.1.0",
+      "purl": "pkg:cargo/solana-transaction@5.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-transaction-context",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-transaction-context@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-transaction-error",
+      "version": "4.1.0",
+      "purl": "pkg:cargo/solana-transaction-error@4.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-transaction-status-client-types",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-transaction-status-client-types@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-version",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-version@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-vote",
+      "version": "4.4.2",
+      "purl": "pkg:cargo/solana-vote@4.4.2"
+    },
+    {
+      "type": "library",
+      "name": "solana-vote-interface",
+      "version": "7.4.0",
+      "purl": "pkg:cargo/solana-vote-interface@7.4.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-wincode-varint",
+      "version": "1.1.0",
+      "purl": "pkg:cargo/solana-wincode-varint@1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-zero-copy",
+      "version": "1.3.0",
+      "purl": "pkg:cargo/solana-zero-copy@1.3.0"
+    },
+    {
+      "type": "library",
+      "name": "solana-zk-elgamal-proof-interface",
+      "version": "0.1.3",
+      "purl": "pkg:cargo/solana-zk-elgamal-proof-interface@0.1.3"
+    },
+    {
+      "type": "library",
+      "name": "solana-zk-sdk-pod",
+      "version": "0.1.2",
+      "purl": "pkg:cargo/solana-zk-sdk-pod@0.1.2"
+    },
+    {
+      "type": "library",
+      "name": "spin",
+      "version": "0.10.1",
+      "purl": "pkg:cargo/spin@0.10.1"
+    },
+    {
+      "type": "library",
       "name": "spki",
       "version": "0.7.3",
       "purl": "pkg:cargo/spki@0.7.3"
+    },
+    {
+      "type": "library",
+      "name": "spl-discriminator",
+      "version": "0.5.2",
+      "purl": "pkg:cargo/spl-discriminator@0.5.2"
+    },
+    {
+      "type": "library",
+      "name": "spl-discriminator-derive",
+      "version": "0.2.0",
+      "purl": "pkg:cargo/spl-discriminator-derive@0.2.0"
+    },
+    {
+      "type": "library",
+      "name": "spl-discriminator-syn",
+      "version": "0.2.1",
+      "purl": "pkg:cargo/spl-discriminator-syn@0.2.1"
+    },
+    {
+      "type": "library",
+      "name": "spl-generic-token",
+      "version": "2.0.1",
+      "purl": "pkg:cargo/spl-generic-token@2.0.1"
+    },
+    {
+      "type": "library",
+      "name": "spl-token-2022-interface",
+      "version": "3.1.2",
+      "purl": "pkg:cargo/spl-token-2022-interface@3.1.2"
+    },
+    {
+      "type": "library",
+      "name": "spl-token-confidential-transfer-proof-extraction",
+      "version": "0.6.1",
+      "purl": "pkg:cargo/spl-token-confidential-transfer-proof-extraction@0.6.1"
+    },
+    {
+      "type": "library",
+      "name": "spl-token-group-interface",
+      "version": "0.7.2",
+      "purl": "pkg:cargo/spl-token-group-interface@0.7.2"
+    },
+    {
+      "type": "library",
+      "name": "spl-token-interface",
+      "version": "3.0.0",
+      "purl": "pkg:cargo/spl-token-interface@3.0.0"
+    },
+    {
+      "type": "library",
+      "name": "spl-token-metadata-interface",
+      "version": "1.0.1",
+      "purl": "pkg:cargo/spl-token-metadata-interface@1.0.1"
+    },
+    {
+      "type": "library",
+      "name": "spl-type-length-value",
+      "version": "0.9.1",
+      "purl": "pkg:cargo/spl-type-length-value@0.9.1"
+    },
+    {
+      "type": "library",
+      "name": "stable_deref_trait",
+      "version": "1.2.1",
+      "purl": "pkg:cargo/stable_deref_trait@1.2.1"
+    },
+    {
+      "type": "library",
+      "name": "stacker",
+      "version": "0.1.25",
+      "purl": "pkg:cargo/stacker@0.1.25"
+    },
+    {
+      "type": "library",
+      "name": "static_assertions",
+      "version": "1.1.0",
+      "purl": "pkg:cargo/static_assertions@1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "std-shims",
+      "version": "0.1.5",
+      "purl": "pkg:cargo/std-shims@0.1.5"
     },
     {
       "type": "library",
@@ -1057,6 +3877,12 @@
     {
       "type": "library",
       "name": "syn",
+      "version": "1.0.109",
+      "purl": "pkg:cargo/syn@1.0.109"
+    },
+    {
+      "type": "library",
+      "name": "syn",
       "version": "2.0.119",
       "purl": "pkg:cargo/syn@2.0.119"
     },
@@ -1068,9 +3894,39 @@
     },
     {
       "type": "library",
+      "name": "syn-solidity",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/syn-solidity@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "sync_wrapper",
+      "version": "1.0.3",
+      "purl": "pkg:cargo/sync_wrapper@1.0.3"
+    },
+    {
+      "type": "library",
+      "name": "synstructure",
+      "version": "0.14.0",
+      "purl": "pkg:cargo/synstructure@0.14.0"
+    },
+    {
+      "type": "library",
+      "name": "tap",
+      "version": "1.0.1",
+      "purl": "pkg:cargo/tap@1.0.1"
+    },
+    {
+      "type": "library",
       "name": "tempfile",
       "version": "3.27.0",
       "purl": "pkg:cargo/tempfile@3.27.0"
+    },
+    {
+      "type": "library",
+      "name": "thiserror",
+      "version": "1.0.69",
+      "purl": "pkg:cargo/thiserror@1.0.69"
     },
     {
       "type": "library",
@@ -1081,8 +3937,62 @@
     {
       "type": "library",
       "name": "thiserror-impl",
+      "version": "1.0.69",
+      "purl": "pkg:cargo/thiserror-impl@1.0.69"
+    },
+    {
+      "type": "library",
+      "name": "thiserror-impl",
       "version": "2.0.21",
       "purl": "pkg:cargo/thiserror-impl@2.0.21"
+    },
+    {
+      "type": "library",
+      "name": "thread_local",
+      "version": "1.1.10",
+      "purl": "pkg:cargo/thread_local@1.1.10"
+    },
+    {
+      "type": "library",
+      "name": "threadpool",
+      "version": "1.8.1",
+      "purl": "pkg:cargo/threadpool@1.8.1"
+    },
+    {
+      "type": "library",
+      "name": "time",
+      "version": "0.3.45",
+      "purl": "pkg:cargo/time@0.3.45"
+    },
+    {
+      "type": "library",
+      "name": "time-core",
+      "version": "0.1.7",
+      "purl": "pkg:cargo/time-core@0.1.7"
+    },
+    {
+      "type": "library",
+      "name": "time-macros",
+      "version": "0.2.25",
+      "purl": "pkg:cargo/time-macros@0.2.25"
+    },
+    {
+      "type": "library",
+      "name": "tiny-keccak",
+      "version": "2.0.2",
+      "purl": "pkg:cargo/tiny-keccak@2.0.2"
+    },
+    {
+      "type": "library",
+      "name": "tinystr",
+      "version": "0.8.5",
+      "purl": "pkg:cargo/tinystr@0.8.5"
+    },
+    {
+      "type": "library",
+      "name": "tinyvec",
+      "version": "1.13.3",
+      "purl": "pkg:cargo/tinyvec@1.13.3"
     },
     {
       "type": "library",
@@ -1095,6 +4005,72 @@
       "name": "tokio-macros",
       "version": "2.7.2",
       "purl": "pkg:cargo/tokio-macros@2.7.2"
+    },
+    {
+      "type": "library",
+      "name": "tokio-rate-limit",
+      "version": "0.12.0",
+      "purl": "pkg:cargo/tokio-rate-limit@0.12.0"
+    },
+    {
+      "type": "library",
+      "name": "tokio-rustls",
+      "version": "0.26.6",
+      "purl": "pkg:cargo/tokio-rustls@0.26.6"
+    },
+    {
+      "type": "library",
+      "name": "tokio-stream",
+      "version": "0.1.19",
+      "purl": "pkg:cargo/tokio-stream@0.1.19"
+    },
+    {
+      "type": "library",
+      "name": "tokio-util",
+      "version": "0.7.20",
+      "purl": "pkg:cargo/tokio-util@0.7.20"
+    },
+    {
+      "type": "library",
+      "name": "toml_datetime",
+      "version": "1.1.3+spec-1.1.0",
+      "purl": "pkg:cargo/toml_datetime@1.1.3+spec-1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "toml_edit",
+      "version": "0.25.22+spec-1.1.0",
+      "purl": "pkg:cargo/toml_edit@0.25.22+spec-1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "toml_parser",
+      "version": "1.1.7+spec-1.1.0",
+      "purl": "pkg:cargo/toml_parser@1.1.7+spec-1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "tower",
+      "version": "0.5.3",
+      "purl": "pkg:cargo/tower@0.5.3"
+    },
+    {
+      "type": "library",
+      "name": "tower-http",
+      "version": "0.6.11",
+      "purl": "pkg:cargo/tower-http@0.6.11"
+    },
+    {
+      "type": "library",
+      "name": "tower-layer",
+      "version": "0.3.3",
+      "purl": "pkg:cargo/tower-layer@0.3.3"
+    },
+    {
+      "type": "library",
+      "name": "tower-service",
+      "version": "0.3.3",
+      "purl": "pkg:cargo/tower-service@0.3.3"
     },
     {
       "type": "library",
@@ -1116,9 +4092,51 @@
     },
     {
       "type": "library",
+      "name": "tracing-log",
+      "version": "0.2.0",
+      "purl": "pkg:cargo/tracing-log@0.2.0"
+    },
+    {
+      "type": "library",
+      "name": "tracing-subscriber",
+      "version": "0.3.24",
+      "purl": "pkg:cargo/tracing-subscriber@0.3.24"
+    },
+    {
+      "type": "library",
+      "name": "try-lock",
+      "version": "0.2.5",
+      "purl": "pkg:cargo/try-lock@0.2.5"
+    },
+    {
+      "type": "library",
       "name": "typenum",
       "version": "1.20.1",
       "purl": "pkg:cargo/typenum@1.20.1"
+    },
+    {
+      "type": "library",
+      "name": "ucd-trie",
+      "version": "0.1.8",
+      "purl": "pkg:cargo/ucd-trie@0.1.8"
+    },
+    {
+      "type": "library",
+      "name": "uint",
+      "version": "0.9.5",
+      "purl": "pkg:cargo/uint@0.9.5"
+    },
+    {
+      "type": "library",
+      "name": "ulid",
+      "version": "3.0.0",
+      "purl": "pkg:cargo/ulid@3.0.0"
+    },
+    {
+      "type": "library",
+      "name": "unarray",
+      "version": "0.1.4",
+      "purl": "pkg:cargo/unarray@0.1.4"
     },
     {
       "type": "library",
@@ -1128,9 +4146,39 @@
     },
     {
       "type": "library",
+      "name": "unicode-segmentation",
+      "version": "1.14.0",
+      "purl": "pkg:cargo/unicode-segmentation@1.14.0"
+    },
+    {
+      "type": "library",
+      "name": "unicode-width",
+      "version": "0.2.3",
+      "purl": "pkg:cargo/unicode-width@0.2.3"
+    },
+    {
+      "type": "library",
+      "name": "unicode-xid",
+      "version": "0.2.6",
+      "purl": "pkg:cargo/unicode-xid@0.2.6"
+    },
+    {
+      "type": "library",
+      "name": "unit-prefix",
+      "version": "0.5.2",
+      "purl": "pkg:cargo/unit-prefix@0.5.2"
+    },
+    {
+      "type": "library",
       "name": "universal-hash",
       "version": "0.5.1",
       "purl": "pkg:cargo/universal-hash@0.5.1"
+    },
+    {
+      "type": "library",
+      "name": "unreachable",
+      "version": "1.0.0",
+      "purl": "pkg:cargo/unreachable@1.0.0"
     },
     {
       "type": "library",
@@ -1140,9 +4188,39 @@
     },
     {
       "type": "library",
+      "name": "url",
+      "version": "2.5.9",
+      "purl": "pkg:cargo/url@2.5.9"
+    },
+    {
+      "type": "library",
+      "name": "utf8_iter",
+      "version": "1.1.0",
+      "purl": "pkg:cargo/utf8_iter@1.1.0"
+    },
+    {
+      "type": "library",
       "name": "utf8parse",
       "version": "0.2.2",
       "purl": "pkg:cargo/utf8parse@0.2.2"
+    },
+    {
+      "type": "library",
+      "name": "utf_types",
+      "version": "1.0.0",
+      "purl": "pkg:cargo/utf_types@1.0.0"
+    },
+    {
+      "type": "library",
+      "name": "uuid",
+      "version": "1.26.1",
+      "purl": "pkg:cargo/uuid@1.26.1"
+    },
+    {
+      "type": "library",
+      "name": "valuable",
+      "version": "0.1.1",
+      "purl": "pkg:cargo/valuable@0.1.1"
     },
     {
       "type": "library",
@@ -1152,9 +4230,21 @@
     },
     {
       "type": "library",
+      "name": "void",
+      "version": "1.0.2",
+      "purl": "pkg:cargo/void@1.0.2"
+    },
+    {
+      "type": "library",
       "name": "walkdir",
       "version": "2.5.1",
       "purl": "pkg:cargo/walkdir@2.5.1"
+    },
+    {
+      "type": "library",
+      "name": "want",
+      "version": "0.3.2",
+      "purl": "pkg:cargo/want@0.3.2"
     },
     {
       "type": "library",
@@ -1164,9 +4254,21 @@
     },
     {
       "type": "library",
+      "name": "wasip2",
+      "version": "1.0.1+wasi-0.2.4",
+      "purl": "pkg:cargo/wasip2@1.0.1+wasi-0.2.4"
+    },
+    {
+      "type": "library",
       "name": "wasm-bindgen",
       "version": "0.2.130",
       "purl": "pkg:cargo/wasm-bindgen@0.2.130"
+    },
+    {
+      "type": "library",
+      "name": "wasm-bindgen-futures",
+      "version": "0.4.80",
+      "purl": "pkg:cargo/wasm-bindgen-futures@0.4.80"
     },
     {
       "type": "library",
@@ -1188,6 +4290,36 @@
     },
     {
       "type": "library",
+      "name": "wasm-streams",
+      "version": "0.5.0",
+      "purl": "pkg:cargo/wasm-streams@0.5.0"
+    },
+    {
+      "type": "library",
+      "name": "wasmtimer",
+      "version": "0.4.6",
+      "purl": "pkg:cargo/wasmtimer@0.4.6"
+    },
+    {
+      "type": "library",
+      "name": "web-sys",
+      "version": "0.3.107",
+      "purl": "pkg:cargo/web-sys@0.3.107"
+    },
+    {
+      "type": "library",
+      "name": "web-time",
+      "version": "1.1.0",
+      "purl": "pkg:cargo/web-time@1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "webpki-root-certs",
+      "version": "1.0.12",
+      "purl": "pkg:cargo/webpki-root-certs@1.0.12"
+    },
+    {
+      "type": "library",
       "name": "webpki-roots",
       "version": "1.0.12",
       "purl": "pkg:cargo/webpki-roots@1.0.12"
@@ -1197,6 +4329,18 @@
       "name": "winapi-util",
       "version": "0.1.11",
       "purl": "pkg:cargo/winapi-util@0.1.11"
+    },
+    {
+      "type": "library",
+      "name": "wincode",
+      "version": "0.6.3",
+      "purl": "pkg:cargo/wincode@0.6.3"
+    },
+    {
+      "type": "library",
+      "name": "wincode-derive",
+      "version": "0.5.1",
+      "purl": "pkg:cargo/wincode-derive@0.5.1"
     },
     {
       "type": "library",
@@ -1221,6 +4365,18 @@
       "name": "windows-link",
       "version": "0.2.1",
       "purl": "pkg:cargo/windows-link@0.2.1"
+    },
+    {
+      "type": "library",
+      "name": "windows-link",
+      "version": "0.100.0",
+      "purl": "pkg:cargo/windows-link@0.100.0"
+    },
+    {
+      "type": "library",
+      "name": "windows-link",
+      "version": "0.101.0",
+      "purl": "pkg:cargo/windows-link@0.101.0"
     },
     {
       "type": "library",
@@ -1308,6 +4464,42 @@
     },
     {
       "type": "library",
+      "name": "winnow",
+      "version": "1.0.5",
+      "purl": "pkg:cargo/winnow@1.0.5"
+    },
+    {
+      "type": "library",
+      "name": "wit-bindgen",
+      "version": "0.46.0",
+      "purl": "pkg:cargo/wit-bindgen@0.46.0"
+    },
+    {
+      "type": "library",
+      "name": "writeable",
+      "version": "0.6.4",
+      "purl": "pkg:cargo/writeable@0.6.4"
+    },
+    {
+      "type": "library",
+      "name": "wyz",
+      "version": "0.5.1",
+      "purl": "pkg:cargo/wyz@0.5.1"
+    },
+    {
+      "type": "library",
+      "name": "yoke",
+      "version": "0.8.4",
+      "purl": "pkg:cargo/yoke@0.8.4"
+    },
+    {
+      "type": "library",
+      "name": "yoke-derive",
+      "version": "0.8.4",
+      "purl": "pkg:cargo/yoke-derive@0.8.4"
+    },
+    {
+      "type": "library",
       "name": "zerocopy",
       "version": "0.8.66",
       "purl": "pkg:cargo/zerocopy@0.8.66"
@@ -1317,6 +4509,18 @@
       "name": "zerocopy-derive",
       "version": "0.8.66",
       "purl": "pkg:cargo/zerocopy-derive@0.8.66"
+    },
+    {
+      "type": "library",
+      "name": "zerofrom",
+      "version": "0.1.8",
+      "purl": "pkg:cargo/zerofrom@0.1.8"
+    },
+    {
+      "type": "library",
+      "name": "zerofrom-derive",
+      "version": "0.1.8",
+      "purl": "pkg:cargo/zerofrom-derive@0.1.8"
     },
     {
       "type": "library",
@@ -1332,9 +4536,51 @@
     },
     {
       "type": "library",
+      "name": "zerotrie",
+      "version": "0.2.5",
+      "purl": "pkg:cargo/zerotrie@0.2.5"
+    },
+    {
+      "type": "library",
+      "name": "zerovec",
+      "version": "0.11.9",
+      "purl": "pkg:cargo/zerovec@0.11.9"
+    },
+    {
+      "type": "library",
+      "name": "zerovec-derive",
+      "version": "0.11.7",
+      "purl": "pkg:cargo/zerovec-derive@0.11.7"
+    },
+    {
+      "type": "library",
+      "name": "zlib-rs",
+      "version": "0.6.10",
+      "purl": "pkg:cargo/zlib-rs@0.6.10"
+    },
+    {
+      "type": "library",
       "name": "zmij",
       "version": "1.0.23",
       "purl": "pkg:cargo/zmij@1.0.23"
+    },
+    {
+      "type": "library",
+      "name": "zstd",
+      "version": "0.14.5",
+      "purl": "pkg:cargo/zstd@0.14.5"
+    },
+    {
+      "type": "library",
+      "name": "zstd-safe",
+      "version": "8.4.0",
+      "purl": "pkg:cargo/zstd-safe@8.4.0"
+    },
+    {
+      "type": "library",
+      "name": "zstd-sys",
+      "version": "2.2.0+zstd.1.6.0",
+      "purl": "pkg:cargo/zstd-sys@2.2.0+zstd.1.6.0"
     }
   ]
 }

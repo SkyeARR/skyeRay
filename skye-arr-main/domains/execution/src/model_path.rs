@@ -48,6 +48,12 @@ pub struct ModelResponse {
     pub output_hash: String,
     /// True only when the model itself was constrained to the schema.
     pub structured_outputs: bool,
+    /// Always 0 for a signed role output.
+    pub temperature: u8,
+    /// Recorded seed. Zero when the caller did not supply one.
+    pub seed: u64,
+    /// Recorded token usage. Zero when the caller did not supply one.
+    pub usage: u32,
 }
 
 /// Accepted response or a refusal artifact.
@@ -63,6 +69,10 @@ pub enum ModelArtifact {
         raw_hash: String,
         /// The flag the model claimed, preserved on the refusal.
         structured_outputs: bool,
+        /// Schema the output was checked against.
+        schema_id: &'static str,
+        /// Field or check that failed.
+        error_path: &'static str,
     },
 }
 
@@ -102,6 +112,8 @@ pub fn classify_raw(kind: BackendKind, model: &str, prompt: &[u8], input: &[u8],
             reason: "output was not a json object",
             raw_hash,
             structured_outputs,
+            schema_id: "role-object",
+            error_path: "output",
         };
     }
     ModelArtifact::Accepted(ModelResponse {
@@ -112,6 +124,9 @@ pub fn classify_raw(kind: BackendKind, model: &str, prompt: &[u8], input: &[u8],
         raw_hash,
         output_hash: hex_sha256(raw),
         structured_outputs,
+        temperature: 0,
+        seed: 0,
+        usage: 0,
     })
 }
 
@@ -286,7 +301,11 @@ mod tests {
         let backend = Fixed;
         let refused = backend.classify(b"p", b"i", b"not-json", false);
         match refused {
-            ModelArtifact::Refused { structured_outputs, .. } => assert!(!structured_outputs),
+            ModelArtifact::Refused { structured_outputs, schema_id, error_path, .. } => {
+                assert!(!structured_outputs);
+                assert_eq!(schema_id, "role-object");
+                assert_eq!(error_path, "output");
+            }
             ModelArtifact::Accepted(_) => panic!("non-json must be refused"),
         }
         let shaped = backend.classify(b"p", b"i", b"{\"hold\":true}", true);
@@ -296,6 +315,8 @@ mod tests {
                 assert!(left.structured_outputs);
                 assert!(!right.structured_outputs);
                 assert_ne!(left.structured_outputs, right.structured_outputs);
+                assert_eq!(left.temperature, 0);
+                assert_eq!(left.seed, 0);
             }
             _ => panic!("object output must be accepted"),
         }

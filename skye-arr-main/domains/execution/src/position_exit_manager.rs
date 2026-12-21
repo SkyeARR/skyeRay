@@ -445,19 +445,17 @@ impl PositionExitManager {
             } else if let Some(stored) = state.positions.get_mut(&position.asset_id) {
                 stored.quantity_atomic -= receipt.sold_quantity_atomic;
                 stored.cost_atomic = stored.cost_atomic.saturating_sub(allocated_cost);
-                if reason == ExitReason::TakeProfit {
-                    if let Some(level) = stored.take_profit_levels.iter_mut()
+                if reason == ExitReason::TakeProfit
+                    && let Some(level) = stored.take_profit_levels.iter_mut()
                         .find(|level| !level.triggered && level.quantity_atomic == intent.quantity_atomic) {
                         level.triggered = true;
                     }
-                }
             }
         }
-        if receipt.sold_quantity_atomic >= position.quantity_atomic {
-            if let Some(creator) = &position.creator_id {
+        if receipt.sold_quantity_atomic >= position.quantity_atomic
+            && let Some(creator) = &position.creator_id {
                 let _ = self.creator_risk.unsubscribe(creator, &position.asset_id);
             }
-        }
         self.journal.append(&JournalEvent::ExitCompleted { intent: intent.clone(),
             receipt: receipt.clone(), pnl_atomic: pnl, latency_ms: millis(started.elapsed()),
             wall_ms: unix_ms(), mono_ms: millis(self.started.elapsed()) },

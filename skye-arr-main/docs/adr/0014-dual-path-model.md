@@ -1,8 +1,8 @@
 # ADR 0014 — Dual-path model adapter
 
-* Status: proposed
+* Status: accepted 2026-12-20 by SkyeARR
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted.
 
 ## Context
 
@@ -18,6 +18,6 @@ Advanced raise: `structured_outputs: false` stays distinguishable from `true` af
 
 No new HTTP client and no new model SDK are added. Callers pass bytes in. Wiring a live client is a later ADR acceptance plus a dependency review.
 
-## Amendment (final directive, still proposed)
+## Amendment (final directive, accepted)
 
-`can_execute_role` is the backend split. `grok_bot_connector` returns false and is an insight channel. `route_role` refuses that backend, including as `fallback`. `prompt_hash` is the single function `model_path::prompt_hash` (ADR 0009). `structured_outputs: false` stays distinguishable from `true`. Fallback is an explicit field on `RoutePolicy` (`None` is no fallback), not an implicit retry. Per-role cost ceiling and the golden set remain owner inputs; the harness counts schema conformance and does not call a network. This amendment does not change Status.
+`can_execute_role` is the backend split. `grok_bot_connector` returns false and is an insight channel. `route_role` refuses that backend, including as `fallback`. `prompt_hash` is the single function `model_path::prompt_hash` (ADR 0009). `structured_outputs: false` stays distinguishable from `true`. Fallback is an explicit field on `RoutePolicy` (`None` is no fallback), not an implicit retry. Per-role cost ceiling and the golden set remain owner inputs; the harness counts schema conformance and does not call a network. Acceptance does not add a model SDK. A live client still needs a dependency review.

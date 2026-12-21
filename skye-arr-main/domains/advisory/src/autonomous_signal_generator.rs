@@ -424,11 +424,10 @@ impl AutonomousSignalGenerator {
                 self.policy.signal_cooldown);
         }
         let result = self.process_locked(&candidate);
-        if result.is_err() {
-            if let Ok(mut state) = self.state.lock() {
+        if result.is_err()
+            && let Ok(mut state) = self.state.lock() {
                 state.execution_locks.remove(&candidate.asset_id);
             }
-        }
         result
     }
 

@@ -10,11 +10,10 @@
 //! Subcommands:
 //! - `keygen`: write a public key and a passphrase-encrypted private key.
 //! - `trap`: write decoy files under `.watchdog_traps`. This does not
-//!   sign anything and does not confine the process. Run `baseline` after
-//!   installing decoys so they are part of the signed tree.
-//! - `baseline`: hash a trusted tree and sign the manifest. This process
-//!   is not Landlock-confined. It needs the private key and write access
-//!   to the manifest.
+//!   sign anything. The process is confined to the journal directory.
+//!   Run `baseline` after installing decoys so they are part of the signed tree.
+//! - `baseline`: hash a trusted tree and sign the manifest. The process is
+//!   confined to that tree plus the key files it already loaded.
 //! - `check` and `watch`: verify the manifest, then ask the adapter to
 //!   confine and compare the tree. Exit 0 when nothing differs, 1 when a
 //!   difference is reported, 2 on a fatal error.
@@ -26,7 +25,7 @@
 //! already has open for reading; absence of further writes is the liveness
 //! signal. This process does not signal the supervisor to claim it is alive.
 //!
-//! Posture: keygen, trap, and baseline are not Landlock-confined. check and watch ask the adapter to confine. This process does not trade. check re-reads FS_APPEND_FL before it loads a chain tip.
+//! Posture: keygen, trap, and baseline confine before they write. check and watch ask the adapter to confine. This process does not trade. check re-reads FS_APPEND_FL before it loads a chain tip.
 
 #![forbid(unsafe_code)]
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
@@ -210,6 +209,14 @@ fn write_new_secret(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+fn confine_operator_dir(dir: &Path, read_files: &[PathBuf]) -> Result<()> {
+    let paths = adapter_integrity::operator_sandbox::OperatorPaths {
+        write_dir: dir.to_path_buf(),
+        read_files: read_files.to_vec(),
+    };
+    adapter_integrity::operator_sandbox::confine_operator(&paths).map_err(|err| anyhow::anyhow!(err.diagnostic))
+}
+
 fn read_passphrase(prompt: &str, min_len: usize) -> Result<Zeroizing<String>> {
     let mut pw = rpassword::prompt_password(prompt)?;
     if pw.len() < min_len {
@@ -221,6 +228,7 @@ fn read_passphrase(prompt: &str, min_len: usize) -> Result<Zeroizing<String>> {
 
 fn cmd_keygen(out_dir: PathBuf, name: String) -> Result<i32> {
     fs::create_dir_all(&out_dir)?;
+    confine_operator_dir(&out_dir, &[])?;
     let pub_path = out_dir.join(format!("{name}.pub"));
     let key_path = out_dir.join(format!("{name}.key"));
 
@@ -264,6 +272,7 @@ fn cmd_keygen(out_dir: PathBuf, name: String) -> Result<i32> {
 
 fn cmd_trap(dir: PathBuf) -> Result<i32> {
     let paths = runtime_paths(&dir)?;
+    confine_operator_dir(&paths.root, &[])?;
     println!("[trap] root = {}", paths.root.display());
     trap::install(&paths.root)?;
     Ok(0)
@@ -291,6 +300,7 @@ fn cmd_baseline(dir: PathBuf, signing_key: PathBuf, public_key: PathBuf) -> Resu
     }
 
     let paths = runtime_paths(&dir)?;
+    confine_operator_dir(&paths.root, &[signing_key.clone(), public_key.clone()])?;
     println!("[baseline] root = {}", paths.root.display());
     let _lock = lifecycle::acquire_singleton(&paths.lock_file)?;
     lifecycle::install_panic_hook();

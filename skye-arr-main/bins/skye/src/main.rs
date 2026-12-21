@@ -24,7 +24,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 fn main() {
     let mut args = std::env::args().skip(1);
     let code = match args.next().as_deref() {
-        None => match compose() {
+        None => match confine_closed_desk().and_then(|()| compose()) {
             Ok(()) => 0,
             Err(message) => {
                 eprintln!("[skye] {message}");
@@ -101,6 +101,15 @@ fn monero_wallet_exit() -> i32 {
             eprintln!("[skye] monero wallet was not built");
             2
         }
+    }
+}
+
+/// Confine the closed desk when Landlock is present. `ENOSYS` continues.
+fn confine_closed_desk() -> Result<(), String> {
+    match adapter_integrity::operator_sandbox::confine_desk() {
+        Ok(()) => Ok(()),
+        Err(err) if err.code == adapter_integrity::EX_SANDBOX_UNAVAILABLE => Ok(()),
+        Err(err) => Err(err.diagnostic),
     }
 }
 
@@ -927,6 +936,10 @@ fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
         Vec::new()
     };
     let chain_name = std::env::var("SKYE_CHAIN").unwrap_or_else(|_| "ethereum".to_owned());
+    if let Err(err) = runner::require_desk_plan(&chain_name) {
+        eprintln!("[skye] {err}");
+        return 2;
+    }
     let rpc_url = if mode == domain_capital::ExecutionMode::Live {
         match std::env::var("SKYE_RPC_URL") {
             Ok(value) => value,
@@ -1042,11 +1055,10 @@ fn live_send(bytes: &[u8], rpc_url: &str) -> Result<(), String> {
             .collect()
     };
     let outcome = adapter_jsonrpc::live_broadcast(venue, text, url, &providers).map_err(|err| {
-        if let adapter_jsonrpc::BroadcastError::Halted { audit, .. } = &err {
-            if let Ok(dir) = std::env::var("SKYE_JOURNAL_DIR") {
+        if let adapter_jsonrpc::BroadcastError::Halted { audit, .. } = &err
+            && let Ok(dir) = std::env::var("SKYE_JOURNAL_DIR") {
                 let _ = adapter_jsonrpc::append_audit(std::path::Path::new(&dir), audit.as_ref());
             }
-        }
         format!("{err:?}")
     })?;
     if let Ok(dir) = std::env::var("SKYE_JOURNAL_DIR") {
@@ -1079,7 +1091,7 @@ fn open_signer(
     let kms = match (kms_url, kms_key, kms_pub) {
         (Some(url), Some(key_id), Some(public_hex)) => Some(adapter_signer::KmsConfig { url, key_id, public_hex }),
         _ if matches!(kind, adapter_signer::BackendKind::Kms) => {
-            return Err("kms or hsm requires SKYE_KMS_URL, SKYE_KMS_KEY_ID, and SKYE_KMS_PUBLIC_HEX".into());
+            return Err("kms requires SKYE_KMS_URL, SKYE_KMS_KEY_ID, and SKYE_KMS_PUBLIC_HEX".into());
         }
         _ => None,
     };
@@ -1099,22 +1111,18 @@ fn connect_ports(mode: domain_capital::ExecutionMode) -> Vec<u16> {
         return Vec::new();
     }
     let mut ports = Vec::new();
-    if let Ok(url) = std::env::var("SKYE_RPC_URL") {
-        if let Some((_, port_text)) = url.rsplit_once(':') {
-            if let Ok(port) = port_text.parse::<u16>() {
-                if port != 0 {
+    if let Ok(url) = std::env::var("SKYE_RPC_URL")
+        && let Some((_, port_text)) = url.rsplit_once(':')
+            && let Ok(port) = port_text.parse::<u16>()
+                && port != 0 {
                     ports.push(port);
                 }
-            }
-        }
-    }
     if let Ok(list) = std::env::var("SKYE_CONNECT_PORTS") {
         for part in list.split(',') {
-            if let Ok(port) = part.trim().parse::<u16>() {
-                if port != 0 && !ports.contains(&port) {
+            if let Ok(port) = part.trim().parse::<u16>()
+                && port != 0 && !ports.contains(&port) {
                     ports.push(port);
                 }
-            }
         }
     }
     if ports.is_empty() {

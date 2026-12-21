@@ -17,6 +17,67 @@ use port_signer::PortSigner;
 
 const PLAN_ID: &str = "desk-plan";
 
+/// Build the desk plan and refuse it when a required field is missing or expired.
+pub(crate) fn require_desk_plan(chain_name: &str) -> Result<(), String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
+    let chain = match chain_name {
+        "ethereum" => domain_execution::ChainRef::Evm {
+            chain_id: 1,
+            nonce: 0,
+        },
+        "bitcoin" => domain_execution::ChainRef::Bitcoin {
+            network: domain_execution::plan_runner::BitcoinNet::Mainnet,
+        },
+        "solana" => domain_execution::ChainRef::Solana {
+            genesis_hash_prefix: domain_execution::plan_runner::SOLANA_MAINNET_GENESIS_PREFIX,
+            recent_blockhash: std::env::var("SKYE_SOL_BLOCKHASH")
+                .unwrap_or_else(|_| "11111111111111111111111111111111".into()),
+        },
+        _ => return Err("plan chain is not a known network".into()),
+    };
+    let size = std::env::var("SKYE_PLAN_SIZE")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(1);
+    let limit_price = std::env::var("SKYE_PLAN_LIMIT")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(1);
+    let expiry_unix = std::env::var("SKYE_PLAN_EXPIRY")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(now.saturating_add(300));
+    let idempotency_key = std::env::var("SKYE_IDEMPOTENCY_KEY").unwrap_or_else(|_| PLAN_ID.to_owned());
+    let plan = domain_execution::Plan {
+        venue: chain_name.to_owned(),
+        chain,
+        asset_pair: std::env::var("SKYE_ASSET_PAIR").unwrap_or_else(|_| "DESK/USD".into()),
+        side: domain_execution::Side::Buy,
+        size,
+        limit_price,
+        expiry_unix,
+        idempotency_key,
+        plan_hash_version: domain_execution::plan_runner::PLAN_HASH_VERSION,
+    };
+    plan.validate(now).map_err(|err| format!("plan refused: {err:?}"))
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::require_desk_plan;
+
+    #[test]
+    fn desk_plan_accepts_the_default_networks() {
+        assert!(require_desk_plan("ethereum").is_ok());
+        assert!(require_desk_plan("bitcoin").is_ok());
+        assert!(require_desk_plan("solana").is_ok());
+        assert!(require_desk_plan("mock").is_err());
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct DeskOutcome {
     pub sent_attempts: usize,

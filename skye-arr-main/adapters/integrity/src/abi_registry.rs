@@ -226,12 +226,11 @@ fn unquote(value: &str) -> String {
 
 fn control_id(row: &Row) -> Option<String> {
     let on_missing = row.on_missing.as_deref().unwrap_or("");
-    if let Some(rest) = on_missing.strip_prefix("activate_control(") {
-        if let Some(name) = rest.strip_suffix(')') {
-            if !name.is_empty() {
-                return Some(name.to_string());
-            }
-        }
+    if let Some(rest) = on_missing.strip_prefix("activate_control(")
+        && let Some(name) = rest.strip_suffix(')')
+        && !name.is_empty()
+    {
+        return Some(name.to_string());
     }
     if row.enforced_by.starts_with("seccomp(connect") {
         return Some("seccomp_unix_path".to_string());
@@ -314,10 +313,10 @@ fn plan_abi(abi: u32, rows: &[Row]) -> Result<Plan> {
         if row.status == RowStatus::Required && !required_met(row, abi) {
             let clause = row.on_missing.as_deref().unwrap_or("");
             let code = hard_exit_code(clause)?;
-            if let Some(prev) = exit_code {
-                if prev != code {
-                    bail!("required rows name different hard_exit codes");
-                }
+            if let Some(prev) = exit_code
+                && prev != code
+            {
+                bail!("required rows name different hard_exit codes");
             }
             exit_code = Some(code);
             missing_required.push(row.feature.clone());

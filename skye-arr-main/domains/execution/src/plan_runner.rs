@@ -723,7 +723,7 @@ fn decode_nibble(byte: u8) -> Option<u8> {
 }
 
 fn decode_vec(hex: &str) -> Result<Vec<u8>, ()> {
-    if hex.len() % 2 != 0 { return Err(()); }
+    if !hex.len().is_multiple_of(2) { return Err(()); }
     let bytes = hex.as_bytes();
     let mut out = Vec::with_capacity(hex.len() / 2);
     let mut index = 0;

@@ -35,7 +35,7 @@ Advanced raise: the four commands are rows in the machine-checked floor, not a c
 
 ## Consequences
 
-`--prove` fails if those opens succeed. Confining the commands themselves, as opposed to probing the paths, is still follow-on work. The no-argument desk is not yet inside `restrict_self`.
+`--prove` fails if those opens succeed. `keygen`, `trap`, and `baseline` enter `restrict_self` on the directory the operator named. The no-argument desk enters a read-only ruleset for its own binary. A kernel that returns `ENOSYS` lets that closed pass continue and refuses the three operator commands.
 
 ## Open questions
 

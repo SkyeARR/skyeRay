@@ -1,6 +1,6 @@
 # Supply-chain audit criteria
 
-`cargo vet` is the trust gate. An SBOM under `supply-chain/` is informational only and is not a CI failure.
+`cargo vet` is the trust gate. `scripts/sbom-check.sh` regenerates the lockfile SBOM and fails CI when the committed file differs. The SBOM is still not a `cargo vet` audit. Baseline exemptions remain waivers until an `[[audits]]` row is written.
 
 Runtime crates must meet `safe-to-deploy` before they are accepted:
 

@@ -390,12 +390,11 @@ where
         };
         let guard = CycleGuard { state: &self.state, cv: &self.state_cv, to_ms };
         let result = self.run_cycle_inner(cycle_id, from_ms, to_ms);
-        if result.is_err() {
-            if let Ok(mut state) = self.state.lock() {
+        if result.is_err()
+            && let Ok(mut state) = self.state.lock() {
                 state.total_failures = state.total_failures.saturating_add(1);
                 state.healthy = false;
             }
-        }
         drop(guard);
         result
     }

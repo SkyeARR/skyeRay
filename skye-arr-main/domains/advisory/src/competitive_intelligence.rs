@@ -550,11 +550,10 @@ impl<J: Journal> CompetitiveIntelligence<J> {
         }
         let score = score.min(PPM_SCALE);
         let probable_bait = score >= self.config.bait_threshold_ppm;
-        if probable_bait {
-            if let Ok(mut state) = self.state.lock() {
+        if probable_bait
+            && let Ok(mut state) = self.state.lock() {
                 state.counters.bait_detected = state.counters.bait_detected.saturating_add(1);
             }
-        }
         BaitAssessment { probable_bait, confidence_ppm: score, reasons }
     }
 
@@ -577,11 +576,10 @@ impl<J: Journal> CompetitiveIntelligence<J> {
                 .checked_add(order.amount_atomic).ok_or_else(|| IntelError::new(
                     ErrorKind::Arithmetic, "competition volume overflow", false))?;
             result.maximum_tip_atomic = result.maximum_tip_atomic.max(order.tip_atomic);
-            if let Some(signer) = order.signer {
-                if state.rival_index.contains_key(&signer) && rivals.insert(signer.clone()) {
+            if let Some(signer) = order.signer
+                && state.rival_index.contains_key(&signer) && rivals.insert(signer.clone()) {
                     result.rival_signers.push(signer);
                 }
-            }
         }
         drop(state);
         {
@@ -599,13 +597,12 @@ impl<J: Journal> CompetitiveIntelligence<J> {
         let median_tip = self.tip_stats().median;
         let mut state = self.state.lock().map_err(poison)?;
         if !state.leaders.contains_key(&identity)
-            && state.leaders.len() >= self.config.leader_capacity {
-            if let Some(oldest) = state.leaders.iter()
+            && state.leaders.len() >= self.config.leader_capacity
+            && let Some(oldest) = state.leaders.iter()
                 .min_by_key(|(_, value)| value.last_seen)
                 .map(|(key, _)| key.clone()) {
                 state.leaders.remove(&oldest);
             }
-        }
         let leader = state.leaders.entry(identity).or_insert(LeaderRecord {
             average_tip_atomic: 0,
             average_transaction_count_ppm: 0,
@@ -774,12 +771,11 @@ fn profile_latency(state: &mut State, config: &CompetitiveIntelConfig, identity:
     sorted.sort_unstable();
     let p50 = percentile(&sorted, 50);
     let p90 = percentile(&sorted, 90);
-    if let Some(index) = state.rival_index.get(identity).copied() {
-        if let Some(record) = state.rivals[index].as_mut() {
+    if let Some(index) = state.rival_index.get(identity).copied()
+        && let Some(record) = state.rivals[index].as_mut() {
             record.latency_p50_micros = p50;
             record.latency_p90_micros = p90;
         }
-    }
     state.counters.latency_samples = state.counters.latency_samples.saturating_add(1);
     Ok(())
 }

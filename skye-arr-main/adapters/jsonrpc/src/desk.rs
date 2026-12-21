@@ -398,8 +398,12 @@ fn submit_params(venue: Venue, payload: &str) -> Result<(&'static str, String), 
         ),
         Venue::Solana => ("sendTransaction", payload),
     };
-    let params = serde_json::to_string(&serde_json::json!([body]))
-        .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+    let params = if venue == Venue::Solana {
+        crate::tls::sol_send_params(body).map_err(|_| BroadcastError::Local("payload was not encoded"))?
+    } else {
+        serde_json::to_string(&serde_json::json!([body]))
+            .map_err(|_| BroadcastError::Local("payload was not encoded"))?
+    };
     Ok((method, params))
 }
 
@@ -490,14 +494,14 @@ fn hex_payload(value: &str) -> bool {
 
 fn bare_hex(rest: &str) -> bool {
     !rest.is_empty()
-        && rest.len() % 2 == 0
+        && rest.len().is_multiple_of(2)
         && rest.len() <= 16_384
         && rest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn b64_payload(value: &str) -> bool {
     (8..=4096).contains(&value.len())
-        && value.len() % 4 == 0
+        && value.len().is_multiple_of(4)
         && value.bytes().all(|byte| {
             byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/' || byte == b'='
         })
@@ -718,6 +722,10 @@ mod tests {
         let (_method, params) = confirm_params("eth_sendRawTransaction", "0xabc").expect("eth");
         assert_eq!(params, serde_json::json!(["0xabc"]));
         assert!(confirm_params("unknown", "x").is_none());
+        let (_method, sol) = submit_params(Venue::Solana, "aGVsbG8=").expect("solana send");
+        assert_eq!(sol, r#"["aGVsbG8=",{"encoding":"base64"}]"#);
+        let (_method, eth) = submit_params(Venue::Ethereum, "0xabcd").expect("eth send");
+        assert_eq!(eth, r#"["0xabcd"]"#);
     }
 
     #[test]

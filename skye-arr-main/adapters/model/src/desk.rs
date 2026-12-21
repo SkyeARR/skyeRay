@@ -816,11 +816,10 @@ impl Desk {
         second_ack: Option<OperatingRole>,
         discovery: bool,
     ) -> Result<Artifact, DeskError> {
-        if let Some(ack) = second_ack {
-            if ack == producer {
+        if let Some(ack) = second_ack
+            && ack == producer {
                 return Err(DeskError::new("self_approval", "a role cannot acknowledge itself"));
             }
-        }
         if self.budget.remaining_artifacts == 0 || self.budget.remaining_cost < self.budget.cost_per_artifact {
             return Err(DeskError::new("budget", "artifact budget is exhausted"));
         }

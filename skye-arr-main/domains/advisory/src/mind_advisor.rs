@@ -83,7 +83,7 @@ enum AdaptiveState<T> { Pending, Resolved(T) }
 impl<T: Clone> AdaptiveAssessment<T> {
     fn new(fast: T) -> Self { Self { fast, state: Mutex::new(AdaptiveState::Pending), cv: Condvar::new() } }
     fn resolve(&self, value: T) {
-        if let Ok(mut state)=self.state.lock() { if matches!(*state,AdaptiveState::Pending){*state=AdaptiveState::Resolved(value);self.cv.notify_all();} }
+        if let Ok(mut state)=self.state.lock() && matches!(*state,AdaptiveState::Pending){*state=AdaptiveState::Resolved(value);self.cv.notify_all();}
     }
     #[doc = "Enriched."] pub fn enriched(&self, timeout: Duration) -> T {
         let Ok(state)=self.state.lock() else{return self.fast.clone()};

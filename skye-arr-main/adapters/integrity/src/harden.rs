@@ -423,10 +423,10 @@ fn map_ruleset_error(err: landlock::RulesetError, planned: &Plan) -> anyhow::Err
 fn chain_errno(err: &(dyn std::error::Error + 'static)) -> Option<i32> {
     let mut cur = Some(err);
     while let Some(item) = cur {
-        if let Some(io) = item.downcast_ref::<std::io::Error>() {
-            if let Some(code) = io.raw_os_error() {
-                return Some(code);
-            }
+        if let Some(io) = item.downcast_ref::<std::io::Error>()
+            && let Some(code) = io.raw_os_error()
+        {
+            return Some(code);
         }
         cur = item.source();
     }

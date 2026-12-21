@@ -411,11 +411,10 @@ impl skyear_api {
         if route == ApiRoute::TicketSign && !self.grant_covers_sign() {
             return Err(ApiError{status:403,message:"operator grant rejected".into()});
         }
-        if request.method == Method::Post {
-            if let Some(reason) = body_untrusted(&request.body) {
+        if request.method == Method::Post
+            && let Some(reason) = body_untrusted(&request.body) {
                 return Err(ApiError{status:400,message:format!("untrusted body: {reason}")});
             }
-        }
         match route {
             ApiRoute::Status => Ok((200,self.aggregate_status())),
             ApiRoute::Health => Ok((200,self.deep_health())),
@@ -696,11 +695,10 @@ fn insight_from(body: &BTreeMap<String, Value>) -> Result<crate::ticket_desk::Ag
         _ => return Err(ApiError { status: 422, message: "missing fields: structured_outputs".into() }),
     };
     let prompt_hash = text_field(body, "prompt_hash")?;
-    if let Some(Value::Text(prompt)) = body.get("prompt") {
-        if domain_execution::model_path::prompt_hash(prompt.as_bytes()) != prompt_hash {
+    if let Some(Value::Text(prompt)) = body.get("prompt")
+        && domain_execution::model_path::prompt_hash(prompt.as_bytes()) != prompt_hash {
             return Err(ApiError { status: 422, message: "insight rejected".into() });
         }
-    }
     let tool_result_hashes = match body.get("tool_result_hashes") {
         None => Vec::new(),
         Some(Value::Array(items)) => {

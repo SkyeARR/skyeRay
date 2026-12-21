@@ -512,11 +512,10 @@ impl OrchestrationHarness {
                 return Err(HarnessError::new(ErrorKind::Supervision,
                     "maximum restart count reached", false));
             }
-            if let Some(previous) = state.last_restart {
-                if previous.elapsed() < self.policy.restart_cooldown {
+            if let Some(previous) = state.last_restart
+                && previous.elapsed() < self.policy.restart_cooldown {
                     return Ok(());
                 }
-            }
             state.restart_count = state.restart_count.saturating_add(1);
             state.last_restart = Some(Instant::now());
             let backoff = restart_backoff(&self.policy, state.restart_count);

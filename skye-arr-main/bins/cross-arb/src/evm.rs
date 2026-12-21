@@ -238,7 +238,7 @@ fn hex(bytes: &[u8]) -> String {
 
 fn hex_bytes(text: &str) -> Result<Vec<u8>, ArbError> {
     let text = text.trim_start_matches("0x");
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return Err(ArbError("hex"));
     }
     let mut out = Vec::new();

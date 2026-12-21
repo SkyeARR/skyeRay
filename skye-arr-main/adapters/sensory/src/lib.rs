@@ -368,11 +368,10 @@ impl RustlsExchangeClient {
     fn reserve(&self, symbol: &str) -> Result<(), SensoryError> {
         let mut rate = self.rate.lock().unwrap_or_else(|e| e.into_inner());
         loop {
-            if let Some(until) = rate.penalty_until {
-                if Instant::now() < until {
+            if let Some(until) = rate.penalty_until
+                && Instant::now() < until {
                     return Err(SensoryError::RateLimited);
                 }
-            }
             if rate.in_flight.insert(symbol.to_owned()) {
                 return Ok(());
             }
@@ -461,11 +460,10 @@ fn validate_order_book(bid: f64, ask: f64, far_bid: f64, far_ask: f64) -> Result
 }
 
 fn commit_sequence(rate: &mut RateState, symbol: &str, seq: u64) -> Result<(), SensoryError> {
-    if let Some(last) = rate.last_sequence.get(symbol) {
-        if seq <= *last {
+    if let Some(last) = rate.last_sequence.get(symbol)
+        && seq <= *last {
             return Err(SensoryError::SequenceGap { expected: last.saturating_add(1), got: seq });
         }
-    }
     rate.last_sequence.insert(symbol.to_owned(), seq);
     Ok(())
 }

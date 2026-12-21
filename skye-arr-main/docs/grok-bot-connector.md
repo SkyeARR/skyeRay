@@ -1,8 +1,8 @@
 # Grok Bot connector contract
 
-Status: proposed. This is the single statement of the Bot rule (work orders B3 and V3). Do not keep a second copy.
+Status: accepted 2026-12-20 by SkyeARR. This is the single statement of the Bot rule (work orders B3 and V3). Do not keep a second copy.
 
-The Bot is external and operator-mediated until ADR-0013 is signed. It is not in the signed pipeline.
+The Bot is external and operator-mediated. ADR-0013 is accepted. A live connector stays closed until the owner supplies the account id and enterprise audit is enabled.
 
 - No public API of its own. It calls `skyear_api` read routes and `POST /ticket/{id}/insight` only.
 - One Bot account per deployment, separate from any other Bot account. One VM per account is the vendor's constraint, not a SkyeRay isolation claim.

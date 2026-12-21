@@ -791,11 +791,10 @@ fn header_policy(header: &str) -> Result<Option<usize>, RpcClientError> {
     if transfer {
         return Err(RpcClientError::Refused("transfer-encoding is rejected"));
     }
-    if let Some(len) = content_length {
-        if len > MAX_BODY {
+    if let Some(len) = content_length
+        && len > MAX_BODY {
             return Err(RpcClientError::Refused("response is too large"));
         }
-    }
     Ok(content_length)
 }
 

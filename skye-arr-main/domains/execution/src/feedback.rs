@@ -12,6 +12,8 @@ pub struct FeedbackProposal {
     pub delta: i64,
     /// SHA-256 hex of the evidence artifacts.
     pub evidence: Vec<String>,
+    /// SHA-256 hex of the held-out evaluation. Must also appear in `evidence`.
+    pub held_out_evaluation: String,
     /// Owner signature. Empty means the proposal is not applied.
     pub owner_signature: String,
 }
@@ -47,8 +49,11 @@ pub fn apply_proposal(current: i64, proposal: &FeedbackProposal) -> Result<Feedb
     if proposal.delta.abs() > MAX_DELTA || proposal.evidence.is_empty() {
         return Err(FeedbackError::Bound);
     }
+    if !hash_ok(&proposal.held_out_evaluation) || !proposal.evidence.iter().any(|hash| hash == &proposal.held_out_evaluation) {
+        return Err(FeedbackError::Evidence);
+    }
     for hash in &proposal.evidence {
-        if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if !hash_ok(hash) {
             return Err(FeedbackError::Evidence);
         }
     }
@@ -70,6 +75,10 @@ pub fn rollback(artifact: &str, previous: i64) -> Result<i64, FeedbackError> {
     Ok(previous)
 }
 
+fn hash_ok(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 fn owner_signed(signature: &str) -> bool {
     signature.len() >= 64 && signature.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
@@ -83,6 +92,7 @@ mod tests {
             epoch: 3,
             delta,
             evidence: vec!["ab".repeat(32)],
+            held_out_evaluation: "ab".repeat(32),
             owner_signature: signature.into(),
         }
     }
@@ -100,5 +110,8 @@ mod tests {
             FeedbackDecision::Held => panic!("owner signature must apply"),
         }
         assert_eq!(apply_proposal(10, &proposal(MAX_DELTA + 1, &"cd".repeat(32))), Err(FeedbackError::Bound));
+        let mut missing = proposal(5, &"cd".repeat(32));
+        missing.held_out_evaluation = "ef".repeat(32);
+        assert_eq!(apply_proposal(10, &missing), Err(FeedbackError::Evidence));
     }
 }

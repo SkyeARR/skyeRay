@@ -227,7 +227,7 @@ pub(crate) fn probe() -> String {
         None => (0.0, 0.0, 0, 0, 0, 0),
     };
     let mid = if live == 1 { (bid + ask) / 2.0 } else { 0.0 };
-    let (fired, fires) = fire_last();
+    let (fired, _fires) = fire_last();
     let last = fired.unwrap_or(0.0);
     let gap_bps = if mid > 0.0 && last > 0.0 {
         ((last - mid) / mid * 10_000.0).round() as i64
@@ -345,11 +345,10 @@ fn live_choice() -> Choice {
     let mut page_note = 0u8;
     if let Ok(path) = std::env::var("SKYE_TAPE") {
         let path = std::path::PathBuf::from(path);
-        if std::env::var("SKYE_TAPE_PULL").ok().as_deref() == Some("1") {
-            if let Some(full) = pull_tape(&path) {
+        if std::env::var("SKYE_TAPE_PULL").ok().as_deref() == Some("1")
+            && let Some(full) = pull_tape(&path) {
                 page_note = u8::from(full);
             }
-        }
         let stored = crate::archive::load(&path);
         let tape_rows = u64::try_from(stored.len()).unwrap_or(u64::MAX);
         if stored.len() >= 30 {
@@ -590,12 +589,11 @@ fn path_sigma(prints: &[(f64, f64)]) -> Option<f64> {
     let mut seconds: Vec<(i64, f64)> = Vec::new();
     for (price, time) in prints {
         let second = time.floor() as i64;
-        if let Some(last) = seconds.last_mut() {
-            if last.0 == second {
+        if let Some(last) = seconds.last_mut()
+            && last.0 == second {
                 last.1 = *price;
                 continue;
             }
-        }
         seconds.push((second, *price));
     }
     let mut sum = 0.0;

@@ -287,9 +287,8 @@ where N: AddressNormalizer, S: StateStore, J: Journal
             .transpose()?;
 
         let mut state = self.state.lock().map_err(poison)?;
-        if let Some(key) = &idempotency_key {
-            if state.idempotency_set.contains(key) { return Ok(RecordOutcome::Duplicate); }
-        }
+        if let Some(key) = &idempotency_key
+            && state.idempotency_set.contains(key) { return Ok(RecordOutcome::Duplicate); }
         let current = state.scores.get(&address).cloned().unwrap_or(Entry {
             score_micros: 0, activity: 0, last_seen_wall_ms: unix_ms(), lru_sequence: 0 });
         let new_score = current.score_micros.saturating_add(request.delta_micros)

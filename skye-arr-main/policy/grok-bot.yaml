@@ -1,6 +1,8 @@
 # Grok Bot connector. Loaded by domains/gateway skye_bot.
 # The bot is not a role and not a signer. Insight does not arm a ticket.
 bot: grok
+bot_account_id: ""
+enterprise_audit_enabled: false
 can_execute_role: false
 insight_arms_ticket: false
 sign_tool: false

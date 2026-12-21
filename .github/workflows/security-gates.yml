@@ -100,6 +100,7 @@ jobs:
           cargo install cargo-vet --locked
           cargo vet
           sh scripts/supply-chain-report.sh --check
+          sh scripts/sbom-check.sh
 
   fuzz-targets:
     name: fuzz target presence

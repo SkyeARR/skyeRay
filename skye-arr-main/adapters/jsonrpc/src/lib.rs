@@ -67,6 +67,7 @@ pub use venue::TipAudit;
 pub use venue::TipRead;
 pub use venue::VenueError;
 pub use venue::agree_heights;
+pub use venue::agree_u64;
 pub use venue::agree_tips;
 pub use venue::assemble_tip;
 pub use venue::failure_artifact;
@@ -199,7 +200,12 @@ impl HttpJsonRpc {
                 if !b64_payload(payload) {
                     return Err(RpcClientError::Refused("solana transaction is not base64"));
                 }
-                ("sendTransaction", format!("[\"{payload}\"]"))
+                (
+                    "sendTransaction",
+                    tls::sol_send_params(payload).map_err(|_| {
+                        RpcClientError::Refused("solana transaction was not encoded")
+                    })?,
+                )
             }
         };
         let outcome = self.call(method, &params)?;
@@ -282,14 +288,14 @@ fn hex_payload(value: &str) -> bool {
 
 fn bare_hex(rest: &str) -> bool {
     !rest.is_empty()
-        && rest.len() % 2 == 0
+        && rest.len().is_multiple_of(2)
         && rest.len() <= 16_384
         && rest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn b64_payload(value: &str) -> bool {
     (8..=4096).contains(&value.len())
-        && value.len() % 4 == 0
+        && value.len().is_multiple_of(4)
         && value.bytes().all(|byte| {
             byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/' || byte == b'='
         })

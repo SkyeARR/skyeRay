@@ -539,10 +539,10 @@ impl Watchdog {
         for item in hashed {
             match item {
                 Ok((rel, obs)) => {
-                    if let Some(target) = &obs.entry.symlink_target {
-                        if symlink_escapes(target) {
-                            bail!("{rel} symlink target is absolute or contains ..");
-                        }
+                    if let Some(target) = &obs.entry.symlink_target
+                        && symlink_escapes(target)
+                    {
+                        bail!("{rel} symlink target is absolute or contains ..");
                     }
                     map.insert(rel, obs.entry);
                 }
@@ -713,11 +713,11 @@ impl Watchdog {
                 eprintln!("[fatal] {err:#}");
                 std::process::exit(2);
             }
-        } else if let Ok(mut f) = crate::lifecycle::open_alert_append(&self.alert_path) {
-            if let Err(err) = crate::lifecycle::write_append_checked(&mut f, bytes.as_bytes()) {
-                eprintln!("[fatal] {err:#}");
-                std::process::exit(2);
-            }
+        } else if let Ok(mut f) = crate::lifecycle::open_alert_append(&self.alert_path)
+            && let Err(err) = crate::lifecycle::write_append_checked(&mut f, bytes.as_bytes())
+        {
+            eprintln!("[fatal] {err:#}");
+            std::process::exit(2);
         }
         if self.quarantine && matches!(a.sev, Severity::High | Severity::Crit) {
             self.move_to_quarantine(&a.rel);
@@ -1451,30 +1451,29 @@ fn fingerprint(
     let mode = Some(mode_of(&meta));
     let mtime = mtime_secs(&meta);
     let name_str = name.to_string_lossy();
-    if let Some(prev) = prev {
-        if fast
-            && !is_trap
-            && !prev.trap
-            && !scan::is_dependency_manifest(&name_str)
-            && !rel.starts_with(".git/hooks/")
-            && prev.symlink_target.is_none()
-            && prev.size == size
-            && prev.mtime == Some(mtime)
-        {
-            return Ok(Observed {
-                entry: FileEntry {
-                    sha3_256: prev.sha3_256.clone(),
-                    size,
-                    exec,
-                    mode,
-                    mtime: Some(mtime),
-                    symlink_target: None,
-                    kind: None,
-                    trap: is_trap,
-                },
-                hashed_file: false,
-            });
-        }
+    if let Some(prev) = prev
+        && fast
+        && !is_trap
+        && !prev.trap
+        && !scan::is_dependency_manifest(&name_str)
+        && !rel.starts_with(".git/hooks/")
+        && prev.symlink_target.is_none()
+        && prev.size == size
+        && prev.mtime == Some(mtime)
+    {
+        return Ok(Observed {
+            entry: FileEntry {
+                sha3_256: prev.sha3_256.clone(),
+                size,
+                exec,
+                mode,
+                mtime: Some(mtime),
+                symlink_target: None,
+                kind: None,
+                trap: is_trap,
+            },
+            hashed_file: false,
+        });
     }
 
     let (hash, nbytes) = hash_regular_file(path)?;

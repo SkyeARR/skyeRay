@@ -85,10 +85,10 @@ pub fn close_fds_from(start: i32) {
     let mut fds = Vec::new();
     if let Ok(entries) = std::fs::read_dir("/proc/self/fd") {
         for entry in entries.flatten() {
-            if let Ok(number) = entry.file_name().to_string_lossy().parse::<i32>() {
-                if number >= start {
-                    fds.push(number);
-                }
+            if let Ok(number) = entry.file_name().to_string_lossy().parse::<i32>()
+                && number >= start
+            {
+                fds.push(number);
             }
         }
     }
@@ -102,6 +102,87 @@ pub fn close_fds_from(start: i32) {
             let _ = libc::close(fd);
         }
     }
+}
+
+/// Errno from `clone3` with a null argument pointer.
+///
+/// A seccomp filter that returns `ENOSYS` makes this `ENOSYS`. An unfiltered
+/// kernel returns `EFAULT` for the null pointer. The prove floor accepts only
+/// `ENOSYS`.
+#[allow(unsafe_code)]
+pub fn clone3_errno() -> i32 {
+    #[cfg(not(target_os = "linux"))]
+    {
+        return libc::ENOSYS;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: a null `clone_args` pointer is rejected by the kernel with
+        // `EFAULT` when `clone3` is implemented. No memory is read when the
+        // seccomp filter returns `ENOSYS` before the kernel copies the struct.
+        let rc = unsafe { libc::syscall(libc::SYS_clone3, std::ptr::null::<u8>(), 0usize) };
+        if rc == 0 {
+            // A successful clone3 in the child would be a sandbox escape of this probe.
+            unsafe { libc::_exit(127) };
+        }
+        std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
+    }
+}
+
+/// True when the kernel reports `no_new_privs`.
+///
+/// The sandbox `prctl` filter allows only `PR_SET_NO_NEW_PRIVS`, so this reads
+/// `/proc/self/status` instead of `PR_GET_NO_NEW_PRIVS`.
+pub fn no_new_privs_set() -> bool {
+    let Ok(text) = std::fs::read_to_string("/proc/self/status") else {
+        return false;
+    };
+    text.lines()
+        .find(|line| line.starts_with("NoNewPrivs:"))
+        .and_then(|line| line.split_whitespace().nth(1))
+        == Some("1")
+}
+
+/// True when `fd` is not an open descriptor.
+#[allow(unsafe_code)]
+pub fn fd_is_closed(fd: i32) -> bool {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = fd;
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: `F_GETFD` on a closed descriptor returns `EBADF` and does not
+        // open or close anything.
+        let rc = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+        rc < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EBADF)
+    }
+}
+
+/// True when every thread in this process reports seccomp filter mode.
+///
+/// Mode 2 is `SECCOMP_MODE_FILTER`. A thread still in mode 0 means TSYNC did
+/// not cover the process.
+pub fn every_thread_is_seccomp_filtered() -> bool {
+    let Ok(entries) = std::fs::read_dir("/proc/self/task") else {
+        return false;
+    };
+    let mut seen = 0usize;
+    for entry in entries.flatten() {
+        let status = entry.path().join("status");
+        let Ok(text) = std::fs::read_to_string(status) else {
+            return false;
+        };
+        let Some(line) = text.lines().find(|line| line.starts_with("Seccomp:")) else {
+            return false;
+        };
+        if line.split_whitespace().nth(1) != Some("2") {
+            return false;
+        }
+        seen += 1;
+    }
+    seen > 0
 }
 
 /// Map a child exit code onto the probe result. `None` is a timeout or signal.

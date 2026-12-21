@@ -1,8 +1,8 @@
 # ADR 0011 — Record anchoring
 
-* Status: proposed
+* Status: accepted 2026-12-20 by SkyeARR
 * Date: 2026-12-15
-* Deciders: SkyeARR (owner). Drafted by the build agent. Not accepted until the owner signs.
+* Deciders: SkyeARR (owner). Accepted.
 
 ## Context
 
@@ -18,6 +18,6 @@ Advanced raise: a hash that does not chain is no longer treated as an anchor. Th
 
 Adding a transparency-log client is a new dependency and needs an exemption or a real audit, plus the owner's signature. This ADR does not add that crate.
 
-## Amendment (final directive, still proposed)
+## Amendment (final directive, accepted)
 
-`link_hash` is version `skye-anchor/v2`: length-prefixed role, length-prefixed body, previous hash, epoch, sequence, and a rotation flag. A shifted field cannot collide. `verify_links` re-derives the chain. `verify_anchored` also requires a signed head whose `seal_digest_hex` is 64 hex characters; an empty digest fails. Epoch changes only through `append_rotation`. The role must be in the allowed set. Canonicalization rejects CR, non-token keys, and duplicate keys. A non-empty inclusion proof stays fail-closed. This amendment does not change Status.
+`link_hash` is version `skye-anchor/v2`: length-prefixed role, length-prefixed body, previous hash, epoch, sequence, and a rotation flag. A shifted field cannot collide. `verify_links` re-derives the chain. `verify_anchored` also requires a signed head whose `seal_digest_hex` is 64 hex characters; an empty digest fails. Epoch changes only through `append_rotation`. The role must be in the allowed set. Canonicalization rejects CR, non-token keys, and duplicate keys. A non-empty inclusion proof stays fail-closed. Acceptance does not add a transparency-log client.

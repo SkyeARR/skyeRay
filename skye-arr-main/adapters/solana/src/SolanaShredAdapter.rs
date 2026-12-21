@@ -268,7 +268,7 @@ where T: UdpTransport, R: Reconstructor, E: EvidenceSink, H: HealthSink,
                     hits.push(hit);
                 }
             }
-            if expected == target || expected % self.config.sample_every == 0 {
+            if expected == target || expected.is_multiple_of(self.config.sample_every) {
                 let digest = self.hasher.digest_hex(&slot.bytes)?;
                 self.journal_or_buffer(JournalEvent::Provenance { sequence: slot.sequence,
                     slot: sol_slot, digest_hex: digest, wall_ms: slot.wall_ms,

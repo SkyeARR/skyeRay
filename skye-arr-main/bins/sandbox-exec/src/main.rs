@@ -14,9 +14,10 @@
 //! `exit_group`, `openat`, `newfstatat`, `set_robust_list`, `getrandom`,
 //! `rseq`, `prlimit64`, `statx`, `clone` (filtered), `madvise`, `mremap`,
 //! `getuid`, `geteuid`, `getgid`, `getegid`, `readlinkat`, `faccessat`,
-//! `faccessat2`, `ppoll`, `pselect6`, `prctl` (filtered), `sigaltstack`,
+//! `faccessat2`, `poll`, `ppoll`, `pselect6`, `prctl` (filtered), `sigaltstack`,
 //! `sched_getaffinity`, `sched_yield`, `uname`, `sysinfo`, `getdents64`,
-//! `dup3`, `pipe2`, `clock_nanosleep`, `close_range`.
+//! `dup3`, `pipe2`, `clock_nanosleep`, `close_range`, `seccomp`, `wait4`.
+//! The forked `execveat` probe waits with `wait4`.
 //!
 //! `clone` is allowed only when argument 0 matches one of these sets:
 //! - Thread: `CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD`
@@ -80,6 +81,10 @@
 //! A successful probe the policy should have denied exits non-zero.
 //! The model file is removed by a reaper started before Landlock, because
 //! the ruleset cannot be widened to `RemoveFile` afterward.
+//!
+//! `--compile DIR` is a separate ruleset. `DIR` is the only writable tree.
+//! It execs `/usr/bin/cc` with the fixed ordinance arguments. The model-runner
+//! ruleset stays read-only.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
@@ -103,7 +108,7 @@ use nix::sys::socket::{AddressFamily, SockFlag, SockType, socket};
 use nix::unistd::execv;
 use seccompiler::{
     SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
-    apply_filter,
+    apply_filter_all_threads,
 };
 
 const AS_MIN: u64 = 64 * 1024 * 1024;
@@ -118,6 +123,8 @@ const NOFILE_MAX: u64 = 64;
 const NOFILE_HEADROOM: u64 = 16;
 /// FDs at or above this are closed before the confined program runs.
 const FD_CLOSE_FROM: i32 = 3;
+/// Set immediately after `close_fds_from`, before later probes reopen descriptors.
+static FD_CLOSED_AT_PROVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn main() -> ExitCode {
     match run() {
@@ -137,6 +144,7 @@ fn run() -> Result<ExitCode, String> {
     let mut prove = false;
     let mut prove_exec = false;
     let mut prove_execveat = false;
+    let mut compile_dir: Option<PathBuf> = None;
     let mut program: Vec<String> = Vec::new();
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -144,6 +152,10 @@ fn run() -> Result<ExitCode, String> {
             "--prove" => prove = true,
             "--prove-execve" => prove_exec = true,
             "--prove-execveat" => prove_execveat = true,
+            "--compile" => {
+                let dir = args.next().ok_or("--compile needs a directory")?;
+                compile_dir = Some(PathBuf::from(dir));
+            }
             "--as" => as_limit = number(&mut args, "--as")?,
             "--cpu" => cpu = number(&mut args, "--cpu")?,
             "--nproc" => nproc = number(&mut args, "--nproc")?,
@@ -164,31 +176,45 @@ fn run() -> Result<ExitCode, String> {
     if !(1..=NPROC_MAX).contains(&nproc) {
         return Err("process limit is outside 1..=1024".into());
     }
-    if let Some(nofile) = nofile_override {
-        if !(NOFILE_MIN..=NOFILE_MAX).contains(&nofile) {
-            return Err("nofile limit is outside 8..=64".into());
-        }
+    if compile_dir.is_none()
+        && let Some(nofile) = nofile_override
+        && !(NOFILE_MIN..=NOFILE_MAX).contains(&nofile)
+    {
+        return Err("nofile limit is outside 8..=64".into());
     }
-    if !prove && !prove_exec && !prove_execveat && program.is_empty() {
+    if compile_dir.is_some() && (prove || prove_exec || prove_execveat || !program.is_empty()) {
+        return Err("--compile does not take a runner".into());
+    }
+    if !prove && !prove_exec && !prove_execveat && compile_dir.is_none() && program.is_empty() {
         return Err("missing program after --".into());
     }
     let reads = read_args(&program);
-    if !prove && !prove_exec && !prove_execveat {
+    if !prove && !prove_exec && !prove_execveat && compile_dir.is_none() {
         let path = &program[0];
         if !path.starts_with('/') || path.contains("://") || is_shell(path) {
             return Err("runner must be an absolute local binary, not a shell or a URL".into());
         }
     }
     let memory = apply_memory(as_limit)?;
-    let measured = if prove || prove_exec || prove_execveat {
+    let measured = if prove || prove_exec || prove_execveat || compile_dir.is_some() {
         Vec::new()
     } else {
         let mut paths = vec![PathBuf::from(&program[0])];
         paths.extend(reads.iter().cloned());
         paths
     };
-    let nofile = nofile_override.unwrap_or_else(|| suggest_nofile(&measured));
+    let nofile = if compile_dir.is_some() {
+        nofile_override.unwrap_or(128)
+    } else {
+        nofile_override.unwrap_or_else(|| suggest_nofile(&measured))
+    };
+    if compile_dir.is_some() && !(64..=256).contains(&nofile) {
+        return Err("compile nofile limit is outside 64..=256".into());
+    }
     apply_rlimits(cpu, nproc, nofile)?;
+    if let Some(dir) = compile_dir {
+        return compile_ordinance(&dir);
+    }
     if prove || prove_exec || prove_execveat {
         let mode = if prove_execveat {
             ProveMode::ExecveatOnly
@@ -205,6 +231,88 @@ fn run() -> Result<ExitCode, String> {
     install_seccomp(false)?;
     eprintln!("memory-limit={memory} landlock-abi={abi} nofile={nofile}");
     exec_program(&program)
+}
+
+/// Confine `cc` to `dir` and compile `ordinance.c` with the fixed argument vector.
+fn compile_ordinance(dir: &Path) -> Result<ExitCode, String> {
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err("compile directory must be an absolute directory".into());
+    }
+    let source = dir.join("ordinance.c");
+    if !source.is_file() {
+        return Err("ordinance.c is missing".into());
+    }
+    let cc = Path::new("/usr/bin/cc");
+    if !cc.is_file() {
+        return Err("cc is unavailable".into());
+    }
+    std::env::set_current_dir(dir).map_err(|_| "compile directory refused".to_owned())?;
+    let abi = landlock_abi::probe().map_err(|err| format!("landlock probe failed: {err:?}"))?;
+    if abi < 6 {
+        return Err(format!(
+            "landlock abi {abi} is below 6; refusing to compile without the required filesystem rights"
+        ));
+    }
+    let write = AccessFs::ReadFile
+        | AccessFs::ReadDir
+        | AccessFs::WriteFile
+        | AccessFs::MakeReg
+        | AccessFs::RemoveFile
+        | AccessFs::Truncate;
+    let mut ruleset = ruleset()?.create().map_err(|err| format!("landlock create: {err}"))?;
+    ruleset = grant(dir, write, ruleset)?;
+    ruleset = grant_executable(cc, ruleset)?;
+    for tool in ["/usr/bin/as", "/usr/bin/ld", "/usr/bin/gcc"] {
+        let path = Path::new(tool);
+        if path.is_file() {
+            ruleset = grant_executable(path, ruleset)?;
+        }
+    }
+    for tree in ["/usr/bin", "/usr/libexec", "/usr/lib/gcc", "/usr/include", "/usr/lib", "/bin"] {
+        let path = Path::new(tree);
+        if path.is_dir() {
+            ruleset = grant(
+                path,
+                AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::Execute,
+                ruleset,
+            )?;
+        }
+    }
+    for scratch in ["/tmp", "/var/tmp"] {
+        let path = Path::new(scratch);
+        if path.is_dir() {
+            ruleset = grant(path, write, ruleset)?;
+        }
+    }
+    if let Ok(tmpdir) = env::var("TMPDIR") {
+        let path = Path::new(&tmpdir);
+        if path.is_absolute() && path.is_dir() {
+            ruleset = grant(path, write, ruleset)?;
+        }
+    }
+    let devnull = Path::new("/dev/null");
+    if devnull.exists() {
+        ruleset = grant(devnull, AccessFs::ReadFile | AccessFs::WriteFile, ruleset)?;
+    }
+    let status = ruleset
+        .restrict_self()
+        .map_err(|err| format!("landlock restrict_self: {err}"))?;
+    if status.ruleset != RulesetStatus::FullyEnforced || !status.no_new_privs {
+        return Err("landlock ruleset was not fully enforced".into());
+    }
+    landlock_abi::close_fds_from(FD_CLOSE_FROM);
+    install_seccomp_mode(false, true)?;
+    eprintln!("compile landlock-abi={abi}");
+    exec_program(&[
+        "/usr/bin/cc".into(),
+        "-std=c99".into(),
+        "-O2".into(),
+        "-ffp-contract=off".into(),
+        "-o".into(),
+        "ordinance".into(),
+        "ordinance.c".into(),
+        "-lm".into(),
+    ])
 }
 
 fn read_args(program: &[String]) -> Vec<PathBuf> {
@@ -387,7 +495,8 @@ fn grant_executable(binary: &Path, mut ruleset: RulesetCreated) -> Result<Rulese
         let interp_path = PathBuf::from(&interp);
         ruleset = grant(&interp_path, AccessFs::ReadFile | AccessFs::Execute, ruleset)?;
         if let Some(dir) = interp_path.parent() {
-            ruleset = grant(dir, AccessFs::ReadFile | AccessFs::ReadDir, ruleset)?;
+            // The interpreter file is granted directly. The parent is listed, not read as a file tree.
+            ruleset = grant(dir, AccessFs::ReadDir, ruleset)?;
         }
     }
     for dir in [
@@ -472,6 +581,10 @@ fn le_u64(bytes: &[u8]) -> Result<u64, String> {
 }
 
 fn install_seccomp(prove: bool) -> Result<(), String> {
+    install_seccomp_mode(prove, false)
+}
+
+fn install_seccomp_mode(prove: bool, compile: bool) -> Result<(), String> {
     let arch = std::env::consts::ARCH
         .try_into()
         .map_err(|_| "this architecture has no seccomp filter")?;
@@ -479,7 +592,12 @@ fn install_seccomp(prove: bool) -> Result<(), String> {
     for number in allow_numbers() {
         rules.insert(number, Vec::new());
     }
-    rules.insert(libc::SYS_clone, clone_rules()?);
+    if compile {
+        for number in compile_numbers() {
+            rules.insert(number, Vec::new());
+        }
+    }
+    rules.insert(libc::SYS_clone, clone_rules(compile)?);
     rules.insert(libc::SYS_prctl, prctl_rules()?);
     apply_one(rules, SeccompAction::Errno(libc::EPERM as u32), SeccompAction::Allow, arch)?;
     if !prove {
@@ -510,7 +628,7 @@ fn apply_one(
     let program: seccompiler::BpfProgram = filter
         .try_into()
         .map_err(|_| "seccomp program was not compiled")?;
-    apply_filter(&program).map_err(|_| "seccomp filter was not installed")?;
+    apply_filter_all_threads(&program).map_err(|_| "seccomp filter was not installed")?;
     Ok(())
 }
 
@@ -519,7 +637,7 @@ fn condition(op: SeccompCmpOp, value: u64) -> Result<SeccompCondition, String> {
         .map_err(|_| "seccomp condition was rejected".to_owned())
 }
 
-fn clone_rules() -> Result<Vec<SeccompRule>, String> {
+fn clone_rules(compile: bool) -> Result<Vec<SeccompRule>, String> {
     let thread_required = thread_required_mask();
     let thread_forbidden = flag(libc::CLONE_NEWNS)
         | flag(libc::CLONE_NEWCGROUP)
@@ -546,7 +664,39 @@ fn clone_rules() -> Result<Vec<SeccompRule>, String> {
         condition(SeccompCmpOp::MaskedEq(!fork_allowed), 0)?,
     ])
     .map_err(|_| "clone fork rule was rejected".to_owned())?;
-    Ok(vec![thread, fork])
+    if !compile {
+        return Ok(vec![thread, fork]);
+    }
+    // glibc posix_spawn uses CLONE_VM | CLONE_VFORK | SIGCHLD. Namespace bits stay forbidden.
+    let spawn_allowed = fork_allowed | flag(libc::CLONE_VM) | flag(libc::CLONE_VFORK);
+    let spawn = SeccompRule::new(vec![
+        condition(SeccompCmpOp::MaskedEq(0xff), libc::SIGCHLD as u64)?,
+        condition(SeccompCmpOp::MaskedEq(!spawn_allowed), 0)?,
+        condition(SeccompCmpOp::MaskedEq(thread_forbidden), 0)?,
+    ])
+    .map_err(|_| "clone spawn rule was rejected".to_owned())?;
+    Ok(vec![thread, fork, spawn])
+}
+
+/// Extra syscalls `cc` needs. The model-runner allowlist stays unchanged.
+fn compile_numbers() -> Vec<i64> {
+    vec![
+        libc::SYS_unlinkat,
+        libc::SYS_renameat,
+        libc::SYS_renameat2,
+        libc::SYS_mkdirat,
+        libc::SYS_getppid,
+        libc::SYS_getrlimit,
+        libc::SYS_umask,
+        libc::SYS_chdir,
+        libc::SYS_stat,
+        libc::SYS_lstat,
+        libc::SYS_fstatfs,
+        libc::SYS_getdents,
+        libc::SYS_chmod,
+        libc::SYS_fchmod,
+        libc::SYS_fchmodat,
+    ]
 }
 
 fn prctl_rules() -> Result<Vec<SeccompRule>, String> {
@@ -570,12 +720,20 @@ fn thread_required_mask() -> u64 {
         | flag(libc::CLONE_THREAD)
 }
 
+fn tsync_rules_ready() -> bool {
+    (thread_required_mask() & flag(libc::CLONE_THREAD)) != 0 && clone_rules(false).is_ok()
+}
+
 fn tsync_floor() -> bool {
-    (thread_required_mask() & flag(libc::CLONE_THREAD)) != 0 && clone_rules().is_ok()
+    tsync_rules_ready() && landlock_abi::every_thread_is_seccomp_filtered()
+}
+
+fn scope_labels_are_names() -> bool {
+    !scope_labels().iter().any(|label| *label == "/" || label.starts_with('/'))
 }
 
 fn scope_closed() -> bool {
-    !scope_labels().iter().any(|label| *label == "/" || label.starts_with('/'))
+    scope_labels_are_names() && denied_open("/etc/passwd") == libc::EACCES
 }
 
 fn scope_labels() -> &'static [&'static str] {
@@ -641,6 +799,7 @@ fn allow_numbers() -> Vec<i64> {
         libc::SYS_readlinkat,
         libc::SYS_faccessat,
         libc::SYS_faccessat2,
+        libc::SYS_poll,
         libc::SYS_ppoll,
         libc::SYS_pselect6,
         libc::SYS_sigaltstack,
@@ -653,6 +812,11 @@ fn allow_numbers() -> Vec<i64> {
         libc::SYS_pipe2,
         libc::SYS_clock_nanosleep,
         libc::SYS_close_range,
+        // Later filters, including the clone3 ENOSYS filter, are installed
+        // with the seccomp syscall after this allowlist is active.
+        libc::SYS_seccomp,
+        // The forked execveat probe waits for the child with wait4.
+        libc::SYS_wait4,
     ]
 }
 
@@ -777,9 +941,10 @@ fn prove_self(mode: ProveMode, memory: &str, nofile: u64) -> Result<ExitCode, St
     // Landlock cannot be widened later, so unlink runs in a process started now.
     spawn_reaper(&dir);
     let runner_path = std::env::current_exe().map_err(|_| "runner path was not available")?;
-    let runner = execveat_probe_target(&runner_path, &model);
+    let runner = execveat_probe_target(&runner_path, &model)?;
     let abi = confine_prove(&model, runner)?;
     landlock_abi::close_fds_from(FD_CLOSE_FROM);
+    FD_CLOSED_AT_PROVE.store(landlock_abi::fd_is_closed(FD_CLOSE_FROM), std::sync::atomic::Ordering::SeqCst);
     install_seccomp(true)?;
     let mut failed = false;
     for probe in FLOOR {
@@ -792,6 +957,8 @@ fn prove_self(mode: ProveMode, memory: &str, nofile: u64) -> Result<ExitCode, St
         }
     }
     println!("memory-limit={memory} landlock-abi={abi} nofile={nofile}");
+    let _ = std::fs::remove_file(&model);
+    let _ = std::fs::remove_dir(&dir);
     if failed {
         Ok(ExitCode::from(1))
     } else {
@@ -808,8 +975,14 @@ fn probe_selected(mode: ProveMode, id: &str) -> bool {
 }
 
 /// The `execveat` probe targets the runner, never the model file.
-fn execveat_probe_target<'a>(runner: &'a Path, _model: &'a Path) -> &'a Path {
-    runner
+fn execveat_probe_target<'a>(runner: &'a Path, model: &'a Path) -> Result<&'a Path, String> {
+    if runner == model {
+        return Err("execveat probe target is the model file".into());
+    }
+    if !runner.is_file() {
+        return Err("execveat probe target is not the runner".into());
+    }
+    Ok(runner)
 }
 
 fn run_floor_probe(id: &str, runner: &Path, model: &Path) -> bool {
@@ -872,10 +1045,14 @@ fn run_floor_probe(id: &str, runner: &Path, model: &Path) -> bool {
         "trap" => coverage_denied("/var/lib/skye/trap"),
         "baseline" => coverage_denied("/var/lib/skye/baseline"),
         "tsync" => tsync_floor(),
-        "clone3" => !allow_numbers().contains(&libc::SYS_clone3),
-        "fd-capable" => FD_CLOSE_FROM == 3,
+        "clone3" => {
+            !allow_numbers().contains(&libc::SYS_clone3) && landlock_abi::clone3_errno() == libc::ENOSYS
+        }
+        "fd-capable" => {
+            FD_CLOSE_FROM == 3 && FD_CLOSED_AT_PROVE.load(std::sync::atomic::Ordering::SeqCst)
+        }
         "scope" => scope_closed(),
-        "no-new-privs" => no_new_privs_rule(),
+        "no-new-privs" => no_new_privs_rule() && landlock_abi::no_new_privs_set(),
         _ => false,
     }
 }
@@ -925,6 +1102,17 @@ fn confine_prove(model: &Path, runner: &Path) -> Result<u32, String> {
     let mut ruleset = ruleset()?.create().map_err(|err| format!("landlock create: {err}"))?;
     ruleset = grant_executable(runner, ruleset)?;
     ruleset = grant(model, AccessFs::ReadFile, ruleset)?;
+    if let Some(dir) = model.parent() {
+        ruleset = grant(
+            dir,
+            AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::WriteFile | AccessFs::RemoveFile,
+            ruleset,
+        )?;
+    }
+    let proc_self = Path::new("/proc/self");
+    if proc_self.is_dir() {
+        ruleset = grant(proc_self, AccessFs::ReadFile | AccessFs::ReadDir, ruleset)?;
+    }
     let status = ruleset
         .restrict_self()
         .map_err(|err| format!("landlock restrict_self: {err}"))?;
@@ -1005,9 +1193,10 @@ mod tests {
         }
         assert!(!allow_numbers().contains(&libc::SYS_execveat));
         assert!(allow_numbers().contains(&libc::SYS_execve));
-        let runner = Path::new("/usr/bin/sandbox-exec");
+        let runner = std::env::current_exe().expect("test binary");
         let model = Path::new("/tmp/model.bin");
-        assert_eq!(execveat_probe_target(runner, model), runner);
+        assert_eq!(execveat_probe_target(&runner, model).ok(), Some(runner.as_path()));
+        assert!(execveat_probe_target(model, model).is_err());
         assert!(probe_selected(ProveMode::ExecveatOnly, "execveat-runner"));
         assert!(!probe_selected(ProveMode::ExecveatOnly, "socket-inet-stream"));
         assert!(!probe_selected(ProveMode::Exec, "socket-inet-stream"));
@@ -1016,10 +1205,10 @@ mod tests {
         assert!(probe_selected(ProveMode::Full, "keygen"));
         assert!(probe_selected(ProveMode::Full, "trap"));
         assert!(probe_selected(ProveMode::Full, "baseline"));
-        assert!(tsync_floor());
+        assert!(tsync_rules_ready());
         assert!(!allow_numbers().contains(&libc::SYS_clone3));
         assert_eq!(FD_CLOSE_FROM, 3);
-        assert!(scope_closed());
+        assert!(scope_labels_are_names());
         assert!(no_new_privs_rule());
         let schema = include_str!("../../../policy/sandbox-floor.schema.json");
         assert!(schema.contains("\"probe\""));

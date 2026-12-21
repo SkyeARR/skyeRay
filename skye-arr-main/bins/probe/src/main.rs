@@ -33,7 +33,7 @@ use probe::{
 };
 use seccompiler::{
     SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
-    apply_filter,
+    apply_filter_all_threads,
 };
 
 fn main() -> ExitCode {
@@ -274,7 +274,7 @@ fn install_seccomp(deny_network: bool) -> Result<(), String> {
     let filter = SeccompFilter::new(rules, SeccompAction::Errno(libc::EPERM as u32), SeccompAction::Allow, arch)
         .map_err(|_| "seccomp filter was rejected")?;
     let program: seccompiler::BpfProgram = filter.try_into().map_err(|_| "seccomp program was not compiled")?;
-    apply_filter(&program).map_err(|_| "seccomp filter was not installed")?;
+    apply_filter_all_threads(&program).map_err(|_| "seccomp filter was not installed")?;
     let mut clone3: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
     clone3.insert(libc::SYS_clone3, Vec::new());
     let filter = SeccompFilter::new(
@@ -285,7 +285,7 @@ fn install_seccomp(deny_network: bool) -> Result<(), String> {
     )
     .map_err(|_| "clone3 filter was rejected")?;
     let program: seccompiler::BpfProgram = filter.try_into().map_err(|_| "clone3 program was not compiled")?;
-    apply_filter(&program).map_err(|_| "clone3 filter was not installed")?;
+    apply_filter_all_threads(&program).map_err(|_| "clone3 filter was not installed")?;
     Ok(())
 }
 
@@ -341,6 +341,8 @@ fn allow_numbers(deny_network: bool) -> Vec<i64> {
         libc::SYS_readlinkat,
         libc::SYS_faccessat,
         libc::SYS_faccessat2,
+        // Rust's TcpStream::connect_timeout waits with poll, not ppoll.
+        libc::SYS_poll,
         libc::SYS_ppoll,
         libc::SYS_pselect6,
         libc::SYS_sigaltstack,
@@ -353,6 +355,9 @@ fn allow_numbers(deny_network: bool) -> Vec<i64> {
         libc::SYS_pipe2,
         libc::SYS_clock_nanosleep,
         libc::SYS_close_range,
+        // The clone3 ENOSYS filter is installed after this allowlist.
+        // seccompiler installs that second filter with the seccomp syscall.
+        libc::SYS_seccomp,
     ];
     if !deny_network {
         numbers.extend([

@@ -11,7 +11,9 @@ pub const POLICY_TEXT: &str = include_str!("../../../policy/grok-bot.yaml");
 /// True when the artifact still refuses execution, payment, a sign tool, and arming.
 pub fn policy_holds() -> bool {
     let text = POLICY_TEXT;
-    text.contains("can_execute_role: false")
+    text.contains("bot_account_id:")
+        && text.contains("enterprise_audit_enabled:")
+        && text.contains("can_execute_role: false")
         && text.contains("insight_arms_ticket: false")
         && text.contains("sign_tool: false")
         && text.contains("payment: false")
@@ -46,6 +48,14 @@ pub fn call_tool(adapter: &ApiAdapter, authorization: &str, tool: &str) -> Resul
     }
 }
 
+/// A live connector needs an owner-supplied account id and enterprise audit.
+/// An empty account id is not filled in here.
+pub fn live_connector_allowed() -> bool {
+    let account = POLICY_TEXT.lines().find_map(|line| line.strip_prefix("bot_account_id:"));
+    let audit = POLICY_TEXT.lines().any(|line| line.trim() == "enterprise_audit_enabled: true");
+    matches!(account, Some(value) if !value.trim().trim_matches('"').is_empty() && audit)
+}
+
 fn listed(tool: &str) -> bool {
     POLICY_TEXT.lines().any(|line| line == format!("  - {tool}"))
 }
@@ -66,6 +76,7 @@ mod tests {
     #[test]
     fn the_policy_refuses_a_sign_tool_and_insight_does_not_arm() {
         assert!(policy_holds());
+        assert!(!live_connector_allowed());
         let policy = ApiPolicy {
             api_key: Some("test-key".into()),
             operator_grant: Some("test-grant-with-at-least-32-bytes-long".into()),

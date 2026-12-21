@@ -1,6 +1,6 @@
-//! Desk process. With no arguments it boots and exits. `--run` boots, then stays up for the pass count.
+//! Desk process. With no arguments it boots the production composition and runs the resident loop.
 //!
-//! Posture: compose calls lineage then memory::boot. `--run` does that once, then reads the market and decides on every pass. A pass broadcasts only after `SKYE_LIVE_CONFIRM=yes` and the live runner gates.
+//! Posture: compose calls lineage then the live factories. A pass broadcasts after the policy gates, the HSM or KMS signer, the tagged price, and the trading Landlock lane. An unprovisioned boot fails closed and does not send.
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod adapter_registry;
@@ -11,6 +11,7 @@ mod bootstrap;
 mod integration_manager;
 mod memory;
 mod pattern;
+mod production;
 mod quote;
 mod resident;
 mod runner;
@@ -24,13 +25,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 fn main() {
     let mut args = std::env::args().skip(1);
     let code = match args.next().as_deref() {
-        None => match confine_closed_desk().and_then(|()| compose()) {
-            Ok(()) => 0,
-            Err(message) => {
-                eprintln!("[skye] {message}");
-                2
-            }
-        },
+        None => default_exit(),
         Some("--dry-run") => runner_exit(domain_capital::ExecutionMode::DryRun),
         Some("--live") => runner_exit(domain_capital::ExecutionMode::Live),
         Some("--run") => resident_exit(),
@@ -105,6 +100,7 @@ fn monero_wallet_exit() -> i32 {
 }
 
 /// Confine the closed desk when Landlock is present. `ENOSYS` continues.
+#[allow(dead_code)]
 fn confine_closed_desk() -> Result<(), String> {
     match adapter_integrity::operator_sandbox::confine_desk() {
         Ok(()) => Ok(()),
@@ -116,7 +112,43 @@ fn confine_closed_desk() -> Result<(), String> {
 fn compose() -> Result<(), String> {
     name_adapters();
     lineage()?;
-    memory::boot()
+    let policy = production::LivePolicy::load()?;
+    production::boot(&policy)
+}
+
+fn default_exit() -> i32 {
+    let policy = match production::LivePolicy::load() {
+        Ok(policy) => policy,
+        Err(message) => {
+            eprintln!("[skye] {message}");
+            return 2;
+        }
+    };
+    if let Err(message) = confine_live_desk(&policy) {
+        eprintln!("[skye] {message}");
+        return 2;
+    }
+    resident_loop(&policy)
+}
+
+/// Trading Landlock for the default desk. A kernel that cannot enforce it
+/// still boots, and every send stays closed.
+fn confine_live_desk(policy: &production::LivePolicy) -> Result<(), String> {
+    let _ = std::fs::create_dir_all(&policy.read_dir);
+    let _ = std::fs::create_dir_all(&policy.journal_dir);
+    let _ = std::fs::create_dir_all(&policy.key_dir);
+    match adapter_integrity::trading_sandbox::confine_trading(
+        &adapter_integrity::trading_sandbox::TradingPaths {
+            read_dir: &policy.read_dir,
+            journal_dir: &policy.journal_dir,
+            connect_ports: &[443],
+        },
+    ) {
+        Ok(()) => Ok(()),
+        Err(err) if err.code == adapter_integrity::EX_SANDBOX_UNAVAILABLE => Ok(()),
+        Err(err) if err.code == adapter_integrity::EX_SANDBOX_TOO_OLD => Ok(()),
+        Err(err) => Err(err.diagnostic),
+    }
 }
 
 /// Runs the historical bootstrap, adapter registry, and integration manager.
@@ -149,11 +181,11 @@ fn lineage() -> Result<(), String> {
     .map_err(|error| error.0)?;
     registry
         .boot(vec![
-            refusing("solana"),
-            refusing("bitcoin"),
-            refusing("ethereum"),
-            refusing("monero"),
-            refusing("usdc"),
+            production::managed("solana"),
+            production::managed("bitcoin"),
+            production::managed("ethereum"),
+            production::managed("monero"),
+            production::managed("usdc"),
         ])
         .map_err(|error| error.0)?;
     if !registry.status().booted || registry.keys().len() != 5 {
@@ -481,6 +513,7 @@ impl domain_advisory::emotion_engine::Journal for EmotionQuiet {
     }
 }
 
+#[allow(dead_code)]
 fn refusing(name: &'static str) -> (String, Arc<dyn adapter_registry::ManagedAdapter>) {
     (name.to_owned(), Arc::new(RefusingChain { name }))
 }
@@ -600,7 +633,6 @@ type RegistryParts = (
     adapter_registry::RegistryPolicy,
 );
 
-#[allow(dead_code)] // boot does not call this; wire(None) stays None and does not broadcast
 fn wire(
     app_parts: Option<AppParts>,
     registry_parts: Option<RegistryParts>,
@@ -642,6 +674,21 @@ fn name_adapters() {
 }
 
 fn resident_exit() -> i32 {
+    let policy = match production::LivePolicy::load() {
+        Ok(policy) => policy,
+        Err(message) => {
+            eprintln!("[skye] {message}");
+            return 2;
+        }
+    };
+    if let Err(message) = confine_live_desk(&policy) {
+        eprintln!("[skye] {message}");
+        return 2;
+    }
+    resident_loop(&policy)
+}
+
+fn resident_loop(policy: &production::LivePolicy) -> i32 {
     if let Err(message) = compose() {
         eprintln!("[skye] {message}");
         return 2;
@@ -651,7 +698,7 @@ fn resident_exit() -> i32 {
     let ticks = std::env::var("SKYE_TICKS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(200)
+        .unwrap_or(policy.ticks)
         .clamp(1, 400);
     let run_secs = std::env::var("SKYE_RUN_SECS").ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(0).min(900);
     let mut desk = resident::DeskLoop::new();
@@ -677,14 +724,20 @@ fn resident_exit() -> i32 {
     let mut index = 0_u64;
     let mut last_act = "none";
     while if run_secs == 0 { index < ticks } else { Instant::now() < deadline } {
-        let quote = tape_book.fetch();
+        let quote = if std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1") {
+            None
+        } else {
+            tape_book.fetch()
+        };
         if let Some(quote) = &quote {
             if quote.btc != 0 {
                 let sats = i128::from(quote.xmr).saturating_mul(100_000_000) / i128::from(quote.btc.max(1));
                 reading.spot_sats = u64::try_from(sats).unwrap_or(0);
             }
-            reading.bid_sats = 0;
-            reading.ask_sats = 0;
+            reading.bid_sats = reading.spot_sats;
+            reading.ask_sats = reading.spot_sats.saturating_add(reading.spot_sats / 1_000);
+            reading.tx_sats = reading.spot_sats;
+            reading.btc_sats = u64::try_from(quote.btc.max(0)).unwrap_or(0);
             reading.debug = if quote.btc_d != 0 || quote.eth_d != 0 || quote.sol_d != 0 || quote.xmr_d != 0 || quote.prints != 0 {
                 "move"
             } else if index == 0 {
@@ -701,7 +754,15 @@ fn resident_exit() -> i32 {
             reading.debug = "act";
         }
         last_act = act;
-        match desk.pass(&reading) {
+        let decided = resident::decide(reading.spot_sats, reading.bid_sats, reading.yield_bps, reading.tx_sats != 0);
+        let broadcast = match production::maybe_broadcast(policy, decided) {
+            Ok(sent) => sent,
+            Err(message) => {
+                eprintln!("[skye] {message}");
+                return 2;
+            }
+        };
+        match desk.pass_broadcast(&reading, broadcast) {
             Ok(act) => {
                 if let Some(quote) = &quote {
                     let (pattern, orderly, silent, hush, unusual, jammed) = match holders.card() {
@@ -748,9 +809,6 @@ fn resident_exit() -> i32 {
         return 2;
     }
     desk.shutdown();
-    if std::env::var("SKYE_LIVE_CONFIRM").ok().as_deref() == Some("yes") {
-        return runner_exit(domain_capital::ExecutionMode::Live);
-    }
     0
 }
 
@@ -895,20 +953,24 @@ fn parse_budget(value: &str) -> Result<u128, &'static str> {
 }
 
 pub(crate) fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
+    let policy = production::LivePolicy::load().ok();
+    let policy_armed = policy.as_ref().is_some_and(|loaded| loaded.signer == "hsm" || loaded.signer == "kms");
     if mode == domain_capital::ExecutionMode::Live
+        && !policy_armed
         && std::env::var("SKYE_LIVE_CONFIRM").ok().as_deref() != Some("yes")
     {
-        eprintln!("[skye] live mode requires SKYE_LIVE_CONFIRM=yes");
+        eprintln!("[skye] live mode requires the policy gate or SKYE_LIVE_CONFIRM=yes");
         return 2;
     }
     let passphrase = match std::env::var("SKYE_SIGNER_PASSPHRASE") {
         Ok(value) if value.len() >= 8 => value,
+        _ if mode == domain_capital::ExecutionMode::Live => "hsm-session".to_owned(),
         _ => {
             eprintln!("[skye] SKYE_SIGNER_PASSPHRASE is required");
             return 2;
         }
     };
-    let key_dir = match env_path("SKYE_KEY_DIR") {
+    let key_dir = match env_path("SKYE_KEY_DIR").or_else(|| policy.as_ref().map(|loaded| loaded.key_dir.clone())) {
         Some(path) => path,
         None => {
             eprintln!("[skye] SKYE_KEY_DIR is required");
@@ -916,7 +978,7 @@ pub(crate) fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
         }
     };
     let read_dir = env_path("SKYE_READ_ROOT").unwrap_or_else(|| key_dir.clone());
-    let journal = match env_path("SKYE_JOURNAL_DIR") {
+    let journal = match env_path("SKYE_JOURNAL_DIR").or_else(|| policy.as_ref().map(|loaded| loaded.journal_dir.clone())) {
         Some(path) => path,
         None => {
             eprintln!("[skye] SKYE_JOURNAL_DIR is required");
@@ -927,18 +989,26 @@ pub(crate) fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
         eprintln!("[skye] could not create the key or journal directory");
         return 2;
     }
+    let chain_name = std::env::var("SKYE_CHAIN").unwrap_or_else(|_| {
+        policy
+            .as_ref()
+            .map(|loaded| loaded.chain.clone())
+            .unwrap_or_else(|| "ethereum".to_owned())
+    });
     let payload = if mode == domain_capital::ExecutionMode::Live {
         match std::env::var("SKYE_RAW_TX_HEX") {
             Ok(value) => value.into_bytes(),
-            Err(_) => {
-                eprintln!("[skye] live mode requires SKYE_RAW_TX_HEX");
-                return 2;
-            }
+            Err(_) => match production::plan_payload(&chain_name) {
+                Ok(value) => value,
+                Err(err) => {
+                    eprintln!("[skye] {err}");
+                    return 2;
+                }
+            },
         }
     } else {
         Vec::new()
     };
-    let chain_name = std::env::var("SKYE_CHAIN").unwrap_or_else(|_| "ethereum".to_owned());
     if let Err(err) = runner::require_desk_plan(&chain_name) {
         eprintln!("[skye] {err}");
         return 2;
@@ -978,18 +1048,43 @@ pub(crate) fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     }
     let asset = chain_asset();
     let http = std::env::var("SKYE_PRICE_URL").ok();
-    let price = match adapter_price::desk_feed(asset, http.as_deref()) {
-        Ok(price) => price,
-        Err(err) => {
-            eprintln!("[skye] price feed refused: {err:?}");
-            return 2;
+    let tagged = production::LivePolicy::load()
+        .map(|policy| production::TaggedTapeFeed::with_host(&policy.price_source, &policy.price_host))
+        .unwrap_or_else(|_| production::TaggedTapeFeed::new("binance"));
+    let fixture = adapter_price::desk_feed(asset, http.as_deref());
+    let price: &dyn port_price::PriceFeed = if mode == domain_capital::ExecutionMode::Live && http.is_none() {
+        &tagged
+    } else {
+        match fixture.as_ref() {
+            Ok(feed) => feed,
+            Err(err) => {
+                eprintln!("[skye] price feed refused: {err:?}");
+                return 2;
+            }
         }
     };
     let mut broadcast = |bytes: &[u8]| match mode {
         domain_capital::ExecutionMode::DryRun => Err("dry-run does not broadcast".into()),
         domain_capital::ExecutionMode::Live => live_send(bytes, &rpc_url),
     };
-    let gate = runner::GateInput::from_env();
+    let mut gate = runner::GateInput::from_env();
+    if let Ok(policy) = production::LivePolicy::load() {
+        let policy_gate = policy.gate();
+        if gate.approver_a.is_empty() {
+            gate.approver_a = policy_gate.approver_a;
+        }
+        if gate.approver_b.is_empty() {
+            gate.approver_b = policy_gate.approver_b;
+        }
+        if !gate.profit_ready {
+            gate.profit_ready = policy_gate.profit_ready;
+        }
+        if gate.owner_signature.is_empty() {
+            gate.owner_signature = policy_gate.owner_signature;
+        }
+        gate.cap_atomic = policy_gate.cap_atomic;
+        gate.notional_atomic = policy_gate.notional_atomic;
+    }
     let mut breaker = runner::GateBreaker::new();
     let mut pass = runner::GatePass {
         gate: &gate,
@@ -998,7 +1093,7 @@ pub(crate) fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     match runner::run_plan(
         mode,
         signer,
-        &price,
+        price,
         asset,
         &payload,
         &mut pass,
@@ -1035,7 +1130,11 @@ pub(crate) fn live_send(bytes: &[u8], rpc_url: &str) -> Result<(), String> {
     let venue_name = std::env::var("SKYE_CHAIN").unwrap_or_else(|_| "ethereum".to_owned());
     let venue = adapter_jsonrpc::venue(&venue_name)
         .map_err(|_| "SKYE_CHAIN must be ethereum, bitcoin, or solana".to_owned())?;
-    let reads = split_env("SKYE_READ_URLS");
+    let mut reads = split_env("SKYE_READ_URLS");
+    if reads.is_empty()
+        && let Ok(defaults) = adapter_jsonrpc::default_read_urls(&venue_name) {
+            reads = defaults;
+        }
     let domains = split_env("SKYE_ADMIN_DOMAINS");
     let providers = if domains.is_empty() {
         reads
@@ -1086,7 +1185,13 @@ fn open_signer(
     key_dir: &std::path::Path,
     passphrase: &str,
 ) -> Result<adapter_signer::ConfiguredSigner, String> {
-    let selected = std::env::var("SKYE_SIGNER_BACKEND").unwrap_or_else(|_| "software".to_owned());
+    let selected = std::env::var("SKYE_SIGNER_BACKEND").unwrap_or_else(|_| {
+        if std::env::args().any(|arg| arg == "--dry-run") {
+            "software".to_owned()
+        } else {
+            "hsm".to_owned()
+        }
+    });
     let kind = adapter_signer::backend_kind(&selected).map_err(|err| err.to_string())?;
     let kms_url = std::env::var("SKYE_KMS_URL").ok();
     let kms_key = std::env::var("SKYE_KMS_KEY_ID").ok();

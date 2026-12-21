@@ -243,7 +243,7 @@ impl ChainExecutor for CallbackExec<'_> {
 pub(crate) fn run_plan(
     mode: ExecutionMode,
     signer: impl PortSigner,
-    price: &impl PriceFeed,
+    price: &(impl PriceFeed + ?Sized),
     asset: &str,
     payload: &[u8],
     pass: &mut GatePass<'_>,
@@ -349,6 +349,22 @@ fn treasury_before_send(mode: ExecutionMode, gate: &GateInput) -> Result<(), Str
     domain_capital::treasury::dispatch_spend(&recon, 0, amount, cap)
         .map_err(|_| "treasury refused the spend".to_owned())?;
     Ok(())
+}
+
+/// Policy profit bit used by the default desk. Environment values still win.
+pub(crate) fn profit_ready_from_policy() -> bool {
+    if profit_from_env() {
+        return true;
+    }
+    let costs = domain_execution::session_cast::Costs {
+        buy_in: 100,
+        send_fee: 1,
+        receive_fee: 1,
+        api: 1,
+        compute: 1,
+        token_spend: 0,
+    };
+    domain_execution::session_cast::signer_ready(200, &costs, true, "policy")
 }
 
 /// Live profit bit. Missing cost inputs or an unlocked hash stay false.

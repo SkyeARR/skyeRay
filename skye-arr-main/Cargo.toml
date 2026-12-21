@@ -36,6 +36,7 @@ members = [
     "adapters/model",
     "adapters/observe",
     "adapters/sensory",
+    "adapters/hsm",
     "adapters/signer",
     "adapters/price",
     "adapters/gather",
@@ -80,6 +81,7 @@ adapter-jsonrpc = { path = "adapters/jsonrpc", version = "0.1.0" }
 adapter-integrity = { path = "adapters/integrity", version = "0.1.0" }
 adapter-model = { path = "adapters/model", version = "0.1.0" }
 adapter-observe = { path = "adapters/observe", version = "0.1.0" }
+adapter-hsm = { path = "adapters/hsm", version = "0.1.0" }
 adapter-signer = { path = "adapters/signer", version = "0.1.0" }
 adapter-price = { path = "adapters/price", version = "0.1.0" }
 adapter-gather = { path = "adapters/gather", version = "0.1.0" }

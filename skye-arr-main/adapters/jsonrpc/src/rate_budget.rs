@@ -57,6 +57,21 @@ pub fn default_pathway() -> Result<Pathway, &'static str> {
     Ok(parsed()?.pathway)
 }
 
+/// Dialable mainnet origins for `chain`, each with port 443.
+pub fn default_read_urls(chain: &str) -> Result<Vec<String>, &'static str> {
+    let vault = parsed()?;
+    let urls = vault
+        .endpoints
+        .iter()
+        .filter(|item| item.chain == chain && item.network == "mainnet" && item.dialable)
+        .map(|item| format!("https://{}:443", item.host))
+        .collect::<Vec<_>>();
+    if urls.is_empty() {
+        return Err("no dialable mainnet endpoint");
+    }
+    Ok(urls)
+}
+
 /// First dialable mainnet origin for `ethereum`, `bitcoin`, or `solana`, with port 443.
 pub fn default_dial_url(chain: &str) -> Result<String, &'static str> {
     let vault = parsed()?;

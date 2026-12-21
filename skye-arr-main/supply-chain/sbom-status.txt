@@ -1,2 +1,2 @@
-lockfile SBOM wrote supply-chain/skye-arr.cdx.json components=762
+lockfile SBOM wrote supply-chain/skye-arr.cdx.json components=763
 This file is an input to actions/attest-build-provenance. It is not a cargo-vet certification.

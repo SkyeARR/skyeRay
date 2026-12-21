@@ -1,0 +1,22 @@
+# Default live desk. The no-argument process loads this file.
+# Broadcast is armed by policy and still fails closed until the HSM session,
+# tagged price, journal, Landlock lane, risk cap, and two approvers all pass.
+# Software keys are not a fallback for this pathway.
+
+network: mainnet
+signer: hsm
+broadcast: after_gates
+confirm: policy
+price_source: binance
+price_host: data-api.binance.vision
+chain: ethereum
+approver_a: desk-risk
+approver_b: desk-safety
+notional_atomic: 1
+cap_atomic: 1000000
+global_drawdown_limit_ppm: 200000
+maximum_domain_exposure_ppm: 600000
+journal_dir: .skye/journal
+key_dir: .skye/keys
+read_dir: .skye/read
+ticks: 1

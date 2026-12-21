@@ -6,6 +6,7 @@
 //! is the only producer of that plan.
 //!
 //! Posture: This is the in-memory boot. send_transaction and execute on these factories must fail. The quality-report SHA-256 is signed with sign_sha256_hybrid before mark_hybrid. Live capital is refused.
+#![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -87,6 +88,7 @@ impl AdapterFactory for MemoryFactory {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn factories() -> HashMap<String, Arc<dyn AdapterFactory>> {
     ["solana", "bitcoin", "ethereum"]
         .into_iter()
@@ -152,6 +154,7 @@ impl ChainExecutor for MemoryExecutor {
 }
 
 /// Boots the three in-memory chain factories and runs one authorized pipeline pass.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn boot() -> Result<(), String> {
     let app = app::App::new(Arc::new(BootJournal), factories()).map_err(|error| error.message)?;
     let loaded = app.create_all_adapters().map_err(|error| error.message)?;

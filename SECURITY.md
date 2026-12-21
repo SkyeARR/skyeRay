@@ -1,6 +1,6 @@
 # Security
 
-This repository is a research prototype of a closed desk. No-argument `skye` boots in memory, runs one safety pass, and exits. It does not broadcast. A capital ticket is a record that two control roles voted. It is not a send. `skye --live` and a confirmed `skye --run` can submit one caller-supplied raw transaction on a known mainnet or testnet identity.
+This repository is a research prototype of a gated desk. No-argument `skye` boots the production composition and runs the resident loop. It broadcasts only after the policy gates, and an unprovisioned boot fails closed. A capital ticket is consumed by `LiveCapital` and still does not hold a key. Live send uses a plan payload unless `SKYE_RAW_TX_HEX` is supplied as an emergency override.
 
 ## Reporting a vulnerability
 

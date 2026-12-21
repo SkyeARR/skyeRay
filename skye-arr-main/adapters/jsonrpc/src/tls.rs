@@ -518,7 +518,6 @@ fn validate_get_path(path: &str) -> Result<(), RpcClientError> {
     if !path.starts_with('/')
         || path.len() > 256
         || path.contains("..")
-        || path.contains('?')
         || path.contains('#')
         || path.contains(' ')
         || path.contains('\\')

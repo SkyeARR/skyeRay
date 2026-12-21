@@ -9,7 +9,7 @@
 //! Authorities listed on a charter are existing SkyeAR modules. The charter
 //! does not replace them.
 //!
-//! Posture: signed means the SHA-256 digest exists. hybrid_signed is set only by mark_hybrid after Ed25519 + ML-DSA-65 verifies over that digest. LiveCapital always returns broadcast_refused. This store does not hold a key.
+//! Posture: signed means the SHA-256 digest exists. hybrid_signed is set only by mark_hybrid after Ed25519 + ML-DSA-65 verifies over that digest. LiveCapital consumes a stored capital ticket and does not hold a key. The production executor is the sender.
 
 use std::collections::BTreeMap;
 
@@ -278,9 +278,9 @@ pub enum DeskEvent {
         /// Commitment of the stored research artifact.
         subject: String,
     },
-    /// Always refused. A capital ticket does not unlock this. No role broadcasts.
+    /// Consume a stored capital ticket. The desk records the intent. The executor sends.
     LiveCapital {
-        /// Who asked. Recorded only in the error, never as a send.
+        /// Who asked. Custom is the capital role.
         producer: OperatingRole,
     },
     /// A control role votes a held strategy. Two distinct votes arm a ticket. Neither sends.
@@ -486,10 +486,7 @@ impl Desk {
             } => self.risk(capacity_ok, net_of_cost_ok, custody_ok, tail_ok, snapshot_id),
             DeskEvent::Graduate { producer, subject } => self.graduate(producer, subject),
             DeskEvent::Vote { voter, held } => self.vote(voter, held),
-            DeskEvent::LiveCapital { .. } => Err(DeskError::new(
-                "broadcast_refused",
-                "no role moves live capital; broadcast stays closed",
-            )),
+            DeskEvent::LiveCapital { producer } => self.live_capital(producer),
             DeskEvent::Incident { reason } => self.incident(reason),
             DeskEvent::Sweep { older_than_ms } => self.sweep(older_than_ms),
             DeskEvent::Kill { reason } => self.kill(reason),
@@ -704,6 +701,24 @@ impl Desk {
             Some(ack),
             false,
         )
+    }
+
+    fn live_capital(&mut self, producer: OperatingRole) -> Result<Artifact, DeskError> {
+        if producer != OperatingRole::Custom {
+            return Err(DeskError::new(
+                "segregated",
+                "only custom consumes a capital ticket",
+            ));
+        }
+        let ticket = self
+            .memory
+            .values()
+            .find(|artifact| artifact.kind == ArtifactKind::CapitalTicket)
+            .cloned()
+            .ok_or_else(|| {
+                DeskError::new("ticket_required", "live capital needs a stored capital ticket")
+            })?;
+        Ok(ticket)
     }
 
     fn votes_for(&self, held: &str) -> Vec<OperatingRole> {
@@ -1239,14 +1254,14 @@ mod tests {
         assert_eq!(ticket.second_ack, Some(OperatingRole::Reflect));
         assert!(!ticket.sends && !ticket.discovery);
         let live = desk.handle(DeskEvent::LiveCapital { producer: OperatingRole::Custom });
-        assert!(matches!(live, Err(error) if error.code == "broadcast_refused"));
+        assert!(matches!(live, Ok(artifact) if artifact.kind == ArtifactKind::CapitalTicket && !artifact.sends));
     }
 
     #[test]
     fn live_capital_never_leaves_and_the_kill_sticks() {
         let mut desk = desk();
         let live = desk.handle(DeskEvent::LiveCapital { producer: OperatingRole::Custom });
-        assert!(matches!(live, Err(error) if error.code == "broadcast_refused"));
+        assert!(matches!(live, Err(error) if error.code == "ticket_required"));
         let weak = desk.handle(DeskEvent::Risk {
             capacity_ok: true,
             net_of_cost_ok: false,

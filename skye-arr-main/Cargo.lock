@@ -47,6 +47,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-hsm"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "port-signer",
+ "sha2 0.10.9",
+ "zeroize",
+]
+
+[[package]]
 name = "adapter-integrity"
 version = "0.1.0"
 dependencies = [
@@ -162,6 +172,7 @@ dependencies = [
 name = "adapter-signer"
 version = "0.1.0"
 dependencies = [
+ "adapter-hsm",
  "argon2",
  "chacha20poly1305",
  "ed25519-dalek",
@@ -5669,6 +5680,7 @@ dependencies = [
  "domain-capital",
  "domain-execution",
  "domain-foundation",
+ "domain-risk",
  "domain-safety",
  "port-chain",
  "port-driving",

@@ -36,6 +36,12 @@
     },
     {
       "type": "library",
+      "name": "adapter-hsm",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/adapter-hsm@0.1.0"
+    },
+    {
+      "type": "library",
       "name": "adapter-integrity",
       "version": "0.1.0",
       "purl": "pkg:cargo/adapter-integrity@0.1.0"

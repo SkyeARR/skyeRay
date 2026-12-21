@@ -163,6 +163,15 @@ endpoints:
         dialable: no
         published: none
         note: signet Esplora. The recorded testnet cycle used signet.
+  price:
+    mainnet:
+      - url: https://data-api.binance.vision
+        quota_group: binance-vision
+        limit_requests: 20
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: Public market data. This host does not trade. GET paths may carry a query.
 
 # ---- rate budget -----------------------------------------------------------
 # The client computes N from demand. It does not hard-code a URL count.

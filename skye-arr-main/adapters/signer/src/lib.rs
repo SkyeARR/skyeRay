@@ -109,12 +109,14 @@ pub fn backend_kind(value: &str) -> Result<BackendKind, SignerError> {
     }
 }
 
-/// One of the two backends, as `PortSigner`.
+/// One of the backends, as `PortSigner`.
 pub enum ConfiguredSigner {
     /// Local sealed key.
     Software(Box<SoftwareSigner>),
     /// Remote sidecar.
     Kms(KmsSigner),
+    /// PKCS#11 token. The private key stays on the token.
+    Hsm(adapter_hsm::HsmSigner),
 }
 
 impl PortSigner for ConfiguredSigner {
@@ -122,6 +124,7 @@ impl PortSigner for ConfiguredSigner {
         match self {
             Self::Software(inner) => inner.key_id(),
             Self::Kms(inner) => inner.key_id(),
+            Self::Hsm(inner) => inner.key_id(),
         }
     }
 
@@ -129,6 +132,7 @@ impl PortSigner for ConfiguredSigner {
         match self {
             Self::Software(inner) => inner.phase(),
             Self::Kms(inner) => inner.phase(),
+            Self::Hsm(inner) => inner.phase(),
         }
     }
 
@@ -136,6 +140,7 @@ impl PortSigner for ConfiguredSigner {
         match self {
             Self::Software(inner) => inner.public_key(),
             Self::Kms(inner) => inner.public_key(),
+            Self::Hsm(inner) => inner.public_key(),
         }
     }
 
@@ -143,6 +148,7 @@ impl PortSigner for ConfiguredSigner {
         match self {
             Self::Software(inner) => inner.sign(domain, message),
             Self::Kms(inner) => inner.sign(domain, message),
+            Self::Hsm(inner) => inner.sign(domain, message),
         }
     }
 
@@ -150,6 +156,7 @@ impl PortSigner for ConfiguredSigner {
         match self {
             Self::Software(inner) => inner.rotate(passphrase),
             Self::Kms(inner) => inner.rotate(passphrase),
+            Self::Hsm(inner) => inner.rotate(passphrase),
         }
     }
 
@@ -157,6 +164,7 @@ impl PortSigner for ConfiguredSigner {
         match self {
             Self::Software(inner) => inner.destroy(),
             Self::Kms(inner) => inner.destroy(),
+            Self::Hsm(inner) => inner.destroy(),
         }
     }
 }
@@ -198,20 +206,24 @@ pub fn parse_hsm_ref(value: &str) -> Result<&'static str, SignerError> {
     }
 }
 
-/// Open the HSM backend. This process has no PKCS#11 client, so the token stays closed.
-/// A module path on disk is not a session, and the KMS sidecar is a different backend.
+/// Open the HSM backend. The KMS sidecar is a different backend and is ignored here.
+/// A missing module, token, or PIN leaves the token closed. Software is not a fallback.
 fn open_hsm(_kms: Option<&KmsConfig>) -> Result<ConfiguredSigner, SignerError> {
     let _ = parse_hsm_ref(HSM_SIGNER_REF)?;
-    Err(SignerError::Refused("hsm://desk/signer token is not open"))
+    Ok(ConfiguredSigner::Hsm(adapter_hsm::HsmSigner::open_from_env()?))
 }
 
-/// Production opener. Same rule as [`open_backend`] with [`BackendKind::Auto`].
+/// Production opener. The vault pathway is HSM, so this does not fall back to software.
 pub fn open_production(
     dir: &Path,
     passphrase: &str,
     kms: Option<&KmsConfig>,
 ) -> Result<ConfiguredSigner, SignerError> {
-    open_backend(BackendKind::Auto, dir, passphrase, kms)
+    let _ = (dir, passphrase);
+    match kms {
+        Some(config) => Ok(ConfiguredSigner::Kms(KmsSigner::open(config)?)),
+        None => open_hsm(None),
+    }
 }
 
 fn open_software(dir: &Path, passphrase: &str) -> Result<ConfiguredSigner, SignerError> {
@@ -637,7 +649,13 @@ mod tests {
     #[test]
     fn auto_uses_software_only_when_no_sidecar_is_configured() {
         let dir = ok(tempfile::tempdir());
-        let software = ok(open_production(dir.path(), "passphrase-1", None));
+        assert!(open_production(dir.path(), "passphrase-1", None).is_err());
+        let software = ok(open_backend(
+            BackendKind::Software,
+            dir.path(),
+            "passphrase-1",
+            None,
+        ));
         assert!(matches!(software, ConfiguredSigner::Software(_)));
         assert_eq!(backend_kind("hsm"), Ok(BackendKind::Hsm));
         assert_eq!(parse_hsm_ref("hsm://desk/signer"), Ok(HSM_SIGNER_REF));

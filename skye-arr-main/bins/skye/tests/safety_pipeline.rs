@@ -69,10 +69,36 @@ fn dry_run_without_a_passphrase_does_not_broadcast() {
 #[test]
 fn no_argument_desk_boots_and_exits_zero() {
     let binary = env!("CARGO_BIN_EXE_skye");
-    let output = match Command::new(binary).output() {
+    let output = match Command::new(binary)
+        .env("SKYE_OFFLINE", "1")
+        .env("SKYE_TICKS", "1")
+        .env("SKYE_BROADCAST", "0")
+        .output()
+    {
         Ok(output) => output,
         Err(err) => fail(&err.to_string()),
     };
     let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert!(!stdout.contains("broadcast "), "{stdout}");
+}
+
+#[test]
+fn default_path_does_not_broadcast_when_gates_are_closed() {
+    let binary = env!("CARGO_BIN_EXE_skye");
+    let output = match Command::new(binary)
+        .env("SKYE_OFFLINE", "1")
+        .env("SKYE_TICKS", "1")
+        .env_remove("SKYE_PKCS11_MODULE")
+        .env_remove("SKYE_RAW_TX_HEX")
+        .output()
+    {
+        Ok(output) => output,
+        Err(err) => fail(&err.to_string()),
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert!(stdout.contains("broadcasts\":0") || stdout.contains("skye_broadcasts_total 0"), "{stdout}");
 }

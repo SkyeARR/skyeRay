@@ -50,6 +50,7 @@ pub use rate_budget::Pathway;
 pub use rate_budget::calls_per_window;
 pub use rate_budget::default_dial_url;
 pub use rate_budget::default_pathway;
+pub use rate_budget::default_read_urls;
 pub use rate_budget::distinct_rates;
 pub use rate_budget::reset_wait;
 pub use rate_budget::sustainable_scaled;

@@ -34,6 +34,55 @@ pub use usdc::{
 /// Crate version.
 pub const VERSION: &str = "0.1.0";
 
+/// Encode plan bytes for the chain submitter. Ethereum is `0x` hex, Bitcoin is
+/// bare hex, and Solana is base64. This does not dial and does not sign.
+pub fn wire_payload(chain: &str, bytes: &[u8]) -> String {
+    match chain {
+        "solana" => base64_encode(bytes),
+        "bitcoin" => hex_encode(bytes),
+        _ => format!("0x{}", hex_encode(bytes)),
+    }
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        let b0 = bytes[index];
+        let b1 = bytes.get(index + 1).copied();
+        let b2 = bytes.get(index + 2).copied();
+        out.push(TABLE[(b0 >> 2) as usize] as char);
+        out.push(TABLE[(((b0 & 0x03) << 4) | (b1.unwrap_or(0) >> 4)) as usize] as char);
+        match (b1, b2) {
+            (Some(b1), Some(b2)) => {
+                out.push(TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
+                out.push(TABLE[(b2 & 0x3f) as usize] as char);
+            }
+            (Some(b1), None) => {
+                out.push(TABLE[((b1 & 0x0f) << 2) as usize] as char);
+                out.push('=');
+            }
+            _ => {
+                out.push('=');
+                out.push('=');
+            }
+        }
+        index += 3;
+    }
+    out
+}
+
 /// Which official client a send would use.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Lane {

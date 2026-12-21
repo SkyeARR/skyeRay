@@ -71,8 +71,14 @@ impl DeskLoop {
         Ok(())
     }
 
-    /// One market pass. The act is `hold`, `stand`, or `lift`. The pass itself does not broadcast.
+    /// One market pass. The act is `hold`, `stand`, `lift`, or `yield`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn pass(&mut self, reading: &Reading) -> Result<&'static str, &'static str> {
+        self.pass_broadcast(reading, false)
+    }
+
+    /// One market pass. `broadcast` is recorded only after the live gates sent.
+    pub(crate) fn pass_broadcast(&mut self, reading: &Reading, broadcast: bool) -> Result<&'static str, &'static str> {
         if self.stopped {
             return Err("stopped");
         }
@@ -83,9 +89,13 @@ impl DeskLoop {
         self.executions = self.executions.saturating_add(1);
         let act = decide(reading.spot_sats, reading.bid_sats, reading.yield_bps, reading.tx_sats != 0);
         self.last_act = act;
+        if broadcast {
+            self.sent = self.sent.saturating_add(1);
+        }
         let range = u8::from(in_ten_percent(reading.yield_bps));
+        let sent = u8::from(broadcast);
         self.journal.push(format!(
-            "pass={} pair={} spot={} bid={} ask={} btc={} eth={} base={} sol={} usdc={} tx={} yield_bps={} range={range} act={act} debug={} broadcast=0",
+            "pass={} pair={} spot={} bid={} ask={} btc={} eth={} base={} sol={} usdc={} tx={} yield_bps={} range={range} act={act} debug={} broadcast={sent}",
             self.ticks, reading.pair, reading.spot_sats, reading.bid_sats, reading.ask_sats, reading.btc_sats, reading.eth_wei, reading.base_wei, reading.sol_lamports, reading.usdc_atomic, reading.tx_sats, reading.yield_bps, reading.debug
         ));
         Ok(act)

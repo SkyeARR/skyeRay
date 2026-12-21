@@ -35,8 +35,9 @@ pub(crate) fn arb_exit(live: bool) -> i32 {
     if live
         && decision.hold.is_none()
         && std::env::var("SKYE_LIVE_CONFIRM").ok().as_deref() != Some("yes")
+        && crate::production::LivePolicy::load().is_err()
     {
-        eprintln!("[skye] live mode requires SKYE_LIVE_CONFIRM=yes");
+        eprintln!("[skye] live mode requires the policy gate or SKYE_LIVE_CONFIRM=yes");
         print_decision(&decision, 0, 0);
         return 2;
     }
@@ -104,7 +105,11 @@ fn write_journal(decision: &TriLegDecision, signer_len: usize, broadcast: u8) {
 }
 
 fn broadcast_live(decision: &TriLegDecision, signature: Option<&[u8]>) -> Result<(), String> {
-    let confirm = std::env::var("SKYE_LIVE_CONFIRM").unwrap_or_default();
+    let confirm = if crate::production::LivePolicy::load().is_ok() {
+        "yes".to_owned()
+    } else {
+        std::env::var("SKYE_LIVE_CONFIRM").unwrap_or_default()
+    };
     let sent = domain_execution::tri_leg::broadcast_if_cleared(decision, signature, &confirm, || {
         if crate::runner_exit(domain_capital::ExecutionMode::Live) == 0 {
             Ok(())

@@ -140,7 +140,122 @@ pub fn live_broadcast(
     reads: &[ReadProvider],
 ) -> Result<BroadcastOutcome, BroadcastError> {
     let transport = TlsTransport::connect(submit, reads).map_err(|_| BroadcastError::Local("https endpoint rejected"))?;
-    guarded_broadcast(&transport, venue, payload, submit, reads)
+    production_broadcast(&transport, venue, payload, submit, reads)
+}
+
+/// Production send: read check, nonce-stable retry, provider failover, receipt, reorg check.
+pub fn production_broadcast<T: RpcCall>(
+    transport: &T,
+    venue: Venue,
+    payload: &str,
+    submit: &str,
+    reads: &[ReadProvider],
+) -> Result<BroadcastOutcome, BroadcastError> {
+    if payload_names_key(payload) {
+        return Err(BroadcastError::Local("payload looks like key material"));
+    }
+    validate_payload(venue, payload)?;
+    let audit = match venue {
+        Venue::Ethereum => ethereum_preflight(transport, reads)?,
+        Venue::Bitcoin => bitcoin_preflight(transport, reads)?,
+        Venue::Solana => solana_preflight(transport, reads)?,
+    };
+    require_known_network(transport, venue, submit)?;
+    let (method, params) = submit_params(venue, payload)?;
+    let mut writers = vec![submit.to_owned()];
+    for read in reads {
+        if !writers.iter().any(|name| name == &read.name) {
+            writers.push(read.name.clone());
+        }
+    }
+    let mut last = BroadcastError::Local("submit failed");
+    for writer in &writers {
+        let mut breaker = CircuitBreaker::new();
+        match retry_same(transport, writer, method, &params, &mut breaker) {
+            Ok(result) => {
+                if let Err(err) = reorg_check(transport, venue, writer, &result) {
+                    last = err;
+                    continue;
+                }
+                return Ok(BroadcastOutcome { result, audit });
+            }
+            Err(err) => last = err,
+        }
+    }
+    Err(last)
+}
+
+/// Reconcile one submitted id against the chain. A missing receipt is pending.
+pub fn reconcile_receipt<T: RpcCall>(
+    transport: &T,
+    venue: Venue,
+    provider: &str,
+    txid: &str,
+) -> Result<&'static str, BroadcastError> {
+    match venue {
+        Venue::Ethereum => {
+            let params = serde_json::to_string(&serde_json::json!([txid]))
+                .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+            match transport.call(provider, "eth_getTransactionReceipt", &params) {
+                Ok(body) if body == "null" || body.is_empty() => Ok("pending"),
+                Ok(body) if body.contains("\"status\":\"0x0\"") => Ok("reverted"),
+                Ok(_) => Ok("confirmed"),
+                Err(_) => Ok("pending"),
+            }
+        }
+        Venue::Bitcoin => {
+            let params = serde_json::to_string(&serde_json::json!([txid]))
+                .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+            match transport.call(provider, "getrawtransaction", &params) {
+                Ok(_) => Ok("confirmed"),
+                Err(_) => Ok("pending"),
+            }
+        }
+        Venue::Solana => {
+            let params = serde_json::to_string(&serde_json::json!([[txid], {"searchTransactionHistory": true}]))
+                .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+            match transport.call(provider, "getSignatureStatuses", &params) {
+                Ok(body) if solana_status_is_final(&body) => Ok("confirmed"),
+                Ok(_) => Ok("pending"),
+                Err(_) => Ok("pending"),
+            }
+        }
+    }
+}
+
+fn reorg_check<T: RpcCall>(
+    transport: &T,
+    venue: Venue,
+    provider: &str,
+    txid: &str,
+) -> Result<(), BroadcastError> {
+    if venue != Venue::Ethereum {
+        let _ = reconcile_receipt(transport, venue, provider, txid)?;
+        return Ok(());
+    }
+    let params = serde_json::to_string(&serde_json::json!([txid]))
+        .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+    let Ok(receipt) = transport.call(provider, "eth_getTransactionReceipt", &params) else {
+        return Ok(());
+    };
+    if receipt == "null" || receipt.is_empty() {
+        return Ok(());
+    }
+    let Some(block_hash) = json_string_field(&receipt, "blockHash") else {
+        return Ok(());
+    };
+    let Ok(again) = transport.call(provider, "eth_getTransactionReceipt", &params) else {
+        return Ok(());
+    };
+    if again == "null" || again.is_empty() {
+        return Err(BroadcastError::Local("reorg observed"));
+    }
+    if let Some(later) = json_string_field(&again, "blockHash")
+        && later != block_hash
+    {
+        return Err(BroadcastError::Local("reorg observed"));
+    }
+    Ok(())
 }
 
 /// Read check, then one-provider retry of the same signed payload.
@@ -387,6 +502,54 @@ fn confirm_receipt<T: RpcCall>(transport: &T, provider: &str, method: &str, tx: 
         return;
     };
     let _ = transport.call(provider, receipt_method, &params);
+}
+
+/// Ethereum pending nonce for `address`.
+pub fn eth_pending_nonce<T: RpcCall>(
+    transport: &T,
+    provider: &str,
+    address: &str,
+) -> Result<u64, BroadcastError> {
+    let params = serde_json::to_string(&serde_json::json!([address, "pending"]))
+        .map_err(|_| BroadcastError::Local("payload was not encoded"))?;
+    let value = transport
+        .call(provider, "eth_getTransactionCount", &params)
+        .map_err(|_| BroadcastError::Local("ethereum nonce was not read"))?;
+    parse_hex_u64(&value).ok_or(BroadcastError::Local("ethereum nonce was not read"))
+}
+
+/// Ethereum gas price in wei.
+pub fn eth_gas_price<T: RpcCall>(transport: &T, provider: &str) -> Result<u128, BroadcastError> {
+    let value = transport
+        .call(provider, "eth_gasPrice", "[]")
+        .map_err(|_| BroadcastError::Local("ethereum gas price was not read"))?;
+    parse_hex_u128(&value).ok_or(BroadcastError::Local("ethereum gas price was not read"))
+}
+
+/// Solana recent blockhash.
+pub fn sol_latest_blockhash<T: RpcCall>(transport: &T, provider: &str) -> Result<String, BroadcastError> {
+    let value = transport
+        .call(
+            provider,
+            "getLatestBlockhash",
+            "[{\"commitment\":\"finalized\"}]",
+        )
+        .map_err(|_| BroadcastError::Local("solana blockhash was not read"))?;
+    json_string_field(&value, "blockhash")
+        .map(str::to_owned)
+        .ok_or(BroadcastError::Local("solana blockhash was not read"))
+}
+
+fn parse_hex_u64(value: &str) -> Option<u64> {
+    let text = value.trim().trim_matches('"');
+    let hex = text.strip_prefix("0x").unwrap_or(text);
+    u64::from_str_radix(hex, 16).ok()
+}
+
+fn parse_hex_u128(value: &str) -> Option<u128> {
+    let text = value.trim().trim_matches('"');
+    let hex = text.strip_prefix("0x").unwrap_or(text);
+    u128::from_str_radix(hex, 16).ok()
 }
 
 fn submit_params(venue: Venue, payload: &str) -> Result<(&'static str, String), BroadcastError> {

@@ -76,6 +76,18 @@ pub trait PortSigner: Send + Sync {
     /// signature from one domain does not verify in another.
     fn sign(&self, domain: &[u8], message: &[u8]) -> Result<Vec<u8>, SignerError>;
 
+    /// Sign a chain payload with no desk domain prefix.
+    ///
+    /// Solana passes the serialized message. Ethereum and Bitcoin pass the
+    /// 32-byte signing digest. The default refuses so a backend that only
+    /// implements domain signatures cannot be used as a silent chain signer.
+    fn sign_chain(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        let _ = payload;
+        Err(SignerError::Refused(
+            "chain signing is not available on this backend",
+        ))
+    }
+
     /// Generate a new active key, seal it, and zeroize the previous secret.
     fn rotate(&self, passphrase: &str) -> Result<KeyRecord, SignerError>;
 

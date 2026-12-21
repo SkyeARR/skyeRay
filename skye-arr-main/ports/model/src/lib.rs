@@ -1,4 +1,4 @@
-//! Model-provider contract. The desk does not bundle a live model.
+//! Model-provider contract. The live adapter is the SpaceXSI HTTPS provider.
 //!
 //! Posture: untrusted_reason refuses control bytes, injection needles, and secret shapes before a model is called. Homoglyphs and one level of base64 are folded back into those needles. A paraphrase that avoids the needles is not matched, and this function is not a shell sanitizer. This port does not send and does not hold a key.
 #![forbid(unsafe_code)]

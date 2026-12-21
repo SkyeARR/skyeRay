@@ -11,6 +11,7 @@ mod bootstrap;
 mod integration_manager;
 mod memory;
 mod pattern;
+mod https;
 mod production;
 mod quote;
 mod resident;
@@ -38,6 +39,11 @@ fn main() {
         Some("--usdc-quote") => usdc_quote_exit(),
         Some("--ata-balance") => ata_balance_exit(),
         Some("--monero-wallet") => monero_wallet_exit(),
+        Some("--health") => health_exit(),
+        Some("--provision") => provision_exit(),
+        Some("--reconcile") => reconcile_exit(),
+        Some("--rotate-keys") => rotate_exit(),
+        Some("--venue-status") => venue_status_exit(),
         Some(other) => {
             eprintln!("[skye] unknown command {other}");
             2
@@ -76,6 +82,145 @@ fn ata_balance_exit() -> i32 {
         }
         Err(err) => {
             eprintln!("[skye] ata refused: {err:?}");
+            2
+        }
+    }
+}
+
+fn health_exit() -> i32 {
+    match production::LivePolicy::load() {
+        Ok(policy) => {
+            println!("{}", production::health_report(&policy));
+            0
+        }
+        Err(message) => {
+            eprintln!("[skye] {message}");
+            2
+        }
+    }
+}
+
+fn provision_exit() -> i32 {
+    println!("{}", production::provision_status());
+    0
+}
+
+fn reconcile_exit() -> i32 {
+    let policy = match production::LivePolicy::load() {
+        Ok(policy) => policy,
+        Err(message) => {
+            eprintln!("[skye] {message}");
+            return 2;
+        }
+    };
+    if std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1") {
+        println!("reconcile=offline");
+        return 0;
+    }
+    let txid = match std::env::var("SKYE_TXID") {
+        Ok(value) if !value.is_empty() => value,
+        _ => {
+            eprintln!("[skye] SKYE_TXID is required");
+            return 2;
+        }
+    };
+    let url = match adapter_jsonrpc::default_dial_url(&policy.chain) {
+        Ok(url) => url,
+        Err(err) => {
+            eprintln!("[skye] {err}");
+            return 2;
+        }
+    };
+    let reads = adapter_jsonrpc::default_read_urls(&policy.chain)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|url| adapter_jsonrpc::ReadProvider {
+            name: url.clone(),
+            admin_domain: url,
+        })
+        .collect::<Vec<_>>();
+    let venue = match adapter_jsonrpc::venue(&policy.chain) {
+        Ok(venue) => venue,
+        Err(_) => {
+            eprintln!("[skye] unknown chain");
+            return 2;
+        }
+    };
+    match adapter_jsonrpc::TlsTransport::connect(&url, &reads) {
+        Ok(transport) => match adapter_jsonrpc::reconcile_receipt(&transport, venue, &url, &txid) {
+            Ok(status) => {
+                println!("reconcile={status}");
+                0
+            }
+            Err(err) => {
+                eprintln!("[skye] {err:?}");
+                2
+            }
+        },
+        Err(err) => {
+            eprintln!("[skye] {err:?}");
+            2
+        }
+    }
+}
+
+fn rotate_exit() -> i32 {
+    let policy = match production::LivePolicy::load() {
+        Ok(policy) => policy,
+        Err(message) => {
+            eprintln!("[skye] {message}");
+            return 2;
+        }
+    };
+    if policy.signer == "hsm" {
+        eprintln!("[skye] hsm keys rotate on the token");
+        return 2;
+    }
+    let passphrase = match std::env::var("SKYE_SIGNER_PASSPHRASE") {
+        Ok(value) if value.len() >= 8 => value,
+        _ => {
+            eprintln!("[skye] SKYE_SIGNER_PASSPHRASE is required");
+            return 2;
+        }
+    };
+    match adapter_signer::open_backend(
+        adapter_signer::BackendKind::Software,
+        &policy.key_dir,
+        &passphrase,
+        None,
+    ) {
+        Ok(signer) => match port_signer::PortSigner::rotate(&signer, &passphrase) {
+            Ok(record) => {
+                println!("rotated key_id={}", record.key_id);
+                0
+            }
+            Err(err) => {
+                eprintln!("[skye] rotate refused: {err}");
+                2
+            }
+        },
+        Err(err) => {
+            eprintln!("[skye] signer refused: {err}");
+            2
+        }
+    }
+}
+
+fn venue_status_exit() -> i32 {
+    if std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1") {
+        println!("venue=offline");
+        return 0;
+    }
+    let venue = std::env::var("SKYE_VENUE").unwrap_or_else(|_| "binance".into());
+    let symbol = std::env::var("SKYE_VENUE_SYMBOL").unwrap_or_else(|_| "ETHUSDT".into());
+    let client_id = std::env::var("SKYE_CLIENT_ORDER_ID").unwrap_or_else(|_| "deskplan".into());
+    match adapter_jsonrpc::order_status(&venue, &symbol, &client_id) {
+        Ok(ack) => {
+            println!("venue={} order={} status={}", ack.venue, ack.order_id, ack.status);
+            0
+        }
+        Err(err) => {
+            eprintln!("[skye] {err:?}");
             2
         }
     }
@@ -998,7 +1143,7 @@ pub(crate) fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     let payload = if mode == domain_capital::ExecutionMode::Live {
         match std::env::var("SKYE_RAW_TX_HEX") {
             Ok(value) => value.into_bytes(),
-            Err(_) => match production::plan_payload(&chain_name) {
+            Err(_) => match production::LivePolicy::load().and_then(|policy| production::signed_plan_payload(&policy)) {
                 Ok(value) => value,
                 Err(err) => {
                     eprintln!("[skye] {err}");

@@ -172,6 +172,27 @@ endpoints:
         dialable: yes
         published: none
         note: Public market data. This host does not trade. GET paths may carry a query.
+      - url: https://api.kraken.com
+        quota_group: kraken-public
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: Public Kraken book and trades for the desk probe.
+      - url: https://api.exchange.coinbase.com
+        quota_group: coinbase-public
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: Public Coinbase book and stats for the desk probe.
+      - url: https://base-rpc.publicnode.com
+        quota_group: base-publicnode
+        limit_requests: 10
+        window_seconds: 10
+        dialable: yes
+        published: none
+        note: Public Base read RPC for the desk wallet balance.
 
 # ---- rate budget -----------------------------------------------------------
 # The client computes N from demand. It does not hard-code a URL count.

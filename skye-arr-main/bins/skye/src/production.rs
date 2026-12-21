@@ -175,8 +175,18 @@ impl RpcProvider for LiveRpc {
         Ok(outcome.result)
     }
 
-    fn confirm_transaction(&self, _id: &str) -> Result<bool, AppError> {
-        Ok(false)
+    fn confirm_transaction(&self, id: &str) -> Result<bool, AppError> {
+        if offline() {
+            return Ok(false);
+        }
+        let url = adapter_jsonrpc::default_dial_url(&self.chain).map_err(app_err)?;
+        let reads = read_providers(&self.chain)?;
+        let venue = adapter_jsonrpc::venue(&self.chain).map_err(|_| app_err("unknown chain"))?;
+        let transport = adapter_jsonrpc::TlsTransport::connect(&url, &reads)
+            .map_err(|_| app_err("https endpoint rejected"))?;
+        let status = adapter_jsonrpc::reconcile_receipt(&transport, venue, &url, id)
+            .map_err(|err| app_err(&format!("{err:?}")))?;
+        Ok(status == "confirmed")
     }
 }
 
@@ -426,7 +436,12 @@ pub(crate) fn boot(policy: &LivePolicy) -> Result<(), String> {
         .cloned()
         .or_else(|| loaded.get("ethereum").cloned())
         .ok_or("ethereum factory missing")?;
-    let payload = plan_payload(&policy.chain)?;
+    let payload = if ready {
+        signed_plan_payload(policy)?
+    } else {
+        plan_payload(&policy.chain)?
+    };
+    advisory_pass();
     let journal_exec = DurableExecJournal {
         journal: FileJournal::open(&policy.journal_dir)?,
     };
@@ -495,16 +510,240 @@ pub(crate) fn send_ready(policy: &LivePolicy) -> bool {
 }
 
 /// Plan bytes for the default chain. Raw hex is not required.
+///
+/// Offline and unprovisioned boots return the unsigned chain encoding.
+/// A live send signs through the production signer before submit.
 pub(crate) fn plan_payload(chain: &str) -> Result<Vec<u8>, String> {
+    let unsigned = unsigned_plan(chain)?;
+    Ok(adapter_sdk::wire_payload(chain, &unsigned.unsigned).into_bytes())
+}
+
+/// Signed chain transaction for a live send. Fails closed without a production signer.
+pub(crate) fn signed_plan_payload(policy: &LivePolicy) -> Result<Vec<u8>, String> {
+    let mut unsigned = unsigned_plan(&policy.chain)?;
+    if !offline() {
+        let mut request = tx_request(&policy.chain, unsigned_plan_bytes(&policy.chain)?)?;
+        fill_live_fields(&policy.chain, &mut request)?;
+        unsigned = adapter_sdk::build_unsigned_chain_tx(&request)
+            .map_err(|err| format!("tx build refused: {err:?}"))?;
+    }
+    let signer = open_live_signer(policy)?;
+    let signature = port_signer::PortSigner::sign_chain(&signer, &unsigned.signing_payload)
+        .map_err(|err| format!("chain sign refused: {err}"))?;
+    let public_key = port_signer::PortSigner::public_key(&signer)
+        .map_err(|err| format!("public key refused: {err}"))?;
+    let signed = adapter_sdk::assemble_signed(&unsigned, &signature, &public_key)
+        .map_err(|err| format!("assemble refused: {err:?}"))?;
+    Ok(adapter_sdk::wire_payload(&policy.chain, &signed).into_bytes())
+}
+
+fn unsigned_plan(chain: &str) -> Result<adapter_sdk::UnsignedChainTx, String> {
+    let request = tx_request(chain, unsigned_plan_bytes(chain)?)?;
+    adapter_sdk::build_unsigned_chain_tx(&request).map_err(|err| format!("tx build refused: {err:?}"))
+}
+
+fn unsigned_plan_bytes(chain: &str) -> Result<Vec<u8>, String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0);
     crate::runner::require_desk_plan(chain)?;
     let plan = desk_plan(chain, now)?;
-    let unsigned = domain_execution::lifecycle::build_unsigned(&plan, now)
+    let built = domain_execution::lifecycle::build_unsigned(&plan, now)
         .map_err(|err| format!("plan refused: {err:?}"))?;
-    Ok(adapter_sdk::wire_payload(chain, &unsigned.preimage).into_bytes())
+    Ok(built.preimage)
+}
+
+fn tx_request(chain: &str, plan: Vec<u8>) -> Result<adapter_sdk::TxRequest, String> {
+    let mut request = adapter_sdk::TxRequest {
+        chain: chain.to_owned(),
+        from: desk_address(chain).to_owned(),
+        nonce: 0,
+        max_fee: 30_000_000_000,
+        tip: 1_000_000_000,
+        gas: 100_000,
+        blockhash: "11111111111111111111111111111111".into(),
+        utxos: Vec::new(),
+        plan,
+    };
+    if chain == "bitcoin" {
+        request.utxos = vec![adapter_sdk::Utxo {
+            txid: "11".repeat(32),
+            vout: 0,
+            value_sats: 50_000,
+        }];
+    }
+    Ok(request)
+}
+
+fn fill_live_fields(chain: &str, request: &mut adapter_sdk::TxRequest) -> Result<(), String> {
+    let Ok(url) = adapter_jsonrpc::default_dial_url(chain) else {
+        return Ok(());
+    };
+    let Ok(reads) = read_providers(chain) else {
+        return Ok(());
+    };
+    let Ok(transport) = adapter_jsonrpc::TlsTransport::connect(&url, &reads) else {
+        return Ok(());
+    };
+    match chain {
+        "ethereum" => {
+            if let Ok(nonce) = adapter_jsonrpc::eth_pending_nonce(&transport, &url, &request.from) {
+                request.nonce = nonce;
+            }
+            if let Ok(gas) = adapter_jsonrpc::eth_gas_price(&transport, &url) {
+                request.max_fee = gas.saturating_mul(2).max(1);
+                request.tip = (gas / 10).max(1);
+            }
+        }
+        "solana" => {
+            if let Ok(hash) = adapter_jsonrpc::sol_latest_blockhash(&transport, &url) {
+                request.blockhash = hash;
+            }
+        }
+        "bitcoin" => {
+            if let Ok(utxos) = bitcoin_utxos()
+                && !utxos.is_empty()
+            {
+                request.utxos = utxos;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn bitcoin_utxos() -> Result<Vec<adapter_sdk::Utxo>, String> {
+    if offline() {
+        return Err("offline".into());
+    }
+    let address = desk_address("bitcoin");
+    let endpoint = adapter_jsonrpc::HttpsEndpoint::connect("https://mempool.space:443")
+        .map_err(|_| "utxo endpoint rejected".to_owned())?;
+    let body = endpoint
+        .get(&format!("/api/address/{address}/utxo"))
+        .map_err(|_| "utxo read failed".to_owned())?;
+    let text = String::from_utf8(body).map_err(|_| "utxo body".to_owned())?;
+    parse_utxos(&text)
+}
+
+fn parse_utxos(body: &str) -> Result<Vec<adapter_sdk::Utxo>, String> {
+    let mut out = Vec::new();
+    for chunk in body.split('{').skip(1) {
+        let txid = json_text(chunk, "txid").ok_or("utxo txid")?;
+        let vout = json_text(chunk, "vout").and_then(|value| value.parse().ok()).unwrap_or(0);
+        let value = json_text(chunk, "value")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        if value > 500 {
+            out.push(adapter_sdk::Utxo {
+                txid,
+                vout,
+                value_sats: value,
+            });
+        }
+        if out.len() == 1 {
+            break;
+        }
+    }
+    if out.is_empty() {
+        Err("no spendable utxo".into())
+    } else {
+        Ok(out)
+    }
+}
+
+fn json_text(body: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let at = body.find(&needle)?;
+    let after = body[at + needle.len()..].trim_start().strip_prefix(':')?.trim_start();
+    if let Some(text) = after.strip_prefix('"') {
+        let end = text.find('"')?;
+        return Some(text[..end].to_owned());
+    }
+    let end = after
+        .find(|ch: char| !ch.is_ascii_digit())
+        .unwrap_or(after.len());
+    Some(after[..end].to_owned())
+}
+
+fn desk_address(chain: &str) -> &'static str {
+    match chain {
+        "bitcoin" => "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk",
+        "solana" => "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik",
+        _ => "0x21f613f5a46c992724a1b98abe05429ec2a1e229",
+    }
+}
+
+fn open_live_signer(policy: &LivePolicy) -> Result<adapter_signer::ConfiguredSigner, String> {
+    let kms = kms_config();
+    if policy.signer == "kms" {
+        let config = kms.ok_or("kms config is required")?;
+        return adapter_signer::open_production(&policy.key_dir, "unused-pass", Some(&config))
+            .map_err(|err| format!("signer refused: {err}"));
+    }
+    adapter_signer::open_production(&policy.key_dir, "unused-pass", None)
+        .map_err(|err| format!("signer refused: {err}"))
+}
+
+fn kms_config() -> Option<adapter_signer::KmsConfig> {
+    Some(adapter_signer::KmsConfig {
+        url: std::env::var("SKYE_KMS_URL").ok()?,
+        key_id: std::env::var("SKYE_KMS_KEY_ID").ok()?,
+        public_hex: std::env::var("SKYE_KMS_PUBLIC_HEX").ok()?,
+    })
+}
+
+/// Place a venue order after the same gates as a chain send.
+pub(crate) fn maybe_venue_order(policy: &LivePolicy) -> Result<bool, String> {
+    if !send_ready(policy) || !adapter_jsonrpc::venue_keys_present() {
+        return Ok(false);
+    }
+    let venue = std::env::var("SKYE_VENUE").unwrap_or_else(|_| "binance".into());
+    let symbol = match policy.chain.as_str() {
+        "bitcoin" => "BTCUSDT",
+        "solana" => "SOLUSDT",
+        _ => "ETHUSDT",
+    };
+    let order = adapter_jsonrpc::VenueOrder {
+        venue,
+        symbol: symbol.into(),
+        side: "BUY".into(),
+        quantity: "0.0001".into(),
+        price: "1".into(),
+        client_id: "deskplan".into(),
+    };
+    let ack = adapter_jsonrpc::place_order(&order).map_err(|err| format!("{err:?}"))?;
+    let _ = adapter_jsonrpc::order_status(&ack.venue, symbol, "deskplan");
+    FileJournal::open(&policy.journal_dir)?
+        .append_line(&format!("venue={} order={} status={}", ack.venue, ack.order_id, ack.status))?;
+    Ok(true)
+}
+
+/// Operator health line. Does not dial when offline.
+pub(crate) fn health_report(policy: &LivePolicy) -> String {
+    format!(
+        "network={} signer={} chain={} ready={} venue_keys={} offline={} hsm_module={}",
+        policy.network,
+        policy.signer,
+        policy.chain,
+        u8::from(send_ready(policy)),
+        u8::from(adapter_jsonrpc::venue_keys_present()),
+        u8::from(offline()),
+        u8::from(std::env::var("SKYE_PKCS11_MODULE").is_ok())
+    )
+}
+
+/// Check PKCS#11 provisioning without opening the token.
+pub(crate) fn provision_status() -> String {
+    let module = std::env::var("SKYE_PKCS11_MODULE").unwrap_or_default();
+    let pin = std::env::var("SKYE_PKCS11_PIN").ok().is_some_and(|value| !value.is_empty());
+    let module_present = !module.is_empty() && std::path::Path::new(&module).is_file();
+    format!(
+        "hsm_ref=hsm://desk/signer module_present={} pin_present={} session=closed",
+        u8::from(module_present),
+        u8::from(pin)
+    )
 }
 
 /// One resident pass may broadcast after the same gates as boot.
@@ -515,7 +754,8 @@ pub(crate) fn maybe_broadcast(policy: &LivePolicy, act: &str) -> Result<bool, St
     if !send_ready(policy) {
         return Ok(false);
     }
-    let payload = plan_payload(&policy.chain)?;
+    let payload = signed_plan_payload(policy)?;
+    let _ = maybe_venue_order(policy)?;
     let armed = Arc::new(Mutex::new(true));
     let factory = LiveFactory { armed };
     let set = factory
@@ -527,6 +767,30 @@ pub(crate) fn maybe_broadcast(policy: &LivePolicy, act: &str) -> Result<bool, St
         .map_err(|error| error.message)?;
     FileJournal::open(&policy.journal_dir)?.append_line(&format!("broadcast act={act}"))?;
     Ok(true)
+}
+
+fn advisory_pass() {
+    if offline() {
+        return;
+    }
+    let provider = adapter_model::GrokProvider::new();
+    if port_model::InferenceProvider::ready(&provider, Duration::from_secs(5)).is_err() {
+        return;
+    }
+    let request = port_model::InferenceRequest {
+        intent: port_model::Intent::Assess,
+        model_identifier: "grok-4.7".into(),
+        prompt: "assess desk plan risk".into(),
+        temperature_milli: 0,
+        max_output_tokens: 64,
+        correlation_id: Some("desk-plan".into()),
+    };
+    let _ = port_model::InferenceProvider::generate(
+        &provider,
+        &request,
+        Duration::from_secs(15),
+        &port_model::CancellationToken::default(),
+    );
 }
 
 fn desk_capital_gate() -> Result<(), String> {

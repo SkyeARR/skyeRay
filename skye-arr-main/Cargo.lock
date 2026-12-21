@@ -103,7 +103,9 @@ name = "adapter-model"
 version = "0.1.0"
 dependencies = [
  "adapter-integrity",
+ "adapter-jsonrpc",
  "port-model",
+ "serde_json",
  "sha2 0.10.9",
 ]
 
@@ -151,6 +153,7 @@ dependencies = [
  "alloy-primitives",
  "bitcoin",
  "bitcoincore-rpc",
+ "k256",
  "solana-pubkey 4.4.0",
  "solana-rpc-client",
 ]
@@ -5684,6 +5687,7 @@ dependencies = [
  "domain-safety",
  "port-chain",
  "port-driving",
+ "port-model",
  "port-price",
  "port-signer",
  "tempfile",

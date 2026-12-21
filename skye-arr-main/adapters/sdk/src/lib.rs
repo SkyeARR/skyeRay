@@ -21,9 +21,13 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod ata;
+mod txbuild;
 mod usdc;
 
 pub use ata::{associated_token_address, ata_balance, devnet_usdc_balance, AtaBalance};
+pub use txbuild::{
+    assemble_signed, build_unsigned_chain_tx, BuildError, UnsignedChainTx, Utxo, TxRequest,
+};
 pub use usdc::{
     broadcast_usdc_approval, encode_usdc_approval, sepolia_usdc_quote_1000, APTOS_MAINNET_USDC,
     APTOS_TESTNET_USDC, BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, ETHEREUM_MAINNET_USDC,

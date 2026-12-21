@@ -1,7 +1,5 @@
 //! Fresh public lasts for the native coins. A miss does not reuse the previous print.
 
-use std::process::Command;
-
 /// One ticker response. Deltas are against the previous successful response only.
 pub(crate) struct Quote {
     /// Last BTCUSD, scaled by 1e8.
@@ -86,7 +84,7 @@ fn field(body: &str, symbol: &str) -> Option<(i64, String, u64)> {
     let rest = body.get(start..)?;
     let end = rest
         .get(key.len()..)
-        .and_then(|slice| slice.find("\"symbol\""))
+        .and_then(|slice| slice.find("\"symbol\"").map(|at| at + key.len()))
         .unwrap_or(rest.len());
     let window = rest.get(..end)?;
     let price = quoted_after(window, "\"lastPrice\":\"")?;
@@ -129,16 +127,7 @@ fn scale(text: &str) -> Option<i64> {
 }
 
 fn curl(url: &str) -> Option<String> {
-    let host = adapter_gather::host_key(url)?;
-    let _permit = adapter_gather::admit(host).ok()?;
-    let out = Command::new("curl")
-        .args(["-sS", "--max-time", "8", "-A", "skye/1", url])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let body = String::from_utf8_lossy(&out.stdout).into_owned();
+    let body = crate::https::get(url)?;
     if body.contains("\"code\":") {
         return None;
     }

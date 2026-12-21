@@ -12,6 +12,7 @@ domain-safety = { workspace = true }
 domain-capital = { path = "../../domains/capital", version = "0.1.0" }
 port-chain = { workspace = true }
 port-signer = { workspace = true }
+port-model = { workspace = true }
 port-price = { workspace = true }
 adapter-signer = { workspace = true }
 adapter-price = { workspace = true }

@@ -1,13 +1,14 @@
-//! Model adapter. No network client is bundled.
-//! The desk roles live in [`desk`]. They emit artifacts. They do not chat.
+//! Model adapter. Desk roles emit artifacts. The live provider is [`provider::GrokProvider`].
 //!
-//! Posture: No network client is bundled. desk emits artifacts. mind_adapter is not called by skye.
+//! Posture: Model output stays untrusted. A reply cannot arm a ticket or sign.
+//! desk emits artifacts. mind_adapter is not called by skye.
 #![forbid(unsafe_code)]
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod desk;
 pub mod mind_adapter;
+pub mod provider;
 
 pub use desk::Artifact;
 pub use desk::Desk;
@@ -24,3 +25,4 @@ pub use mind_adapter::EvidenceJournal;
 pub use mind_adapter::StructuredDecoder;
 pub use mind_adapter::AdapterConfig;
 pub use mind_adapter::Assessment;
+pub use provider::GrokProvider;

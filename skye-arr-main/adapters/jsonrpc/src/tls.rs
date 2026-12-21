@@ -48,6 +48,10 @@ pub enum RpcMethod {
     EthGetTransactionReceipt,
     /// `eth_chainId`. Ethereum preflight reads this.
     EthChainId,
+    /// `eth_getTransactionCount`. Account nonce for the next send.
+    EthGetTransactionCount,
+    /// `eth_gasPrice`. Fee read before a type-2 build.
+    EthGasPrice,
     /// Bitcoin `sendrawtransaction`.
     BtcSendRawTransaction,
     /// Bitcoin `getbestblockhash`.
@@ -56,6 +60,8 @@ pub enum RpcMethod {
     BtcGetRawTransaction,
     /// Bitcoin `getblockchaininfo`. The live path reads `chain` and allows only signet.
     BtcGetBlockchainInfo,
+    /// Bitcoin `getblockcount`. Confirmation depth.
+    BtcGetBlockCount,
     /// Solana `sendTransaction`.
     SolSendTransaction,
     /// Solana `getGenesisHash`.
@@ -66,6 +72,10 @@ pub enum RpcMethod {
     SolGetSlot,
     /// Solana `getSignatureStatuses`.
     SolGetSignatureStatuses,
+    /// Solana `getLatestBlockhash`. Recent blockhash for a new transaction.
+    SolGetLatestBlockhash,
+    /// Solana `getBalance`. Read-only lamport balance for the desk wallet.
+    SolGetBalance,
 }
 
 /// Every method [`RpcMethod::parse`] will accept, and no others.
@@ -76,15 +86,20 @@ pub const ALLOWED_METHODS: &[RpcMethod] = &[
     RpcMethod::EthBlockNumber,
     RpcMethod::EthGetTransactionReceipt,
     RpcMethod::EthChainId,
+    RpcMethod::EthGetTransactionCount,
+    RpcMethod::EthGasPrice,
     RpcMethod::BtcSendRawTransaction,
     RpcMethod::BtcGetBestBlockHash,
     RpcMethod::BtcGetRawTransaction,
     RpcMethod::BtcGetBlockchainInfo,
+    RpcMethod::BtcGetBlockCount,
     RpcMethod::SolSendTransaction,
     RpcMethod::SolGetGenesisHash,
     RpcMethod::SolGetHealth,
     RpcMethod::SolGetSlot,
     RpcMethod::SolGetSignatureStatuses,
+    RpcMethod::SolGetLatestBlockhash,
+    RpcMethod::SolGetBalance,
 ];
 
 impl RpcMethod {
@@ -97,15 +112,20 @@ impl RpcMethod {
             Self::EthBlockNumber => "eth_blockNumber",
             Self::EthGetTransactionReceipt => "eth_getTransactionReceipt",
             Self::EthChainId => "eth_chainId",
+            Self::EthGetTransactionCount => "eth_getTransactionCount",
+            Self::EthGasPrice => "eth_gasPrice",
             Self::BtcSendRawTransaction => "sendrawtransaction",
             Self::BtcGetBestBlockHash => "getbestblockhash",
             Self::BtcGetRawTransaction => "getrawtransaction",
             Self::BtcGetBlockchainInfo => "getblockchaininfo",
+            Self::BtcGetBlockCount => "getblockcount",
             Self::SolSendTransaction => "sendTransaction",
             Self::SolGetGenesisHash => "getGenesisHash",
             Self::SolGetHealth => "getHealth",
             Self::SolGetSlot => "getSlot",
             Self::SolGetSignatureStatuses => "getSignatureStatuses",
+            Self::SolGetLatestBlockhash => "getLatestBlockhash",
+            Self::SolGetBalance => "getBalance",
         }
     }
 
@@ -182,12 +202,60 @@ impl HttpsEndpoint {
 
     /// GET one path on this origin. Same rustls HTTP/1.1 codec as [`Self::call`].
     ///
-    /// `path` must be absolute, without a query, a fragment, or `..`. This is
-    /// not a second HTTP stack.
+    /// `path` must be absolute, without a fragment or `..`. A query is allowed
+    /// so a ticker or signed venue path can be named. This is not a second HTTP stack.
     pub fn get(&self, path: &str) -> Result<Vec<u8>, RpcClientError> {
+        self.get_with_headers(path, &[])
+    }
+
+    /// GET with extra request headers. Header names and values must be ASCII
+    /// and must not contain CR or LF.
+    pub fn get_with_headers(
+        &self,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<Vec<u8>, RpcClientError> {
         validate_get_path(path)?;
+        validate_headers(headers)?;
         crate::rate_budget::admit_host(&self.host, "GET", crate::rate_budget::unix_now())?;
-        https_get(&self.host, &self.host_header, self.port, path, self.timeout)
+        https_get_headers(&self.host, &self.host_header, self.port, path, headers, self.timeout)
+    }
+
+    /// DELETE one path with extra headers. Binance cancel uses this.
+    pub fn delete_with_headers(
+        &self,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<Vec<u8>, RpcClientError> {
+        validate_get_path(path)?;
+        validate_headers(headers)?;
+        crate::rate_budget::admit_host(&self.host, "DELETE", crate::rate_budget::unix_now())?;
+        https_delete_headers(&self.host, &self.host_header, self.port, path, headers, self.timeout)
+    }
+
+    /// POST a JSON body to `path` with extra headers. Used by venue orders and
+    /// the model provider. The body is not written to an error string.
+    pub fn post_json(
+        &self,
+        path: &str,
+        body: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<Vec<u8>, RpcClientError> {
+        validate_get_path(path)?;
+        validate_headers(headers)?;
+        if body.len() > MAX_BODY {
+            return Err(RpcClientError::Refused("request is too large"));
+        }
+        crate::rate_budget::admit_host(&self.host, "POST", crate::rate_budget::unix_now())?;
+        https_post_path(
+            &self.host,
+            &self.host_header,
+            self.port,
+            path,
+            body,
+            headers,
+            self.timeout,
+        )
     }
 
     /// `eth_sendRawTransaction`. The raw hex is one JSON string, not a re-signed transaction.
@@ -501,17 +569,81 @@ fn https_post(
     https_exchange(host, host_header, port, &request, timeout)
 }
 
-fn https_get(
+fn https_get_headers(
     host: &str,
     host_header: &str,
     port: u16,
     path: &str,
+    headers: &[(&str, &str)],
     timeout: Duration,
 ) -> Result<Vec<u8>, RpcClientError> {
-    let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\nAccept: text/plain\r\n\r\n"
+    let mut request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\nAccept: application/json\r\n"
     );
+    append_headers(&mut request, headers);
+    request.push_str("\r\n");
     https_exchange(host, host_header, port, &request, timeout)
+}
+
+fn https_delete_headers(
+    host: &str,
+    host_header: &str,
+    port: u16,
+    path: &str,
+    headers: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<Vec<u8>, RpcClientError> {
+    let mut request = format!(
+        "DELETE {path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\nAccept: application/json\r\n"
+    );
+    append_headers(&mut request, headers);
+    request.push_str("\r\n");
+    https_exchange(host, host_header, port, &request, timeout)
+}
+
+fn https_post_path(
+    host: &str,
+    host_header: &str,
+    port: u16,
+    path: &str,
+    body: &str,
+    headers: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<Vec<u8>, RpcClientError> {
+    let mut request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    append_headers(&mut request, headers);
+    request.push_str("\r\n");
+    request.push_str(body);
+    https_exchange(host, host_header, port, &request, timeout)
+}
+
+fn append_headers(request: &mut String, headers: &[(&str, &str)]) {
+    for (name, value) in headers {
+        request.push_str(name);
+        request.push_str(": ");
+        request.push_str(value);
+        request.push_str("\r\n");
+    }
+}
+
+fn validate_headers(headers: &[(&str, &str)]) -> Result<(), RpcClientError> {
+    if headers.len() > 8 {
+        return Err(RpcClientError::Refused("too many headers"));
+    }
+    for (name, value) in headers {
+        if name.is_empty()
+            || name.len() > 64
+            || value.len() > 512
+            || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            || value.bytes().any(|byte| byte < 0x20 || byte == 0x7f)
+        {
+            return Err(RpcClientError::Refused("header rejected"));
+        }
+    }
+    Ok(())
 }
 
 fn validate_get_path(path: &str) -> Result<(), RpcClientError> {
@@ -546,7 +678,10 @@ fn https_exchange(
     let tcp = DeadlineIo::new(tcp, deadline);
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let mut config = ClientConfig::builder()
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    let mut config = ClientConfig::builder_with_provider(provider.into())
+        .with_safe_default_protocol_versions()
+        .map_err(|_| RpcClientError::Unavailable("tls setup failed".into()))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
@@ -705,7 +840,7 @@ impl<T: Write + ApplyTimeout> Write for DeadlineIo<T> {
     }
 }
 
-/// Read one HTTP/1.1 response. Chunked bodies are rejected and are not parsed as JSON.
+/// Read one HTTP/1.1 response. Chunked bodies are decoded up to [`MAX_BODY`].
 pub(crate) fn read_http_message<R: Read>(reader: &mut R) -> Result<Vec<u8>, RpcClientError> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 1024];
@@ -731,12 +866,19 @@ pub(crate) fn read_http_message<R: Read>(reader: &mut R) -> Result<Vec<u8>, RpcC
     let declared = header_policy(header)?;
     let mut body = buf[header_end + 4..].to_vec();
     match declared {
-        Some(len) => read_exact_body(reader, &mut body, len),
-        None => read_until_eof(reader, &mut body),
+        BodyFraming::Length(len) => read_exact_body(reader, &mut body, len),
+        BodyFraming::Chunked => read_chunked_body(reader, &mut body),
+        BodyFraming::Eof => read_until_eof(reader, &mut body),
     }
 }
 
-fn header_policy(header: &str) -> Result<Option<usize>, RpcClientError> {
+enum BodyFraming {
+    Length(usize),
+    Chunked,
+    Eof,
+}
+
+fn header_policy(header: &str) -> Result<BodyFraming, RpcClientError> {
     let mut lines = header.split("\r\n");
     let status = lines
         .next()
@@ -783,18 +925,88 @@ fn header_policy(header: &str) -> Result<Option<usize>, RpcClientError> {
         ));
     }
     if chunked {
-        return Err(RpcClientError::Refused(
-            "chunked transfer-encoding is rejected",
-        ));
+        return Ok(BodyFraming::Chunked);
     }
     if transfer {
         return Err(RpcClientError::Refused("transfer-encoding is rejected"));
     }
-    if let Some(len) = content_length
-        && len > MAX_BODY {
+    if let Some(len) = content_length {
+        if len > MAX_BODY {
             return Err(RpcClientError::Refused("response is too large"));
         }
-    Ok(content_length)
+        return Ok(BodyFraming::Length(len));
+    }
+    Ok(BodyFraming::Eof)
+}
+
+fn read_chunked_body<R: Read>(reader: &mut R, raw: &mut Vec<u8>) -> Result<Vec<u8>, RpcClientError> {
+    let mut decoded = Vec::new();
+    loop {
+        let line = read_chunk_line(reader, raw)?;
+        let size_text = line.split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(size_text, 16)
+            .map_err(|_| RpcClientError::Refused("chunk size rejected"))?;
+        if size == 0 {
+            return Ok(decoded);
+        }
+        if decoded.len().saturating_add(size) > MAX_BODY {
+            return Err(RpcClientError::Refused("response is too large"));
+        }
+        let chunk = read_chunk_bytes(reader, raw, size)?;
+        decoded.extend_from_slice(&chunk);
+        let crlf = read_chunk_bytes(reader, raw, 2)?;
+        if crlf != b"\r\n" {
+            return Err(RpcClientError::Refused("chunk framing rejected"));
+        }
+    }
+}
+
+fn read_chunk_line<R: Read>(reader: &mut R, raw: &mut Vec<u8>) -> Result<String, RpcClientError> {
+    loop {
+        if let Some(pos) = raw.windows(2).position(|window| window == b"\r\n") {
+            let line = std::str::from_utf8(&raw[..pos])
+                .map_err(|_| RpcClientError::Refused("chunk size rejected"))?
+                .to_owned();
+            raw.drain(..pos + 2);
+            if line.len() > 32 {
+                return Err(RpcClientError::Refused("chunk size rejected"));
+            }
+            return Ok(line);
+        }
+        if raw.len() > 32 {
+            return Err(RpcClientError::Refused("chunk size rejected"));
+        }
+        let mut tmp = [0u8; 64];
+        match reader.read(&mut tmp) {
+            Ok(0) => {
+                return Err(RpcClientError::Unavailable(
+                    "chunked body ended early".into(),
+                ));
+            }
+            Ok(n) => raw.extend_from_slice(&tmp[..n]),
+            Err(err) => return Err(classify_io(&err)),
+        }
+    }
+}
+
+fn read_chunk_bytes<R: Read>(
+    reader: &mut R,
+    raw: &mut Vec<u8>,
+    need: usize,
+) -> Result<Vec<u8>, RpcClientError> {
+    while raw.len() < need {
+        let mut tmp = [0u8; 1024];
+        match reader.read(&mut tmp) {
+            Ok(0) => {
+                return Err(RpcClientError::Unavailable(
+                    "chunked body ended early".into(),
+                ));
+            }
+            Ok(n) => raw.extend_from_slice(&tmp[..n]),
+            Err(err) => return Err(classify_io(&err)),
+        }
+    }
+    Ok(raw.drain(..need).collect())
 }
 
 fn read_exact_body<R: Read>(
@@ -913,6 +1125,9 @@ mod tests {
         assert!(RpcMethod::parse("sendrawtransaction").is_ok());
         assert!(RpcMethod::parse("getHealth").is_ok());
         assert!(RpcMethod::parse("getblockchaininfo").is_ok());
+        assert!(RpcMethod::parse("eth_getTransactionCount").is_ok());
+        assert!(RpcMethod::parse("getLatestBlockhash").is_ok());
+        assert!(RpcMethod::parse("getBalance").is_ok());
         assert_eq!(
             RpcMethod::parse("ETH_SENDRAWTRANSACTION").map(|item| item.as_str()),
             Ok("eth_sendRawTransaction")
@@ -967,14 +1182,11 @@ mod tests {
         ));
         let chunked =
             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
-        let err = match message(chunked) {
-            Err(err) => err,
-            Ok(body) => panic!("chunked body was parsed: {body:?}"),
+        let body = match message(chunked) {
+            Ok(body) => body,
+            Err(err) => panic!("chunked body was rejected: {err:?}"),
         };
-        assert!(matches!(
-            err,
-            RpcClientError::Refused("chunked transfer-encoding is rejected")
-        ));
+        assert_eq!(body, b"hello");
         let mixed = b"HTTP/1.1 200 OK\r\ncontent-length: 1\r\nTransfer-Encoding: chunked\r\n\r\nZ";
         assert!(matches!(
             message(mixed),

@@ -51,8 +51,8 @@ impl KmsSigner {
         }
         let public_key = hex::decode(config.public_hex.trim())
             .map_err(|_| SignerError::Refused("kms public key is not hex"))?;
-        if public_key.len() != 32 {
-            return Err(SignerError::Refused("kms public key must be 32 bytes"));
+        if public_key.len() != 32 && public_key.len() != 33 && public_key.len() != 65 {
+            return Err(SignerError::Refused("kms public key must be 32, 33, or 65 bytes"));
         }
         Ok(Self {
             host,
@@ -106,6 +106,13 @@ impl PortSigner for KmsSigner {
             return Err(SignerError::Refused("empty domain or message"));
         }
         self.post(domain, message)
+    }
+
+    fn sign_chain(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        if payload.is_empty() || payload.len() > 64 * 1024 {
+            return Err(SignerError::Refused("empty domain or message"));
+        }
+        self.post(b"skye-arr/chain/v1", payload)
     }
 
     fn rotate(&self, _passphrase: &str) -> Result<KeyRecord, SignerError> {

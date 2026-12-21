@@ -152,6 +152,14 @@ impl PortSigner for ConfiguredSigner {
         }
     }
 
+    fn sign_chain(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        match self {
+            Self::Software(inner) => inner.sign_chain(payload),
+            Self::Kms(inner) => inner.sign_chain(payload),
+            Self::Hsm(inner) => inner.sign_chain(payload),
+        }
+    }
+
     fn rotate(&self, passphrase: &str) -> Result<KeyRecord, SignerError> {
         match self {
             Self::Software(inner) => inner.rotate(passphrase),
@@ -310,6 +318,20 @@ impl PortSigner for SoftwareSigner {
         }
         let signature = secret.sign(&signed);
         Ok(signature.to_bytes().to_vec())
+    }
+
+    fn sign_chain(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        if payload.is_empty() || payload.len() > MAX_MESSAGE {
+            return Err(SignerError::Refused("empty domain or message"));
+        }
+        let guard = self.inner.lock().map_err(|_| SignerError::Locked)?;
+        let Some(secret) = guard.secret.as_ref() else {
+            return Err(SignerError::Refused("no active secret"));
+        };
+        if guard.phase != KeyPhase::Active {
+            return Err(SignerError::Refused("key is not active"));
+        }
+        Ok(secret.sign(payload).to_bytes().to_vec())
     }
 
     fn rotate(&self, passphrase: &str) -> Result<KeyRecord, SignerError> {

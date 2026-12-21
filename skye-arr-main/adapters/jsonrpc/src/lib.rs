@@ -5,8 +5,8 @@
 //! This crate stays for the desk and the order book when they need the
 //! raw body. [`HttpJsonRpc`] speaks plaintext `http://` and is the loopback unit-test
 //! client. The live path is [`live_broadcast`], which accepts only `https://`
-//! and uses rustls. Sends retry the same bytes on one provider. Reads use the
-//! per-chain check in `consensus`.
+//! and uses rustls. Sends retry the same bytes and fail over to the next
+//! configured provider. Reads use the per-chain check in `consensus`.
 
 #![forbid(unsafe_code)]
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
@@ -14,6 +14,7 @@
 
 mod consensus;
 mod desk;
+mod orders;
 mod rate_budget;
 mod tls;
 mod venue;
@@ -44,8 +45,19 @@ pub use desk::RpcCall;
 pub use desk::TlsTransport;
 pub use desk::append_audit;
 pub use desk::guarded_broadcast;
+pub use desk::eth_gas_price;
+pub use desk::eth_pending_nonce;
 pub use desk::live_broadcast;
+pub use desk::production_broadcast;
+pub use desk::reconcile_receipt;
+pub use desk::sol_latest_blockhash;
 pub use desk::solana_status_is_final;
+pub use orders::cancel_order;
+pub use orders::order_status;
+pub use orders::place_order;
+pub use orders::venue_keys_present;
+pub use orders::VenueAck;
+pub use orders::VenueOrder;
 pub use rate_budget::Pathway;
 pub use rate_budget::calls_per_window;
 pub use rate_budget::default_dial_url;

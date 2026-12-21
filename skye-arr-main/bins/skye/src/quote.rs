@@ -12,7 +12,6 @@
 //! (arXiv:1409.2618), model the imbalance Y as mean-reverting and penalize trading
 //! against it. One step of that state is below. Leaning against it blocks a submit.
 
-use std::process::Command;
 
 /// Liquidity constants from the paper. They are inputs, not an estimate from one book.
 #[derive(Clone, Copy)]
@@ -295,7 +294,7 @@ pub(crate) fn probe() -> String {
     let gate = submit_gate(fee_covered, false);
     let submit = if gate == "submit" { "ready" } else { "refused" };
     let btc =
-        sats("https://mempool.emzy.de/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk");
+        sats("https://mempool.space/api/address/bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk");
     let base = wei(
         "https://base-rpc.publicnode.com",
         "0x21f613f5a46c992724a1b98abe05429ec2a1e229",
@@ -362,7 +361,9 @@ fn live_choice() -> Choice {
             return choice;
         }
     }
-    let Some(body) = curl("https://api.kraken.com/0/public/Trades?pair=XBTUSD") else {
+    // One Kraken page of 1000 prints is larger than the desk HTTPS body cap.
+    // 400 prints stay under that cap and still clear the 30-print fit floor.
+    let Some(body) = curl("https://api.kraken.com/0/public/Trades?pair=XBTUSD&count=400") else {
         return empty_choice();
     };
     let prints = trade_prints(&body);
@@ -657,7 +658,13 @@ fn trade_prints(body: &str) -> Vec<(f64, f64)> {
     if body.contains("\"p\":\"") {
         return agg_prints(body);
     }
-    Vec::new()
+    let Some(page) = crate::archive::parse_page(body) else {
+        return Vec::new();
+    };
+    page.prints
+        .into_iter()
+        .map(|row| (row.price, row.time))
+        .collect()
 }
 
 fn agg_prints(body: &str) -> Vec<(f64, f64)> {
@@ -797,25 +804,27 @@ fn leading_after(body: &str, marker: &str) -> u64 {
 }
 
 fn wei(url: &str, address: &str) -> u128 {
-    let Ok(body) =
-        adapter_gather::rpc_read_body("eth_getBalance", &format!("[\"{address}\",\"latest\"]"))
-    else {
-        return 0;
+    let origin = if url.contains(":443") {
+        url.to_owned()
+    } else {
+        format!("{url}:443")
     };
-    let Some(raw) = curl_post(url, &body) else {
-        return 0;
-    };
-    let Some(hex) = quoted(&raw, "\"result\":\"") else {
+    let Some(hex) = crate::https::rpc(
+        &origin,
+        "eth_getBalance",
+        &format!("[\"{address}\",\"latest\"]"),
+    ) else {
         return 0;
     };
     u128::from_str_radix(hex.trim_start_matches("0x"), 16).unwrap_or(0)
 }
 
 fn lamports(address: &str) -> u64 {
-    let Ok(body) = adapter_gather::rpc_read_body("getBalance", &format!("[\"{address}\"]")) else {
-        return 0;
-    };
-    let Some(raw) = curl_post("https://solana-rpc.publicnode.com", &body) else {
+    let Some(raw) = crate::https::rpc(
+        "https://solana-rpc.publicnode.com:443",
+        "getBalance",
+        &format!("[\"{address}\"]"),
+    ) else {
         return 0;
     };
     let Some(at) = raw.find("\"value\":") else {
@@ -840,40 +849,7 @@ fn leading(text: &str) -> Option<u64> {
 }
 
 fn curl(url: &str) -> Option<String> {
-    let host = adapter_gather::host_key(url)?;
-    let _permit = adapter_gather::admit(host).ok()?;
-    let out = Command::new("curl")
-        .args(["-sS", "--max-time", "12", "-A", "skye/1", url])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-fn curl_post(url: &str, body: &str) -> Option<String> {
-    let host = adapter_gather::host_key(url)?;
-    let _permit = adapter_gather::admit(host).ok()?;
-    let out = Command::new("curl")
-        .args([
-            "-sS",
-            "--max-time",
-            "12",
-            "-A",
-            "skye/1",
-            "-H",
-            "content-type: application/json",
-            "--data",
-            body,
-            url,
-        ])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    crate::https::get(url)
 }
 
 #[cfg(test)]
@@ -1042,6 +1018,11 @@ mod tests {
         let sample = r#"[{"p":"10000.0","q":"1","T":10000},{"p":"10001.0","q":"1","T":11000},{"p":"10002.0","q":"1","T":13000},{"p":"10003.0","q":"1","T":16000},{"p":"10004.0","q":"1","T":20000},{"p":"10010.0","q":"1","T":30000}]"#;
         let prints = super::trade_prints(sample);
         assert_eq!(prints.len(), 6);
+        let kraken = r#"{"error":[],"result":{"XXBTZUSD":[["45321.6","0.2",1700000000.5,"b","m",""],["45322.1","0.1",1700000001.0,"s","l",""]],"last":"1700000001000000000"}}"#;
+        let kraken_prints = super::trade_prints(kraken);
+        assert_eq!(kraken_prints.len(), 2);
+        assert!((kraken_prints[0].0 - 45_321.6).abs() < 1e-9);
+        assert!((kraken_prints[1].1 - 1_700_000_001.0).abs() < 1e-9);
         let near = super::hit_exposure(&prints, 1.0).unwrap();
         let far = super::hit_exposure(&prints, 5.0).unwrap();
         assert!(f64::from(near.0) / near.1 > f64::from(far.0) / far.1);

@@ -8,6 +8,7 @@
 //! After `restrict_self` the process may:
 //! - read files and directories under `read_dir`
 //! - read, write, truncate, create, and unlink regular files under `journal_dir`
+//! - read the resolver files needed for DNS
 //! - connect TCP only to the ports in `connect_ports` (empty on dry-run, so
 //!   connect is handled and not granted)
 //!
@@ -105,7 +106,7 @@ pub fn record_best_effort(journal: &Path) -> Result<String, ConfinementRefusal> 
     Ok(format!("best-effort recorded abi {abi:?}; not trading"))
 }
 
-const ENFORCED_RIGHTS: &str = "handled: execute, write, read, read-dir, remove, make, refer, truncate, ioctl, and resolve-unix when ABI >= 9; granted: read on read_dir, regular-file write/create/unlink on journal_dir only, TCP connect only to the configured ports; TCP bind handled and not granted; UDP bind and connect handled and not granted when ABI >= 10; signal and abstract-unix scopes applied. ABI v6 is Linux 6.12. Network rights are ABI v4. Ioctl rights are ABI v5. The trading path does not downgrade.";
+const ENFORCED_RIGHTS: &str = "handled: execute, write, read, read-dir, remove, make, refer, truncate, ioctl, and resolve-unix when ABI >= 9; granted: read on read_dir, read on resolver files, regular-file write/create/unlink on journal_dir only, TCP connect only to the configured ports; TCP bind handled and not granted; UDP bind and connect handled and not granted when ABI >= 10; signal and abstract-unix scopes applied. ABI v6 is Linux 6.12. Network rights are ABI v4. Ioctl rights are ABI v5. The trading path does not downgrade.";
 
 fn write_landlock_record(
     journal: &Path,
@@ -226,6 +227,11 @@ fn confine_inner(paths: &TradingPaths<'_>) -> Result<(), ConfinementRefusal> {
                 | AccessFs::RemoveFile,
         ))
         .map_err(|err| misconfigured(&format!("landlock: journal rule: {err}")))?;
+    for resolver in resolver_files() {
+        created = created
+            .add_rule(PathBeneath::new(resolver, AccessFs::ReadFile))
+            .map_err(|err| misconfigured(&format!("landlock: resolver rule: {err}")))?;
+    }
     for port in paths.connect_ports {
         created = created
             .add_rule(NetPort::new(*port, AccessNet::ConnectTcp))
@@ -254,6 +260,28 @@ fn confine_inner(paths: &TradingPaths<'_>) -> Result<(), ConfinementRefusal> {
             "landlock: trading mkdir canary returned {err}; refusing to trade unprotected"
         ))),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn resolver_files() -> Vec<std::fs::File> {
+    const CANDIDATES: &[&str] = &[
+        "/etc/hosts",
+        "/etc/nsswitch.conf",
+        "/etc/gai.conf",
+        "/etc/resolv.conf",
+        "/mnt/wsl/resolv.conf",
+        "/run/systemd/resolve/resolv.conf",
+    ];
+    let mut files = Vec::new();
+    for candidate in CANDIDATES {
+        let Ok(real) = std::fs::canonicalize(candidate) else {
+            continue;
+        };
+        if let Ok(file) = open_resolved(&real, false) {
+            files.push(file);
+        }
+    }
+    files
 }
 
 #[cfg(target_os = "linux")]

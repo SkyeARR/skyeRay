@@ -1425,4 +1425,11 @@ mod tests {
         let chain = signer.sign_chain(&digest).expect("chain");
         assert_eq!(chain.len(), 64);
     }
+
+    #[test]
+    fn zig_pkcs11_harness_is_the_visible_test_module() {
+        let bytes = skye_zig::pkcs11_harness();
+        assert!(bytes.len() > 64);
+        assert_eq!(&bytes[..4], b"\x7fELF");
+    }
 }

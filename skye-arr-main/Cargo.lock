@@ -54,6 +54,7 @@ dependencies = [
  "libc",
  "port-signer",
  "sha2 0.10.9",
+ "skye-zig",
  "zeroize",
 ]
 
@@ -155,6 +156,7 @@ dependencies = [
  "bitcoin",
  "bitcoincore-rpc",
  "k256",
+ "skye-zig",
  "solana-pubkey 4.4.0",
  "solana-rpc-client",
 ]
@@ -2449,7 +2451,7 @@ dependencies = [
  "domain-foundation",
  "ed25519-dalek",
  "sha2 0.10.9",
- "sha3 0.10.9",
+ "skye-zig",
 ]
 
 [[package]]
@@ -3178,6 +3180,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
  "digest 0.10.7",
+]
+
+[[package]]
+name = "hsm-tuners"
+version = "0.1.0"
+dependencies = [
+ "zeroize",
 ]
 
 [[package]]
@@ -5693,6 +5702,10 @@ dependencies = [
  "port-signer",
  "tempfile",
 ]
+
+[[package]]
+name = "skye-zig"
+version = "0.1.0"
 
 [[package]]
 name = "slab"

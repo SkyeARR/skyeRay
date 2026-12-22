@@ -14,6 +14,9 @@ sha2 = { workspace = true }
 zeroize = { workspace = true }
 k256 = { version = "0.13.4", default-features = false, features = ["ecdsa"] }
 
+[dev-dependencies]
+skye-zig = { workspace = true }
+
 [lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"

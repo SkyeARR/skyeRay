@@ -4,7 +4,6 @@
 //! it does not dial. The caller supplies nonce, fees, UTXOs, and the recent
 //! blockhash, then signs the digest through the production signer.
 
-use alloy_primitives::keccak256;
 use bitcoin::absolute::LockTime;
 use bitcoin::hashes::Hash;
 use bitcoin::secp256k1::ecdsa::Signature as BtcSignature;
@@ -14,6 +13,7 @@ use bitcoin::{
     Address, Amount, CompressedPublicKey, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut,
     Txid, Witness,
 };
+use skye_zig::keccak256;
 use std::str::FromStr;
 
 /// Why a builder refused.
@@ -463,12 +463,7 @@ fn rlp_be(bytes: &[u8]) -> Vec<u8> {
 }
 
 fn rlp_bytes(bytes: &[u8]) -> Vec<u8> {
-    if bytes.len() == 1 && bytes[0] < 0x80 {
-        return bytes.to_vec();
-    }
-    let mut out = rlp_len(0x80, bytes.len());
-    out.extend_from_slice(bytes);
-    out
+    skye_zig::rlp_bytes(bytes)
 }
 
 fn rlp_list(items: &[Vec<u8>]) -> Vec<u8> {
@@ -476,9 +471,7 @@ fn rlp_list(items: &[Vec<u8>]) -> Vec<u8> {
     for item in items {
         payload.extend_from_slice(item);
     }
-    let mut out = rlp_len(0xc0, payload.len());
-    out.extend(payload);
-    out
+    skye_zig::rlp_list_payload(&payload)
 }
 
 fn rlp_len(offset: u8, len: usize) -> Vec<u8> {
@@ -551,18 +544,8 @@ fn rlp_payload(input: &[u8], offset: u8) -> Result<(&[u8], &[u8]), BuildError> {
     Ok((&input[start..start + len], &input[start + len..]))
 }
 
-fn push_compact(out: &mut Vec<u8>, mut value: usize) {
-    loop {
-        let mut byte = (value & 0x7f) as u8;
-        value >>= 7;
-        if value != 0 {
-            byte |= 0x80;
-        }
-        out.push(byte);
-        if value == 0 {
-            break;
-        }
-    }
+fn push_compact(out: &mut Vec<u8>, value: usize) {
+    out.extend(skye_zig::shortvec(value));
 }
 
 fn decode_b58_32(value: &str) -> Result<[u8; 32], BuildError> {
@@ -604,8 +587,8 @@ fn decode_b58(value: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloy_primitives::keccak256;
     use bitcoin::{Address, CompressedPublicKey};
+    use skye_zig::keccak256;
 
     fn eth_request() -> TxRequest {
         TxRequest {

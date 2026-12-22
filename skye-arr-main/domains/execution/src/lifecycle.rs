@@ -6,8 +6,6 @@
 //! Ethereum verifies secp256k1 over the Keccak-256 digest itself, not a second hash.
 
 use ed25519_dalek::{Signature as EdSignature, VerifyingKey};
-use sha2::{Digest, Sha256};
-use sha3::Keccak256;
 
 use crate::plan_runner::{ChainRef, Plan, RunError};
 
@@ -283,22 +281,16 @@ fn verify_secp256k1_digest(digest: &[u8; 32], signature: &[u8], pubkey: &[u8]) -
 }
 
 fn sha256(bytes: &[u8]) -> [u8; 32] {
-    let digest = Sha256::digest(bytes);
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&digest);
-    out
+    skye_zig::sha256(bytes)
 }
 
 fn keccak256(bytes: &[u8]) -> [u8; 32] {
-    let digest = Keccak256::digest(bytes);
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&digest);
-    out
+    skye_zig::keccak256(bytes)
 }
 
 /// Ethereum account address. Keccak-256 of the 64-byte uncompressed public key
 /// (no `0x04` prefix); the last 20 bytes. This is not the ADR-0015 signing digest.
-/// ADR 0018 owns address derivation. `sha3::Keccak256` is the hash. No extra crate.
+/// ADR 0018 owns address derivation. The hash is Keccak-256 from `skye-arr-main/zig`.
 pub fn ethereum_address(xy: &[u8; 64]) -> [u8; 20] {
     let digest = keccak256(xy);
     let mut out = [0u8; 20];

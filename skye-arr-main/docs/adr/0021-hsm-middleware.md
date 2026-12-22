@@ -14,3 +14,5 @@ The token stays policy-agnostic. `adapter-hsm` is the middleware. `adapters/hsm/
 * Two distinct unexpired approver names and two distinct SHA-256 certificate fingerprints are required before `C_Sign`. This is middleware quorum, not a Luna M-of-N call. The velocity cap is 30 admits per 60 seconds. The audit row is the key label, the replica index, the digest, and the signature.
 * A 32-byte chain digest publishes the compressed secp256k1 point. Solana publishes the Ed25519 point. The live send is refused unless that point controls the desk address in policy.
 * `PortSigner::rotate` still refuses a passphrase. Software is not a fallback when the HSM was requested.
+* Every desk flag is listed in `adapters/hsm/FLAGS.toml`. Spoken commands are listed in `adapters/hsm/phrases.toml`. `skye` and `ray` name the same actions. `adapters/hsm/src/knobs.rs` still reads the PKCS#11 and approver variables.
+* Transaction length prefixes, the tick frame, SHA-256, and Keccak-256 are in `skye-arr-main/zig`. The Rust files next to them are the FFI. The PKCS#11 test module is `skye-arr-main/zig/pkcs11.zig`.

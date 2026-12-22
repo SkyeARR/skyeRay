@@ -1764,6 +1764,12 @@
     },
     {
       "type": "library",
+      "name": "hsm-tuners",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/hsm-tuners@0.1.0"
+    },
+    {
+      "type": "library",
       "name": "http",
       "version": "1.6.0",
       "purl": "pkg:cargo/http@1.6.0"
@@ -3219,6 +3225,12 @@
       "name": "skye",
       "version": "0.1.0",
       "purl": "pkg:cargo/skye@0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "skye-zig",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/skye-zig@0.1.0"
     },
     {
       "type": "library",

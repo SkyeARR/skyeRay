@@ -310,10 +310,10 @@ cd skyeRay/skye-arr-main
 cargo build --release
 cargo test
 cargo test --doc
-# Isolation-sensitive tests spawn a process and check its exit code.
-# cargo nextest (one process per test) is the intended runner for those.
-# cargo test still executes them; it is not the isolation boundary.
-# cargo test --doc remains the doctest command.
+ Isolation-sensitive tests spawn a process and check its exit code.
+ cargo nextest (one process per test) is the intended runner for those.
+ cargo test still executes them; it is not the isolation boundary.
+ cargo test --doc remains the doctest command.
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo fmt --all --check
 ```
@@ -325,20 +325,20 @@ Build environment for the reproducibility check: Linux x86_64, rustc 1.99.0 from
 ## Run
 
 ```sh
-# Default desk. Resident loop. Sends only after the policy gates.
-# An unprovisioned or offline boot holds and does not send.
-# SKYE_BROADCAST=0 keeps send closed.
+ Default desk. Resident loop. Sends only after the policy gates.
+ An unprovisioned or offline boot holds and does not send.
+ SKYE_BROADCAST=0 keeps send closed.
 cargo run -p skye
 
-# Sepolia 1000 USDC eth_call. Does not broadcast. Prints atomic=1000000000.
+ Sepolia 1000 USDC eth_call. Does not broadcast. Prints atomic=1000000000.
 cargo run -p skye -- --usdc-quote
 
-# Devnet USDC associated-token account. Does not dial.
+ Devnet USDC associated-token account. Does not dial.
 cargo run -p skye -- --ata-balance
 
-# Opt-in dry run. Signs one fixed plan and does not send.
-# Two different approvers are required. One name, or a missing name, is a denial.
-# Refuses to run if Landlock cannot fully enforce.
+ Opt-in dry run. Signs one fixed plan and does not send.
+ Two different approvers are required. One name, or a missing name, is a denial.
+ Refuses to run if Landlock cannot fully enforce.
 SKYE_SIGNER_PASSPHRASE='change-me' \
 SKYE_APPROVER_A='alice' \
 SKYE_APPROVER_B='bob' \
@@ -346,37 +346,37 @@ SKYE_KEY_DIR=/tmp/skye-keys \
 SKYE_JOURNAL_DIR=/tmp/skye-journal \
   cargo run -p skye -- --dry-run
 
-# Resident loop. Journals ticks, prints health and metrics. Broadcasts only after the policy gates.
-# SKYE_TAPE=/tmp/skye-xbt.tape SKYE_TAPE_PULL=1 pages Kraken public Trades
-# into that file (one call per 1.5s, one in flight, `last` reused as `since`).
-# The response is 1000 rows. A repeated trade id is dropped. The file is not
-# cut at 1000. SKYE_TAPE_LOOKBACK_SECS defaults to 21600.
-# The fit uses the newest 20000 stored prints. book_crc is the WS v2 checksum
-# of the top of book. The official kraken-sdk 0.2.0 is a git crate; deny.toml
-# blocks unknown git, so it is not linked. SKYE_BROADCAST=0 keeps the loop from sending.
+ Resident loop. Journals ticks, prints health and metrics. Broadcasts only after the policy gates.
+ SKYE_TAPE=/tmp/skye-xbt.tape SKYE_TAPE_PULL=1 pages Kraken public Trades
+ into that file (one call per 1.5s, one in flight, `last` reused as `since`).
+ The response is 1000 rows. A repeated trade id is dropped. The file is not
+ cut at 1000. SKYE_TAPE_LOOKBACK_SECS defaults to 21600.
+ The fit uses the newest 20000 stored prints. book_crc is the WS v2 checksum
+ of the top of book. The official kraken-sdk 0.2.0 is a git crate; deny.toml
+ blocks unknown git, so it is not linked. SKYE_BROADCAST=0 keeps the loop from sending.
 cargo run -p skye -- --run
 
-# Bounded scout. 60–480 seconds. Does not broadcast and is not Landlock-confined.
-# SKYE_SESSION_SECS defaults to 60. If SKYE_STEP_COST is set, the cast stops
-# when SKYE_BUDGET_SPENT + SKYE_STEP_COST would pass SKYE_BUDGET_CAP.
+ Bounded scout. 60–480 seconds. Does not broadcast and is not Landlock-confined.
+ SKYE_SESSION_SECS defaults to 60. If SKYE_STEP_COST is set, the cast stops
+ when SKYE_BUDGET_SPENT + SKYE_STEP_COST would pass SKYE_BUDGET_CAP.
 cargo run -p skye -- --session
 
-# Live send of the plan payload on the vault default (mainnet) or
-# SKYE_RPC_URL when set. The URL must be https and a vault host, or an
-# operator-supplied SKYE_INFURA_URL. The Infura key is not in the tree.
-# The default path uses the policy gates. SKYE_RAW_TX_HEX is an emergency override.
-# Two different approvers are required. A fixture price is refused.
-# Also requires SKYE_DECISION equal to SKYE_OBSERVED (both non-empty) and
-# net profit of at least 10% of all-in cost: SKYE_GROSS_ATOMIC against
-# SKYE_BUY_IN, SKYE_SEND_FEE, SKYE_RECV_FEE, SKYE_API, SKYE_COMPUTE, and
-# SKYE_TOKENS (tokens default to 0). Missing cost inputs do not send.
-# Known networks are mainnet and the recorded testnets. An unknown chain is refused.
-# Risk and safety are the compound gate. An evaluator error fails closed.
+ Live send of the plan payload on the vault default (mainnet) or
+ SKYE_RPC_URL when set. The URL must be https and a vault host, or an
+ operator-supplied SKYE_INFURA_URL. The Infura key is not in the tree.
+ The default path uses the policy gates. SKYE_RAW_TX_HEX is an emergency override.
+ Two different approvers are required. A fixture price is refused.
+ Also requires SKYE_DECISION equal to SKYE_OBSERVED (both non-empty) and
+ net profit of at least 10% of all-in cost: SKYE_GROSS_ATOMIC against
+ SKYE_BUY_IN, SKYE_SEND_FEE, SKYE_RECV_FEE, SKYE_API, SKYE_COMPUTE, and
+ SKYE_TOKENS (tokens default to 0). Missing cost inputs do not send.
+ Known networks are mainnet and the recorded testnets. An unknown chain is refused.
+ Risk and safety are the compound gate. An evaluator error fails closed.
 
-# Mission dry run only. Without --dry-run, --manifest, and --public-key this exits 2.
+ Mission dry run only. Without --dry-run, --manifest, and --public-key this exits 2.
 cargo run -p mission -- demo "describe the book" operator --dry-run --manifest path --public-key path
 
-# Tree watcher.
+ Tree watcher.
 cargo run -p integrity --bin codebase-watchdog -- --help
 ```
 

@@ -10,7 +10,7 @@ publish.workspace = true
 domain-foundation = { workspace = true }
 adapter-integrity = { workspace = true }
 sha2 = { workspace = true }
-sha3 = "0.10"
+skye-zig = { workspace = true }
 ed25519-dalek = { version = "2", default-features = false }
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "alloc"] }
 

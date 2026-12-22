@@ -1,0 +1,119 @@
+# Every flag the desk reads. This file is the list. Loaders live next to it.
+# name | what it sets
+
+SKYE_ADMIN_DOMAINS | Admin domain list for the sensory lane.
+SKYE_API | Model API spend used by the runner score.
+SKYE_API_KEY | Venue or model API key. Not a signer key.
+SKYE_API_SECRET | Venue or model API secret.
+SKYE_ADDRESS | Desk address used by SKYE BALANCE and RAY BALANCE.
+SKYE_APPROVER_A | First approver name. policy/desk-live.yaml supplies the default.
+SKYE_APPROVER_A_FP | 64 hex characters. SHA-256 of the first approver certificate. Not the certificate.
+SKYE_APPROVER_B | Second approver name. policy/desk-live.yaml supplies the default.
+SKYE_APPROVER_B_FP | 64 hex characters. SHA-256 of the second approver certificate. Optional when one fingerprint is enough.
+SKYE_APPROVER_EXPIRY | Unix time when the approver grant expires.
+SKYE_ARB_PROBE | When yes, the arb command prices without a live send.
+SKYE_ARB_SIGN | When yes, a clear arb plan may be signed.
+SKYE_ASSET_PAIR | Plan pair, default DESK/USD.
+SKYE_BAND_CEILING_PPM | Spread band ceiling for the tri-leg hold.
+SKYE_BINANCE_KEY | Binance key. Venue orders stay closed without it.
+SKYE_BINANCE_SECRET | Binance secret.
+SKYE_BITCOIN_COOKIE | Bitcoin Core cookie path. Not opened by the default desk.
+SKYE_BITCOIN_NET | Bitcoin network name for the arb leg.
+SKYE_BOOK_ARCHIVE | Local book archive path.
+SKYE_BROADCAST | 0 holds the send. Any other value leaves the policy gate in charge.
+SKYE_BTC_DEST | Bitcoin destination for a cross-arb tag.
+SKYE_BTC_KEY | Bitcoin key path for an explicit operator command.
+SKYE_BUDGET_CAP | Session budget cap.
+SKYE_BUDGET_SPENT | Session budget already spent.
+SKYE_BUY_FEE | Buy-leg fee for the arb command.
+SKYE_BUY_IN | Buy-in atomic amount for the runner score.
+SKYE_CAP_ATOMIC | Notional cap.
+SKYE_CHAIN | ethereum, bitcoin, or solana. Overrides policy/desk-live.yaml.
+SKYE_CLIENT_ORDER_ID | Venue client order id.
+SKYE_COINBASE_KEY | Coinbase key.
+SKYE_COINBASE_PASSPHRASE | Coinbase passphrase.
+SKYE_COINBASE_SECRET | Coinbase secret.
+SKYE_COMPUTE | Compute spend used by the runner score.
+SKYE_CONNECT_PORTS | Sandbox connect-port allowlist.
+SKYE_DECISION | Frozen decision text for the runner score.
+SKYE_E2E_READ | Read root for the e2e dry run.
+SKYE_ERRNO_CHILD | Sandbox errno probe child marker.
+SKYE_ETHEREUM_NET | Ethereum network name for the arb leg.
+SKYE_EXCHANGE | Exchange name for a gather read.
+SKYE_EXCHANGE_URL | Exchange URL for a gather read.
+SKYE_EXPECTED_VALUE | Expected value for a priced step.
+SKYE_GROSS_ATOMIC | Gross atomic amount for the arb and runner score.
+SKYE_HEARTBEAT_PATH | Heartbeat file path.
+SKYE_HOLDERS | Holder file path.
+SKYE_HOLD_PATH | File written by skye hold and ray hold. A present file holds the send.
+SKYE_HSM_TEST | 1 runs the provisioned-token test. The Zig module test does not need it.
+SKYE_IDEMPOTENCY_KEY | Plan idempotency key.
+SKYE_INFURA_KEY | Infura key. Not stored in the vault file.
+SKYE_INFURA_URL | Infura URL override.
+SKYE_JOURNAL_CREDIT | Journal credit for the epoch.
+SKYE_JOURNAL_DIR | Journal directory.
+SKYE_KEY_DIR | Key directory. Software seals only. The HSM key stays on the token.
+SKYE_KMS_KEY_ID | KMS sidecar key id.
+SKYE_KMS_PUBLIC_HEX | KMS sidecar public key, hex.
+SKYE_KMS_URL | KMS sidecar URL.
+SKYE_LIVE_CONFIRM | yes arms the older live runner when policy is not the gate.
+SKYE_LL_ROLE | Landlock role for a confinement probe.
+SKYE_LL_ROOT | Landlock root for a confinement probe.
+SKYE_MODEL_NOTE | Model note. Untrusted. Cannot arm a ticket.
+SKYE_MODEL_RUNNER | Model runner path.
+SKYE_NOTIONAL_ATOMIC | Notional the risk check compares with the cap.
+SKYE_OBSERVED | Observed text for the runner score.
+SKYE_OFFLINE | 1 does not dial and does not send.
+SKYE_OPERATOR_LOCK | Operator lock path.
+SKYE_OWNER | Listed so the name is locatable. The live grant uses SKYE_APPROVER_A.
+SKYE_OWNER_EXPIRY | Listed so the name is locatable. The live grant uses SKYE_APPROVER_EXPIRY.
+SKYE_OWNER_FP | Listed so the name is locatable. The live grant uses SKYE_APPROVER_A_FP.
+SKYE_OWNER_SIG | Owner funding signature, hex.
+SKYE_PKCS11_ED25519_LABEL | Ed25519 key label. Default skye-desk-ed25519.
+SKYE_PKCS11_MODULE | PKCS#11 module path. Missing file leaves the token closed.
+SKYE_PKCS11_MODULES | Comma-separated replica module paths. A replica that does not open is skipped.
+SKYE_PKCS11_PIN | User PIN. Never printed.
+SKYE_PKCS11_POOL | Session count on one module. Clamped to 1..=16. Default 4.
+SKYE_PKCS11_SECP_LABEL | secp256k1 key label. Default skye-desk-secp256k1.
+SKYE_PKCS11_TOKEN_LABEL | Token label. Default skye-desk.
+SKYE_PLAN_EXPIRY | Plan expiry unix time.
+SKYE_PLAN_LIMIT | Plan limit price.
+SKYE_PLAN_SIZE | Plan size.
+SKYE_PRICE_URL | Price URL override.
+SKYE_RAW_TX_HEX | Emergency already-signed payload. Not the default path.
+SKYE_READ_ROOT | Landlock read root.
+SKYE_READ_URLS | Read URL allowlist.
+SKYE_RECV_FEE | Receive fee for the runner score.
+SKYE_RPC_URL | Live RPC URL. https only.
+SKYE_RUN_SECS | Resident run bound, seconds.
+SKYE_SANDBOX_EXEC | Sandbox exec helper path.
+SKYE_SECCOMP_CHILD | Seccomp probe child marker.
+SKYE_SELL_FEE | Sell-leg fee for the arb command.
+SKYE_SEND_FEE | Send fee for the runner score.
+SKYE_SESSION_SECS | Session length.
+SKYE_SIDE | BUY or SELL. SKYE BUY and SKYE SELL set this for the live plan.
+SKYE_SETTLE_FEE | Settle-leg fee for the arb command.
+SKYE_SHIM_MARK | Landlock shim mark.
+SKYE_SIGIO_PROBE | SIGIO probe marker.
+SKYE_SIGNAL_CHILD | Signal probe child marker.
+SKYE_SIGNER_BACKEND | software, kms, hsm, or auto. The default pathway is hsm.
+SKYE_SIGNER_PASSPHRASE | Passphrase for an explicit software seal. Not an HSM PIN.
+SKYE_SIGN_PASSPHRASE | Alternate software passphrase name.
+SKYE_SOLANA_NET | Solana network name for the arb leg.
+SKYE_SOL_BLOCKHASH | Solana recent blockhash.
+SKYE_SOL_KEY | Solana key path for an explicit operator command.
+SKYE_SOL_OWNER | Solana owner address for an ATA read.
+SKYE_STEP_COST | Priced step cost.
+SKYE_STREAK | Arb streak file.
+SKYE_TAPE | Local tape path.
+SKYE_TAPE_LOOKBACK_SECS | Tape lookback.
+SKYE_TAPE_PULL | Tape pull marker.
+SKYE_TICKS | Resident tick count.
+SKYE_TOKENS | Token spend for the runner score.
+SKYE_TOKEN_COST | Token cost for a priced step.
+SKYE_TRAP_CHILD | Trap probe child marker.
+SKYE_TXID | Transaction id for reconcile.
+SKYE_VENUE | binance or coinbase.
+SKYE_VENUE_SIDE | BUY or SELL. Spoken buy and sell set this for the venue order.
+SKYE_VENUE_SYMBOL | Venue symbol.
+SKYE_WELFORD_PPM | Welford samples for the arb band.

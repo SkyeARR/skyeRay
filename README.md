@@ -98,6 +98,10 @@ Insight. Record a note. Does not arm a send.
 
 These checks are in the tree. They sit beside the gated live desk. `mission` still exits 2 unless the dry-run files are present.
 
+**The Zig hot path builds the transaction bytes.** `skye-arr-main/zig` holds SHA-256, Keccak-256, RLP, the Solana shortvec, the resident tick frame, and the PKCS#11 test module. `skye-arr-main/zig/ffi` is the Rust side of that library. Ethereum, Bitcoin, and Solana assembly still go through `adapters/sdk`, and the HSM quorum, desk sentences, and live health reads from the previous pass stay in place.
+
+**Every desk flag is listed in one HSM directory.** `skye-arr-main/adapters/hsm/FLAGS.toml` is the flag list. `skye-arr-main/adapters/hsm/phrases.toml` is the spoken-command list. `adapters/hsm/src/knobs.rs` remains the PKCS#11 reader.
+
 **The default desk uses the trading Landlock lane.** [live_capital.rs](skye-arr-main/domains/capital/src/live_capital.rs) signs through `port_signer` and calls its chain executor only in `ExecutionMode::Live`. [trading_sandbox.rs](skye-arr-main/adapters/integrity/src/trading_sandbox.rs) is the Landlock lane for the no-argument desk, `--run`, `--dry-run`, and `--live`. The confined desk reads public market data through the in-process rustls client. It does not execute `curl`. The software key is Ed25519, sealed with Argon2id and XChaCha20-Poly1305, and zeroized on rotate and destroy. It is not the watchdog's Ed25519 + ML-DSA-65 key. It is not the default live signer.
 
 **Role output is a bound artifact.** [model_path.rs](skye-arr-main/domains/execution/src/model_path.rs) records temperature 0, a seed, usage, and `structured_outputs`. A refusal carries `schema_id` and `error_path`. [feedback.rs](skye-arr-main/domains/execution/src/feedback.rs) holds a proposal unless the evidence list includes the held-out evaluation hash. The model does not apply the delta.
@@ -328,7 +332,7 @@ SKYE CHECK. Read health, balance, and the token.
 RAY CHECK. Read health, balance, and the token.
 ```
 
-One approver is enough. Run starts the desk. Trade, buy, and sell are live. Health, balance, and check read the chain. They do not send.
+One approver is enough. Run starts the desk. Trade, buy, and sell are live. Health, balance, and check read the chain. They do not send. The flag list is `skye-arr-main/adapters/hsm/FLAGS.toml`.
 
 ## Watching the tree
 

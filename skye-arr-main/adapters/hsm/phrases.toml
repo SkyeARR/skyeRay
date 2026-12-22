@@ -1,0 +1,12 @@
+# Spoken commands. skye and ray are the same desk.
+# action | phrases
+
+run | run | skye run | ray run
+buy | buy | skye buy | ray buy
+sell | sell | skye sell | ray sell
+trade | trade | skye trade | ray trade
+hold | hold | skye hold | ray hold | do not send | skye do not send | ray do not send
+health | health | skye health | ray health | show health
+balance | balance | skye balance | ray balance
+check | check | skye check | ray check
+release | release | skye release | ray release

@@ -1,0 +1,18 @@
+[package]
+name = "skye-zig"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Rust side of skye-arr-main/zig. Transaction bytes, tick frames, hashes, and the PKCS#11 module."
+
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

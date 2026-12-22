@@ -21,6 +21,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
         with:
           toolchain: 1.99.0
+      - name: install Zig 0.17.1
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          sh skye-arr-main/scripts/install-zig.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: cargo-mutants on the plan runner
         working-directory: skye-arr-main
         continue-on-error: true

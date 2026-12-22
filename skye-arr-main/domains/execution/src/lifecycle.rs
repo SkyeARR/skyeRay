@@ -140,12 +140,14 @@ pub fn bitcoin_txid(signed_raw: &[u8]) -> [u8; 32] {
 /// secp256k1 verification is linked. This is not a hybrid seal and not a live-send flag.
 pub const ADR_0015_OWNER_SIGNED: bool = true;
 
-/// Verify a chain signature. Returns the digest that was checked.
+/// Verify a chain signature. Returns the desk commitment digest.
 ///
 /// Bitcoin ECDSA is checked with `aws-lc-rs` (`ECDSA_P256K1_SHA256_FIXED`), which
 /// hashes once, so the caller passes a single SHA-256 and the check is double SHA-256.
 /// Schnorr returns [`LifecycleError::AlgorithmUnlinked`]. Ethereum checks secp256k1
-/// over the Keccak-256 digest bytes, with no second hash.
+/// over the Keccak-256 digest bytes, with no second hash. Solana checks Ed25519
+/// over the preimage itself. The returned digest is still SHA-256 of that preimage;
+/// it is not a second hash inside the signature.
 pub fn verify_chain_signature(
     chain: &ChainRef,
     preimage: &[u8],
@@ -155,7 +157,7 @@ pub fn verify_chain_signature(
 ) -> Result<SignedTx, LifecycleError> {
     let (digest, kind) = signing_digest(chain, preimage);
     match chain {
-        ChainRef::Solana { .. } => verify_ed25519(&digest, signature, pubkey)?,
+        ChainRef::Solana { .. } => verify_ed25519_message(preimage, signature, pubkey)?,
         ChainRef::Bitcoin { .. } => match bitcoin {
             BitcoinSigKind::Schnorr => {
                 if signature.len() != 64 || pubkey.len() != 32 {
@@ -247,8 +249,8 @@ fn map_plan(err: RunError) -> LifecycleError {
     }
 }
 
-fn verify_ed25519(digest: &[u8; 32], signature: &[u8], pubkey: &[u8]) -> Result<(), LifecycleError> {
-    if signature.len() != 64 || pubkey.len() != 32 {
+fn verify_ed25519_message(message: &[u8], signature: &[u8], pubkey: &[u8]) -> Result<(), LifecycleError> {
+    if message.is_empty() || signature.len() != 64 || pubkey.len() != 32 {
         return Err(LifecycleError::Signature);
     }
     let mut pk = [0u8; 32];
@@ -257,7 +259,7 @@ fn verify_ed25519(digest: &[u8; 32], signature: &[u8], pubkey: &[u8]) -> Result<
     sig.copy_from_slice(signature);
     let key = VerifyingKey::from_bytes(&pk).map_err(|_| LifecycleError::Signature)?;
     let signature = EdSignature::from_bytes(&sig);
-    key.verify_strict(digest, &signature).map_err(|_| LifecycleError::Signature)
+    key.verify_strict(message, &signature).map_err(|_| LifecycleError::Signature)
 }
 
 fn verify_secp256k1_sha256(message: &[u8], signature: &[u8], pubkey: &[u8]) -> Result<(), LifecycleError> {
@@ -389,14 +391,14 @@ mod tests {
             recent_blockhash: "x".repeat(32),
         };
         let pubkey = signing.verifying_key().to_bytes();
-        assert!(verify_ed25519(&digest, &signature.to_bytes(), &pubkey).is_ok());
+        assert!(verify_ed25519_message(&digest, &signature.to_bytes(), &pubkey).is_ok());
         let mut bad = signature.to_bytes();
         bad[0] ^= 1;
-        assert!(verify_ed25519(&digest, &bad, &pubkey).is_err());
-        assert!(verify_ed25519(&digest, &signature.to_bytes(), &[8u8; 32]).is_err());
+        assert!(verify_ed25519_message(&digest, &bad, &pubkey).is_err());
+        assert!(verify_ed25519_message(&digest, &signature.to_bytes(), &[8u8; 32]).is_err());
         let mut other = digest;
         other[0] ^= 1;
-        assert!(verify_ed25519(&other, &signature.to_bytes(), &pubkey).is_err());
+        assert!(verify_ed25519_message(&other, &signature.to_bytes(), &pubkey).is_err());
 
         let bitcoin = ChainRef::Bitcoin { network: crate::plan_runner::BitcoinNet::Signet };
         let message = b"sighash-preimage";
@@ -436,6 +438,21 @@ mod tests {
         assert!(verify_chain_signature(&evm, message, &evm_sig, &evm_other_pk, BitcoinSigKind::Ecdsa).is_err());
         assert!(verify_chain_signature(&evm, b"other-preimage", &evm_sig, &evm_pk, BitcoinSigKind::Ecdsa).is_err());
         let _ = (chain, evm_other_sig);
+    }
+
+    #[test]
+    fn solana_signature_covers_the_message_not_a_sha256_wrapper() {
+        let signing = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let message = b"solana-wire-message-not-a-digest";
+        let signature = signing.sign(message);
+        let chain = ChainRef::Solana {
+            genesis_hash_prefix: crate::plan_runner::SOLANA_DEVNET_GENESIS_PREFIX,
+            recent_blockhash: "x".repeat(32),
+        };
+        let pubkey = signing.verifying_key().to_bytes();
+        assert!(verify_chain_signature(&chain, message, &signature.to_bytes(), &pubkey, BitcoinSigKind::Ecdsa).is_ok());
+        let over_hash = signing.sign(&sha256(message));
+        assert!(verify_chain_signature(&chain, message, &over_hash.to_bytes(), &pubkey, BitcoinSigKind::Ecdsa).is_err());
     }
 
     #[test]

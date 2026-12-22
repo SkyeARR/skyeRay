@@ -92,7 +92,7 @@ pub fn assemble_signed(
     public_key: &[u8],
 ) -> Result<Vec<u8>, BuildError> {
     match unsigned.chain.as_str() {
-        "ethereum" => assemble_ethereum(unsigned, signature),
+        "ethereum" => assemble_ethereum(unsigned, signature, public_key),
         "bitcoin" => assemble_bitcoin(unsigned, signature, public_key),
         "solana" => assemble_solana(unsigned, signature),
         _ => Err(BuildError::Invalid("chain")),
@@ -102,13 +102,21 @@ pub fn assemble_signed(
 fn build_ethereum(request: &TxRequest) -> Result<UnsignedChainTx, BuildError> {
     let to = parse_eth_address(&request.from)?;
     let data = plan_tag(&request.plan);
-    let gas = if request.gas == 0 { 100_000 } else { request.gas };
+    let gas = if request.gas == 0 {
+        100_000
+    } else {
+        request.gas
+    };
     let max_fee = if request.max_fee == 0 {
         30_000_000_000
     } else {
         request.max_fee
     };
-    let tip = if request.tip == 0 { 1_000_000_000 } else { request.tip };
+    let tip = if request.tip == 0 {
+        1_000_000_000
+    } else {
+        request.tip
+    };
     let fields = eth_fields(request, tip, max_fee, gas, &to, &data);
     let mut payload = vec![0x02];
     payload.extend(rlp_list(&fields));
@@ -120,8 +128,12 @@ fn build_ethereum(request: &TxRequest) -> Result<UnsignedChainTx, BuildError> {
     })
 }
 
-fn assemble_ethereum(unsigned: &UnsignedChainTx, signature: &[u8]) -> Result<Vec<u8>, BuildError> {
-    let (compact, v) = ethereum_sig(unsigned, signature)?;
+fn assemble_ethereum(
+    unsigned: &UnsignedChainTx,
+    signature: &[u8],
+    public_key: &[u8],
+) -> Result<Vec<u8>, BuildError> {
+    let (compact, v) = ethereum_sig(unsigned, signature, public_key)?;
     let mut fields = decode_eth_unsigned(&unsigned.unsigned)?;
     fields.push(rlp_uint(u128::from(v)));
     fields.push(rlp_be(&compact[..32]));
@@ -146,7 +158,10 @@ fn build_bitcoin(request: &TxRequest) -> Result<UnsignedChainTx, BuildError> {
         version: Version::TWO,
         lock_time: LockTime::ZERO,
         input: vec![TxIn {
-            previous_output: OutPoint { txid, vout: utxo.vout },
+            previous_output: OutPoint {
+                txid,
+                vout: utxo.vout,
+            },
             script_sig: ScriptBuf::new(),
             sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
             witness: Witness::new(),
@@ -161,7 +176,12 @@ fn build_bitcoin(request: &TxRequest) -> Result<UnsignedChainTx, BuildError> {
     }
     let mut cache = SighashCache::new(&tx);
     let sighash = cache
-        .p2wpkh_signature_hash(0, &script, Amount::from_sat(utxo.value_sats), EcdsaSighashType::All)
+        .p2wpkh_signature_hash(
+            0,
+            &script,
+            Amount::from_sat(utxo.value_sats),
+            EcdsaSighashType::All,
+        )
         .map_err(|_| BuildError::Invalid("bitcoin sighash"))?;
     let tx_bytes = bitcoin::consensus::serialize(&tx);
     let mut unsigned = Vec::new();
@@ -196,8 +216,8 @@ fn assemble_bitcoin(
         return Err(BuildError::Invalid("bitcoin unsigned"));
     }
     let tx_bytes = &unsigned.unsigned[4..4 + tx_len];
-    let mut tx: Transaction = bitcoin::consensus::deserialize(tx_bytes)
-        .map_err(|_| BuildError::Invalid("bitcoin tx"))?;
+    let mut tx: Transaction =
+        bitcoin::consensus::deserialize(tx_bytes).map_err(|_| BuildError::Invalid("bitcoin tx"))?;
     let compressed = CompressedPublicKey::from_slice(if public_key.len() == 33 {
         public_key
     } else {
@@ -247,17 +267,30 @@ fn assemble_solana(unsigned: &UnsignedChainTx, signature: &[u8]) -> Result<Vec<u
     Ok(out)
 }
 
-fn ethereum_sig(unsigned: &UnsignedChainTx, signature: &[u8]) -> Result<([u8; 64], u8), BuildError> {
-    if signature.len() == 65 && signature[64] <= 1 {
+fn ethereum_sig(
+    unsigned: &UnsignedChainTx,
+    signature: &[u8],
+    public_key: &[u8],
+) -> Result<([u8; 64], u8), BuildError> {
+    if signature.len() == 65 && signature[64] <= 1 && public_key.is_empty() {
         let mut compact = [0u8; 64];
         compact.copy_from_slice(&signature[..64]);
         return Ok((compact, signature[64]));
     }
-    if signature.len() != 64 || unsigned.signing_payload.len() != 32 {
+    let (compact, given) = if signature.len() == 65 && signature[64] <= 1 {
+        let mut compact = [0u8; 64];
+        compact.copy_from_slice(&signature[..64]);
+        (compact, Some(signature[64]))
+    } else if signature.len() == 64 && unsigned.signing_payload.len() == 32 {
+        let mut compact = [0u8; 64];
+        compact.copy_from_slice(signature);
+        (compact, None)
+    } else {
         return Err(BuildError::Invalid("ethereum signature length"));
+    };
+    if public_key.is_empty() {
+        return Err(BuildError::Invalid("ethereum public key is required"));
     }
-    let mut compact = [0u8; 64];
-    compact.copy_from_slice(signature);
     let digest: [u8; 32] = unsigned
         .signing_payload
         .as_slice()
@@ -265,14 +298,94 @@ fn ethereum_sig(unsigned: &UnsignedChainTx, signature: &[u8]) -> Result<([u8; 64
         .map_err(|_| BuildError::Invalid("ethereum digest"))?;
     let sig = k256::ecdsa::Signature::from_slice(&compact)
         .map_err(|_| BuildError::Invalid("ethereum signature"))?;
-    for recid in 0u8..2 {
+    let wanted = sec1_point(public_key)?;
+    let candidates = match given {
+        Some(recid) => vec![recid],
+        None => vec![0, 1],
+    };
+    for recid in candidates {
         let recovery = k256::ecdsa::RecoveryId::from_byte(recid)
             .ok_or(BuildError::Invalid("ethereum recovery id"))?;
-        if k256::ecdsa::VerifyingKey::recover_from_prehash(&digest, &sig, recovery).is_ok() {
+        let Ok(key) = k256::ecdsa::VerifyingKey::recover_from_prehash(&digest, &sig, recovery)
+        else {
+            continue;
+        };
+        if key.to_encoded_point(false).as_bytes() == wanted.as_slice() {
             return Ok((compact, recid));
         }
     }
-    Err(BuildError::Invalid("ethereum recovery id"))
+    Err(BuildError::Invalid(
+        "ethereum recovery did not match the cached public key",
+    ))
+}
+
+fn sec1_point(public_key: &[u8]) -> Result<Vec<u8>, BuildError> {
+    let bytes = if public_key.len() == 64 {
+        let mut sec1 = Vec::with_capacity(65);
+        sec1.push(0x04);
+        sec1.extend_from_slice(public_key);
+        sec1
+    } else {
+        public_key.to_vec()
+    };
+    let key = k256::ecdsa::VerifyingKey::from_sec1_bytes(&bytes)
+        .map_err(|_| BuildError::Invalid("ethereum public key"))?;
+    Ok(key.to_encoded_point(false).as_bytes().to_vec())
+}
+
+/// Refuse a live send whose key does not control the desk address.
+///
+/// Ethereum uses the last 20 bytes of keccak256 over the uncompressed point
+/// without the `04` prefix. Bitcoin uses the compressed point as p2wpkh.
+/// Solana compares the 32-byte Ed25519 point with the base58 address.
+pub fn controls_address(chain: &str, public_key: &[u8], address: &str) -> Result<(), BuildError> {
+    match chain {
+        "ethereum" => {
+            let point = sec1_point(public_key)?;
+            if point.len() != 65 || point.first() != Some(&0x04) {
+                return Err(BuildError::Invalid("ethereum public key"));
+            }
+            let hash = keccak256(&point[1..]);
+            let want = parse_eth_address(address)?;
+            if hash[12..] != want {
+                return Err(BuildError::Invalid(
+                    "chain key does not control the desk address",
+                ));
+            }
+            Ok(())
+        }
+        "bitcoin" => {
+            if public_key.len() != 33 {
+                return Err(BuildError::Invalid("bitcoin public key"));
+            }
+            let key = CompressedPublicKey::from_slice(public_key)
+                .map_err(|_| BuildError::Invalid("bitcoin public key"))?;
+            let want =
+                Address::from_str(address).map_err(|_| BuildError::Invalid("bitcoin address"))?;
+            let have = Address::p2wpkh(&key, bitcoin::Network::Bitcoin).script_pubkey();
+            if want.assume_checked().script_pubkey() == have {
+                Ok(())
+            } else {
+                Err(BuildError::Invalid(
+                    "chain key does not control the desk address",
+                ))
+            }
+        }
+        "solana" => {
+            if public_key.len() != 32 {
+                return Err(BuildError::Invalid("solana public key"));
+            }
+            let want = decode_b58_32(address)?;
+            if public_key == want {
+                Ok(())
+            } else {
+                Err(BuildError::Invalid(
+                    "chain key does not control the desk address",
+                ))
+            }
+        }
+        _ => Err(BuildError::Invalid("chain")),
+    }
 }
 
 fn plan_tag(plan: &[u8]) -> Vec<u8> {
@@ -287,8 +400,10 @@ fn parse_eth_address(value: &str) -> Result<[u8; 20], BuildError> {
     }
     let mut out = [0u8; 20];
     for (index, chunk) in hex.as_bytes().chunks(2).enumerate() {
-        let text = std::str::from_utf8(chunk).map_err(|_| BuildError::Invalid("ethereum address"))?;
-        out[index] = u8::from_str_radix(text, 16).map_err(|_| BuildError::Invalid("ethereum address"))?;
+        let text =
+            std::str::from_utf8(chunk).map_err(|_| BuildError::Invalid("ethereum address"))?;
+        out[index] =
+            u8::from_str_radix(text, 16).map_err(|_| BuildError::Invalid("ethereum address"))?;
     }
     Ok(out)
 }
@@ -336,7 +451,10 @@ fn rlp_uint(value: u128) -> Vec<u8> {
 }
 
 fn rlp_be(bytes: &[u8]) -> Vec<u8> {
-    let start = bytes.iter().position(|byte| *byte != 0).unwrap_or(bytes.len());
+    let start = bytes
+        .iter()
+        .position(|byte| *byte != 0)
+        .unwrap_or(bytes.len());
     if start == bytes.len() {
         vec![0x80]
     } else {
@@ -475,7 +593,10 @@ fn decode_b58(value: &str) -> Option<Vec<u8>> {
     }
     let zeros = value.bytes().take_while(|byte| *byte == b'1').count();
     let mut out = vec![0u8; zeros];
-    let start = bytes.iter().position(|byte| *byte != 0).unwrap_or(bytes.len());
+    let start = bytes
+        .iter()
+        .position(|byte| *byte != 0)
+        .unwrap_or(bytes.len());
     out.extend_from_slice(&bytes[start..]);
     Some(out)
 }
@@ -483,6 +604,8 @@ fn decode_b58(value: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloy_primitives::keccak256;
+    use bitcoin::{Address, CompressedPublicKey};
 
     fn eth_request() -> TxRequest {
         TxRequest {
@@ -509,6 +632,51 @@ mod tests {
         let signed = assemble_signed(&unsigned, &sig, &[]).expect("signed");
         assert_eq!(signed[0], 0x02);
         assert!(signed.len() > unsigned.unsigned.len());
+    }
+
+    #[test]
+    fn the_chain_key_must_control_the_address() {
+        let signing = k256::ecdsa::SigningKey::from_slice(&[9u8; 32]).expect("key");
+        let point = signing.verifying_key().to_encoded_point(false);
+        let hash = keccak256(&point.as_bytes()[1..]);
+        let mut eth = [0u8; 20];
+        eth.copy_from_slice(&hash[12..]);
+        let eth_text = format!("0x{}", hex_encode(&eth));
+        assert!(controls_address("ethereum", point.as_bytes(), &eth_text).is_ok());
+        assert!(
+            controls_address(
+                "ethereum",
+                point.as_bytes(),
+                "0x21f613f5a46c992724a1b98abe05429ec2a1e229"
+            )
+            .is_err()
+        );
+        let compressed = signing.verifying_key().to_encoded_point(true);
+        let key = CompressedPublicKey::from_slice(compressed.as_bytes()).expect("compressed");
+        let btc = Address::p2wpkh(&key, bitcoin::Network::Bitcoin).to_string();
+        assert!(controls_address("bitcoin", compressed.as_bytes(), &btc).is_ok());
+        assert!(
+            controls_address(
+                "bitcoin",
+                compressed.as_bytes(),
+                "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk"
+            )
+            .is_err()
+        );
+        assert!(controls_address("solana", &[0u8; 32], "11111111111111111111111111111111").is_ok());
+        assert!(
+            controls_address("solana", &[1u8; 32], "11111111111111111111111111111111").is_err()
+        );
+    }
+
+    fn hex_encode(bytes: &[u8]) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for byte in bytes {
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+        out
     }
 
     #[test]

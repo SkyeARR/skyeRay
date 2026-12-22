@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,6 +21,19 @@ use port_price::{PriceFeed, PriceTick};
 use crate::app::{self, AdapterFactory, AdapterSet, AppError, ChainAdapter, JournalEvent, RpcProvider};
 
 const LIVE_POLICY: &str = include_str!("../../../policy/desk-live.yaml");
+
+static HOLD_SEND: AtomicBool = AtomicBool::new(false);
+
+/// Hold broadcast for this process. A sentence such as "do not send" uses this.
+/// It does not touch the environment.
+pub(crate) fn hold_send() {
+    HOLD_SEND.store(true, Ordering::SeqCst);
+}
+
+/// True when the operator asked the desk to stay off the wire.
+pub(crate) fn offline() -> bool {
+    HOLD_SEND.load(Ordering::SeqCst) || std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1")
+}
 
 /// Loaded default-live policy. Environment values override a field when set.
 #[derive(Clone, Debug)]
@@ -528,10 +542,16 @@ pub(crate) fn signed_plan_payload(policy: &LivePolicy) -> Result<Vec<u8>, String
             .map_err(|err| format!("tx build refused: {err:?}"))?;
     }
     let signer = open_live_signer(policy)?;
+    if policy.signer == "hsm" {
+        present_hsm_grants(&signer, policy)?;
+    }
     let signature = port_signer::PortSigner::sign_chain(&signer, &unsigned.signing_payload)
         .map_err(|err| format!("chain sign refused: {err}"))?;
-    let public_key = port_signer::PortSigner::public_key(&signer)
+    let public_key = signer
+        .chain_public_key(&unsigned.signing_payload)
         .map_err(|err| format!("public key refused: {err}"))?;
+    adapter_sdk::controls_address(&policy.chain, &public_key, desk_address(&policy.chain))
+        .map_err(|err| format!("desk key refused: {err:?}"))?;
     let signed = adapter_sdk::assemble_signed(&unsigned, &signature, &public_key)
         .map_err(|err| format!("assemble refused: {err:?}"))?;
     Ok(adapter_sdk::wire_payload(&policy.chain, &signed).into_bytes())
@@ -675,6 +695,24 @@ fn desk_address(chain: &str) -> &'static str {
     }
 }
 
+fn present_hsm_grants(
+    signer: &adapter_signer::ConfiguredSigner,
+    policy: &LivePolicy,
+) -> Result<(), String> {
+    let grants = adapter_signer::approver_fingerprints()
+        .map_err(|err| format!("approver grant refused: {err}"))?;
+    if policy.approver_a == policy.approver_b {
+        return Err("approver grants are not distinct".into());
+    }
+    signer
+        .present_grant(&policy.approver_a, &grants.first, grants.expires_unix)
+        .map_err(|err| format!("approver grant refused: {err}"))?;
+    signer
+        .present_grant(&policy.approver_b, &grants.second, grants.expires_unix)
+        .map_err(|err| format!("approver grant refused: {err}"))?;
+    Ok(())
+}
+
 fn open_live_signer(policy: &LivePolicy) -> Result<adapter_signer::ConfiguredSigner, String> {
     let kms = kms_config();
     if policy.signer == "kms" {
@@ -740,9 +778,10 @@ pub(crate) fn provision_status() -> String {
     let pin = std::env::var("SKYE_PKCS11_PIN").ok().is_some_and(|value| !value.is_empty());
     let module_present = !module.is_empty() && std::path::Path::new(&module).is_file();
     format!(
-        "hsm_ref=hsm://desk/signer module_present={} pin_present={} session=closed",
+        "hsm_ref=hsm://desk/signer module_present={} pin_present={} session=closed\n{}",
         u8::from(module_present),
-        u8::from(pin)
+        u8::from(pin),
+        adapter_signer::provision_sentence()
     )
 }
 
@@ -870,10 +909,6 @@ fn absolutize(path: PathBuf) -> PathBuf {
     } else {
         std::env::temp_dir().join("skye-desk").join(path)
     }
-}
-
-fn offline() -> bool {
-    std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1")
 }
 
 fn json_price(body: &str) -> Option<u128> {

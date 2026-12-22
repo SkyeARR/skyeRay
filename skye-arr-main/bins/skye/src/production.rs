@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,6 +21,19 @@ use port_price::{PriceFeed, PriceTick};
 use crate::app::{self, AdapterFactory, AdapterSet, AppError, ChainAdapter, JournalEvent, RpcProvider};
 
 const LIVE_POLICY: &str = include_str!("../../../policy/desk-live.yaml");
+
+static HOLD_SEND: AtomicBool = AtomicBool::new(false);
+
+/// Hold broadcast for this process. A sentence such as "do not send" uses this.
+/// It does not touch the environment.
+pub(crate) fn hold_send() {
+    HOLD_SEND.store(true, Ordering::SeqCst);
+}
+
+/// True when the operator asked the desk to stay off the wire.
+pub(crate) fn offline() -> bool {
+    HOLD_SEND.load(Ordering::SeqCst) || std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1")
+}
 
 /// Loaded default-live policy. Environment values override a field when set.
 #[derive(Clone, Debug)]
@@ -150,12 +164,22 @@ struct LiveRpc {
 }
 
 impl RpcProvider for LiveRpc {
-    fn get_balance(&self, _address: &str) -> Result<u128, AppError> {
-        Ok(0)
+    fn get_balance(&self, address: &str) -> Result<u128, AppError> {
+        if offline() {
+            return Err(app_err("offline desk does not dial"));
+        }
+        adapter_jsonrpc::live_balance(&self.chain, address)
+            .map(|read| read.atomic)
+            .map_err(|err| app_err(&format!("{err:?}")))
     }
 
     fn get_block_height(&self) -> Result<u64, AppError> {
-        Ok(0)
+        if offline() {
+            return Err(app_err("offline desk does not dial"));
+        }
+        adapter_jsonrpc::live_health(&self.chain)
+            .map(|read| read.height)
+            .map_err(|err| app_err(&format!("{err:?}")))
     }
 
     fn send_transaction(&self, bytes: &[u8]) -> Result<String, AppError> {
@@ -197,7 +221,12 @@ struct LiveChain {
 
 impl ChainAdapter for LiveChain {
     fn health(&self) -> Result<app::Value, AppError> {
-        Ok(app::Value::Text(format!("{} live adapter", self.chain)))
+        if offline() {
+            return Ok(app::Value::Text(format!("{} offline", self.chain)));
+        }
+        let read = adapter_jsonrpc::live_health(&self.chain)
+            .map_err(|err| app_err(&format!("{err:?}")))?;
+        Ok(app::Value::Text(read.detail))
     }
 
     fn capabilities(&self) -> Result<app::Value, AppError> {
@@ -454,9 +483,7 @@ pub(crate) fn boot(policy: &LivePolicy) -> Result<(), String> {
         cap_ok: policy.notional_atomic <= policy.cap_atomic,
     };
     let safety = PolicySafety {
-        approvers_ok: policy.approver_a != policy.approver_b
-            && !policy.approver_a.is_empty()
-            && !policy.approver_b.is_empty(),
+        approvers_ok: !policy.approver_a.is_empty(),
     };
     // An unready desk still journals the authorized hold. It does not send.
     if ready {
@@ -528,10 +555,16 @@ pub(crate) fn signed_plan_payload(policy: &LivePolicy) -> Result<Vec<u8>, String
             .map_err(|err| format!("tx build refused: {err:?}"))?;
     }
     let signer = open_live_signer(policy)?;
+    if policy.signer == "hsm" {
+        present_hsm_grants(&signer, policy)?;
+    }
     let signature = port_signer::PortSigner::sign_chain(&signer, &unsigned.signing_payload)
         .map_err(|err| format!("chain sign refused: {err}"))?;
-    let public_key = port_signer::PortSigner::public_key(&signer)
+    let public_key = signer
+        .chain_public_key(&unsigned.signing_payload)
         .map_err(|err| format!("public key refused: {err}"))?;
+    adapter_sdk::controls_address(&policy.chain, &public_key, desk_address(&policy.chain))
+        .map_err(|err| format!("desk key refused: {err:?}"))?;
     let signed = adapter_sdk::assemble_signed(&unsigned, &signature, &public_key)
         .map_err(|err| format!("assemble refused: {err:?}"))?;
     Ok(adapter_sdk::wire_payload(&policy.chain, &signed).into_bytes())
@@ -667,12 +700,27 @@ fn json_text(body: &str, key: &str) -> Option<String> {
     Some(after[..end].to_owned())
 }
 
-fn desk_address(chain: &str) -> &'static str {
+pub(crate) fn desk_address(chain: &str) -> &'static str {
     match chain {
         "bitcoin" => "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk",
         "solana" => "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik",
         _ => "0x21f613f5a46c992724a1b98abe05429ec2a1e229",
     }
+}
+
+fn present_hsm_grants(
+    signer: &adapter_signer::ConfiguredSigner,
+    policy: &LivePolicy,
+) -> Result<(), String> {
+    let grants = adapter_signer::approver_fingerprints()
+        .map_err(|err| format!("approver grant refused: {err}"))?;
+    if policy.approver_a.is_empty() {
+        return Err("approver grant refused: name missing".into());
+    }
+    signer
+        .present_grant(&policy.approver_a, &grants.first, grants.expires_unix)
+        .map_err(|err| format!("approver grant refused: {err}"))?;
+    Ok(())
 }
 
 fn open_live_signer(policy: &LivePolicy) -> Result<adapter_signer::ConfiguredSigner, String> {
@@ -740,9 +788,10 @@ pub(crate) fn provision_status() -> String {
     let pin = std::env::var("SKYE_PKCS11_PIN").ok().is_some_and(|value| !value.is_empty());
     let module_present = !module.is_empty() && std::path::Path::new(&module).is_file();
     format!(
-        "hsm_ref=hsm://desk/signer module_present={} pin_present={} session=closed",
+        "hsm_ref=hsm://desk/signer module_present={} pin_present={} session=closed\n{}",
         u8::from(module_present),
-        u8::from(pin)
+        u8::from(pin),
+        adapter_signer::provision_sentence()
     )
 }
 
@@ -839,7 +888,7 @@ fn desk_plan(chain: &str, now: u64) -> Result<domain_execution::Plan, String> {
         venue: chain.to_owned(),
         chain: chain_ref,
         asset_pair: "DESK/USD".into(),
-        side: domain_execution::Side::Buy,
+        side: crate::runner::plan_side(),
         size: 1,
         limit_price: 1,
         expiry_unix: now.saturating_add(300),
@@ -870,10 +919,6 @@ fn absolutize(path: PathBuf) -> PathBuf {
     } else {
         std::env::temp_dir().join("skye-desk").join(path)
     }
-}
-
-fn offline() -> bool {
-    std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1")
 }
 
 fn json_price(body: &str) -> Option<u128> {

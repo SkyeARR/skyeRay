@@ -50,6 +50,7 @@ dependencies = [
 name = "adapter-hsm"
 version = "0.1.0"
 dependencies = [
+ "k256",
  "libc",
  "port-signer",
  "sha2 0.10.9",

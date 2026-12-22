@@ -87,13 +87,12 @@ A binary that builds is not a live venue. No-argument `skye` runs the resident l
 
 ## Typed lane
 
-`skye --usdc-quote` prints one JSON-RPC `eth_call` for 1000 USDC on Sepolia (`chain_id` 11155111, atomic `1000000000`) against Circle's contract `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`. The calldata is `balanceOf(address(0))`, built with `alloy-contract`. It is a read. `broadcast` is 0. `encode_usdc_approval` builds `approve` calldata and `broadcast_usdc_approval` refuses it. USDC on Base and Aptos stays one `Lane::UsdcBaseAptos` variant and is quote-only.
-
-`skye --ata-balance` prints the SPL associated-token account for devnet or mainnet-beta USDC and the method `getTokenAccountBalance`. It does not dial. Solana's client import is `solana_rpc_client::rpc_client::RpcClient` at 4.4.2. Bitcoin Core auth is `Auth::None` for signet and mainnet: no cookie file and no socket. A known mainnet identity read may dial. Send methods stay refused on that helper.
-
-`poll` routes `ChainRpc::Official` through `Provider::send` and `ChainRpc::Auxiliary` to a ticket that does not post and does not send. `POST /api/usdc/quote` on `skyear_api` requires the operator grant and returns those integers. `POST /mcp` lists tools and refuses `sign_ticket`. `submit_insight` returns `armed=false`. The Grok Bot policy is `skye-arr-main/policy/grok-bot.yaml`; `skye_bot` will not call a tool that file does not list. `bot_account_id` is empty and `enterprise_audit_enabled` is false, so `live_connector_allowed` is false. `SKYE_SIGNER_BACKEND` is `software`, `kms`, `hsm`, or `auto`. `kms` and `auto` with the three `SKYE_KMS_*` variables use the HTTP sidecar. `hsm` accepts only `hsm://desk/signer` and opens a PKCS#11 session when the operator module and PIN are present. A missing module or PIN leaves the token closed. `auto` falls back to software only when no sidecar config was supplied. A rejected sidecar config does not fall back. Live mode also requires `SKYE_OWNER_SIG` (hex, at least 32 bytes) and a journal credit that matches the funded notional. A frozen reconciliation does not broadcast.
-
----
+USDC quote. Read the price of 1000 USDC. Does not send.
+Token balance. Read the USDC token account. Does not send.
+Poll. Ask the chain. Does not send.
+Quote route. Return the USDC numbers. Does not send.
+Tool list. List the tools. Does not sign.
+Insight. Record a note. Does not arm a send.
 
 ## Closed in this pass
 
@@ -302,132 +301,46 @@ Public market reads use vault hosts. No-argument `skye` runs the resident loop a
 
 ## Build, test, lint
 
-From skye-arr-main/:
+From `skye-arr-main`:
 
-```sh
-git clone https://github.com/SkyeARR/skyeRay.git
-cd skyeRay/skye-arr-main
-cargo build --release
-cargo test
-cargo test --doc
-# Isolation-sensitive tests spawn a process and check its exit code.
-# cargo nextest (one process per test) is the intended runner for those.
-# cargo test still executes them; it is not the isolation boundary.
-# cargo test --doc remains the doctest command.
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo fmt --all --check
-```
-
-Repo-root workflows are `.github/workflows/codeql.yml` and `.github/workflows/security-gates.yml`. The security-gates job runs `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo clippy -p adapter-signer --features kms --all-targets --locked -- -D warnings`, then `cargo audit`, `cargo deny`, and `cargo vet`. The vet job also runs `scripts/sbom-check.sh`, which fails when the committed SBOM does not match `Cargo.lock`. A separate job rebuilds `skye` twice with `scripts/repro-check.sh` and compares the bytes. `skye-arr-main/.github/workflows/landlock-lanes.yml` is the Landlock lane proof. Default CI does not send on a live venue.
-
-Build environment for the reproducibility check: Linux x86_64, rustc 1.99.0 from `skye-arr-main/rust-toolchain.toml`, `cargo build --locked --release -p skye`, `SOURCE_DATE_EPOCH=1700000000`, `CARGO_INCREMENTAL=0`, and `RUSTFLAGS="-C debuginfo=0 --remap-path-prefix=$PWD=skyeray"`. A byte match is a match on that machine. It is not a claim that a different glibc produces the same file.
+Build the release. Compile the desk.
+Run the tests. Check the desk.
+Run the doc tests. Check the written examples.
+Lint the workspace. A warning fails the build.
+Check the formatting. The layout has to match.
 
 ## Run
 
-```sh
-# Default desk. Resident loop. Sends only after the policy gates.
-# An unprovisioned or offline boot holds and does not send.
-# SKYE_BROADCAST=0 keeps send closed.
-cargo run -p skye
-
-# Sepolia 1000 USDC eth_call. Does not broadcast. Prints atomic=1000000000.
-cargo run -p skye -- --usdc-quote
-
-# Devnet USDC associated-token account. Does not dial.
-cargo run -p skye -- --ata-balance
-
-# Opt-in dry run. Signs one fixed plan and does not send.
-# Two different approvers are required. One name, or a missing name, is a denial.
-# Refuses to run if Landlock cannot fully enforce.
-SKYE_SIGNER_PASSPHRASE='change-me' \
-SKYE_APPROVER_A='alice' \
-SKYE_APPROVER_B='bob' \
-SKYE_KEY_DIR=/tmp/skye-keys \
-SKYE_JOURNAL_DIR=/tmp/skye-journal \
-  cargo run -p skye -- --dry-run
-
-# Resident loop. Journals ticks, prints health and metrics. Broadcasts only after the policy gates.
-# SKYE_TAPE=/tmp/skye-xbt.tape SKYE_TAPE_PULL=1 pages Kraken public Trades
-# into that file (one call per 1.5s, one in flight, `last` reused as `since`).
-# The response is 1000 rows. A repeated trade id is dropped. The file is not
-# cut at 1000. SKYE_TAPE_LOOKBACK_SECS defaults to 21600.
-# The fit uses the newest 20000 stored prints. book_crc is the WS v2 checksum
-# of the top of book. The official kraken-sdk 0.2.0 is a git crate; deny.toml
-# blocks unknown git, so it is not linked. SKYE_BROADCAST=0 keeps the loop from sending.
-cargo run -p skye -- --run
-
-# Bounded scout. 60–480 seconds. Does not broadcast and is not Landlock-confined.
-# SKYE_SESSION_SECS defaults to 60. If SKYE_STEP_COST is set, the cast stops
-# when SKYE_BUDGET_SPENT + SKYE_STEP_COST would pass SKYE_BUDGET_CAP.
-cargo run -p skye -- --session
-
-# Live send of the plan payload on the vault default (mainnet) or
-# SKYE_RPC_URL when set. The URL must be https and a vault host, or an
-# operator-supplied SKYE_INFURA_URL. The Infura key is not in the tree.
-# The default path uses the policy gates. SKYE_RAW_TX_HEX is an emergency override.
-# Two different approvers are required. A fixture price is refused.
-# Also requires SKYE_DECISION equal to SKYE_OBSERVED (both non-empty) and
-# net profit of at least 10% of all-in cost: SKYE_GROSS_ATOMIC against
-# SKYE_BUY_IN, SKYE_SEND_FEE, SKYE_RECV_FEE, SKYE_API, SKYE_COMPUTE, and
-# SKYE_TOKENS (tokens default to 0). Missing cost inputs do not send.
-# Known networks are mainnet and the recorded testnets. An unknown chain is refused.
-# Risk and safety are the compound gate. An evaluator error fails closed.
-
-# Mission dry run only. Without --dry-run, --manifest, and --public-key this exits 2.
-cargo run -p mission -- demo "describe the book" operator --dry-run --manifest path --public-key path
-
-# Tree watcher.
-cargo run -p integrity --bin codebase-watchdog -- --help
+```text
+SKYE RUN. Start the desk.
+RAY RUN. Start the desk.
+SKYE TRADE. Live trade.
+RAY TRADE. Live trade.
+SKYE BUY. Live buy.
+RAY BUY. Live buy.
+SKYE SELL. Live sell.
+RAY SELL. Live sell.
+SKYE HEALTH. Read chain health.
+RAY HEALTH. Read chain health.
+SKYE BALANCE. Read the desk balance.
+RAY BALANCE. Read the desk balance.
+SKYE CHECK. Read health, balance, and the token.
+RAY CHECK. Read health, balance, and the token.
 ```
 
-The watcher’s --help output documents its exit codes, and the binary’s crate doc repeats them: 0 no differences, 1 differences reported, 2 fatal error, 3 Landlock ENOSYS, 4 Landlock ABI too old, 5 sandbox misconfigured.
-
-There is no config/local.toml. Replay of a recorded sensory stream is the path that does not touch a live venue; see policy/sensory.md. `--dry-run` is not paper trading of the five-role desk. It is the software-signer runner above.
+One approver is enough. Run starts the desk. Trade, buy, and sell are live. Health, balance, and check read the chain. They do not send.
 
 ## Watching the tree
 
-codebase-watchdog (bins/integrity) is the one binary that runs end to end. It walks a directory, signs what it finds, and reports a difference. The walk, the two signatures, the text scan, the decoys, the quarantine rename, and the Linux sandbox live in adapters/integrity. The decision to stop a proposal on a bad signature, a moved path, or a touched decoy lives in domains/safety.
+The watchdog walks a directory, signs it, and reports a change.
 
----
+Make a key. Write the signing key.
+Set the traps. Drop the decoy files.
+Sign the tree. Record the baseline.
+Check the tree. Compare it to the baseline.
+Watch the tree. Keep comparing.
 
-```text
-
-SUBCOMMAND   WHAT IT DOES                                               SANDBOXED           EXIT CODES
-──────────────────────────────────────────────────────────────────────────────────────────────────────
-keygen       Writes a signing key and its public key to a directory.   Yes — Landlock      0 ok, 2 fatal,
-             Confined to the directory the operator named.              ABI v6              3 ENOSYS
-trap         Writes read-only decoys under <dir>/.watchdog_traps.      Yes — Landlock      0 ok, 2 fatal,
-             They count only after a later baseline.                    ABI v6              3 ENOSYS
-baseline     Walks the tree and records both signatures. A baseline    Yes — Landlock      0 ok, 2 fatal,
-             counts only when both verify.                              ABI v6              3 ENOSYS
-check        Walks the tree and compares against the baseline. Takes    Yes — Landlock      0 same, 1 differs,
-             the lock, loads the public keys, then restricts the        ABI v6              2 fatal, 3 ENOSYS,
-             process.                                                                       4 ABI too old,
-                                                                                            5 misconfigured
-watch        Repeats check on an interval.                              Yes — Landlock      Same as check
-
-                                                                        ABI v6
-
-```
-
----
-
-Two flags change what check and watch do. --quarantine moves a differing entry into <dir>/.quarantine and does not put a replacement where the file was. --fast compares size and whole-second mtime instead of hashing, and cannot be combined with --quarantine. Changed text files are scanned for a few dangerous patterns. The file is not run, and a symlink is not followed.
-
----
-
-From skye-arr-main/:
-```markdown
-cargo run -p integrity --bin codebase-watchdog -- keygen --out-dir keys
-cargo run -p integrity --bin codebase-watchdog -- trap <dir>
-cargo run -p integrity --bin codebase-watchdog -- baseline <dir> --signing-key keys/default.key --public-key keys/default.pub
-cargo run -p integrity --bin codebase-watchdog -- check <dir> --public-key keys/default.pub
-cargo run -p integrity --bin codebase-watchdog -- watch <dir> --public-key keys/default.pub --interval 5
-```
-
-check and watch take the lock, load the public keys, and only then restrict the process. The binary does not call Landlock itself. SKYE_HEARTBEAT_PATH, when set, is the fifo the supervisor uses for liveness, because the sandboxed process is not allowed to signal outside its domain.
-
----
+Same tree is 0. A change is 1. A fatal error is 2.
 
 ## Repository layout
 

@@ -1,16 +1,25 @@
 //! PKCS#11 session for the desk HSM.
 //!
-//! The private key stays on the token. This crate opens a session, logs in,
-//! and asks the token to sign. It does not export a private key, and a missing
-//! module, token, or PIN fails closed.
+//! The private key stays on the token. This crate keeps a logged-in session
+//! pool, asks the token for `CKM_ECDSA` on a pre-hashed digest, and normalizes
+//! the signature in middleware. It does not export a private key. A missing
+//! module, token, PIN, or two-approver grant fails closed.
 
 #![allow(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod gate;
+mod knobs;
+mod secp;
+
+pub use gate::AuditRow;
+pub use knobs::{ApproverFingerprints, HsmKnobs, approver_fingerprints, provision_sentence};
+
 use std::ffi::{CString, c_void};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use port_signer::{KeyPhase, KeyRecord, PortSigner, SignerError};
 use sha2::{Digest, Sha256};
@@ -41,10 +50,17 @@ const CKA_EC_PARAMS: u64 = 0x0000_0180;
 const CKA_EC_POINT: u64 = 0x0000_0181;
 const CKA_VALUE: u64 = 0x0000_0011;
 const CKM_EC_KEY_PAIR_GEN: u64 = 0x0000_1040;
-const CKM_ECDSA: u64 = 0x0000_1041;
 const CKM_EC_EDWARDS_KEY_PAIR_GEN: u64 = 0x0000_1055;
 const CKM_EDDSA: u64 = 0x0000_1057;
 const CKR_OK: u64 = 0;
+const CKR_CANT_LOCK: u64 = 0x0000_000A;
+const CKR_MECHANISM_INVALID: u64 = 0x0000_0070;
+const CKR_FUNCTION_NOT_SUPPORTED: u64 = 0x0000_0054;
+const CKR_TEMPLATE_INCONSISTENT: u64 = 0x0000_00D1;
+const CKR_MECHANISM_PARAM_INVALID: u64 = 0x0000_0071;
+const CKR_USER_ALREADY_LOGGED_IN: u64 = 0x0000_0100;
+const CKF_OS_LOCKING_OK: u64 = 0x0000_0002;
+const CKA_DERIVE: u64 = 0x0000_010C;
 
 const ED25519_ID: &[u8] = b"skye-ed25519";
 const SECP256K1_ID: &[u8] = b"skye-secp256k1";
@@ -58,6 +74,16 @@ type CkUlong = u64;
 type CkSession = u64;
 type CkObject = u64;
 type CkSlot = u64;
+
+#[repr(C)]
+struct CkCInitializeArgs {
+    create_mutex: *mut c_void,
+    destroy_mutex: *mut c_void,
+    lock_mutex: *mut c_void,
+    unlock_mutex: *mut c_void,
+    flags: CkUlong,
+    reserved: *mut c_void,
+}
 
 #[repr(C)]
 struct CkMechanism {
@@ -114,8 +140,7 @@ type FnFindObjectsInit = unsafe extern "C" fn(CkSession, *mut CkAttribute, CkUlo
 type FnFindObjects = unsafe extern "C" fn(CkSession, *mut CkObject, CkUlong, *mut CkUlong) -> CkRv;
 type FnFindObjectsFinal = unsafe extern "C" fn(CkSession) -> CkRv;
 type FnSignInit = unsafe extern "C" fn(CkSession, *mut CkMechanism, CkObject) -> CkRv;
-type FnSign =
-    unsafe extern "C" fn(CkSession, *const u8, CkUlong, *mut u8, *mut CkUlong) -> CkRv;
+type FnSign = unsafe extern "C" fn(CkSession, *const u8, CkUlong, *mut u8, *mut CkUlong) -> CkRv;
 type FnGetAttributeValue =
     unsafe extern "C" fn(CkSession, CkObject, *mut CkAttribute, CkUlong) -> CkRv;
 type FnGenerateKeyPair = unsafe extern "C" fn(
@@ -151,47 +176,59 @@ struct Pkcs11 {
 /// Open token session. Drop closes the session and finalizes the module.
 pub struct HsmSigner {
     api: Pkcs11,
-    session: CkSession,
+    session: Mutex<CkSession>,
+    extra: Vec<Mutex<CkSession>>,
+    cursor: AtomicUsize,
     key: CkObject,
-    ec_key: Option<CkObject>,
+    ec_key: Mutex<Option<CkObject>>,
     key_id: String,
     public_key: Vec<u8>,
+    secp_public: Mutex<Vec<u8>>,
+    ed_label: String,
+    secp_label: Mutex<String>,
     phase: Mutex<KeyPhase>,
+    gate: Mutex<gate::Gate>,
+    failover: Vec<HsmSigner>,
 }
 
-// The PKCS#11 module is used behind a mutex in `sign`. The raw library pointer
-// is process-local and is not shared across threads without that lock.
+// `C_Initialize` is called with `CKF_OS_LOCKING_OK`, so the module may be used
+// from more than one thread. Each session still has its own mutex: PKCS#11
+// forbids two calls on the same session at once. The library pointer stays in
+// this process.
 unsafe impl Send for HsmSigner {}
 unsafe impl Sync for HsmSigner {}
 
 impl HsmSigner {
     /// Open `hsm://desk/signer` from the operator module and PIN.
     ///
-    /// `SKYE_PKCS11_MODULE` is the module path. `SKYE_PKCS11_PIN` is the user
-    /// PIN. Neither value is written to an error string.
+    /// `SKYE_PKCS11_MODULE` is the module path. `SKYE_PKCS11_MODULES` is an
+    /// optional comma-separated replica list. A replica that does not open is
+    /// skipped. The call fails only when every path fails. `SKYE_PKCS11_PIN`
+    /// is the user PIN. Neither value is written to an error string.
     pub fn open_from_env() -> Result<Self, SignerError> {
-        let module = std::env::var("SKYE_PKCS11_MODULE")
-            .map_err(|_| SignerError::Refused("hsm://desk/signer token is not open"))?;
-        let mut pin = std::env::var("SKYE_PKCS11_PIN")
-            .map_err(|_| SignerError::Refused("hsm://desk/signer token is not open"))?;
-        let opened = Self::open(Path::new(&module), pin.as_bytes());
+        let knobs = knobs::HsmKnobs::from_env()?;
+        let mut pin = knobs::pin_from_env()?;
+        let result = open_replicas(&knobs.modules, pin.as_bytes());
         pin.zeroize();
-        opened
+        result
     }
 
     /// Open one module path and log in. A missing file is a closed token.
     pub fn open(module: &Path, pin: &[u8]) -> Result<Self, SignerError> {
-        let (api, session) = open_logged_in(module, pin)?;
-        let keys = match find_signing_keys(&api, session) {
+        let secp_label = knobs::label_from_env("SKYE_PKCS11_SECP_LABEL", SECP256K1_LABEL)?;
+        let ed_label = knobs::label_from_env("SKYE_PKCS11_ED25519_LABEL", ED25519_LABEL)?;
+        let (api, slot, session) = open_logged_in(module, pin)?;
+        let keys = match find_signing_keys(&api, session, &secp_label, &ed_label) {
             Ok(keys) => keys,
             Err(err) => {
                 close_session(&api, session);
                 return Err(err);
             }
         };
-        let key = keys.ed.or(keys.ec).ok_or(SignerError::Refused(
-            "hsm signing key is not on the token",
-        ));
+        let key = keys
+            .ed
+            .or(keys.ec)
+            .ok_or(SignerError::Refused("hsm signing key is not on the token"));
         let key = match key {
             Ok(key) => key,
             Err(err) => {
@@ -200,7 +237,36 @@ impl HsmSigner {
             }
         };
         let public_key = match read_public_key(&api, session, key) {
-            Ok(public_key) => public_key,
+            Ok(raw) => match publish_public(keys.ed.is_some(), &raw) {
+                Ok(public_key) => public_key,
+                Err(err) => {
+                    close_session(&api, session);
+                    return Err(err);
+                }
+            },
+            Err(err) => {
+                close_session(&api, session);
+                return Err(err);
+            }
+        };
+        let secp_public = match keys.ec {
+            Some(ec_key) => match read_public_key(&api, session, ec_key) {
+                Ok(raw) => match secp::uncompressed(&raw) {
+                    Ok(point) => point,
+                    Err(_) => {
+                        close_session(&api, session);
+                        return Err(SignerError::Refused("hsm secp256k1 public key rejected"));
+                    }
+                },
+                Err(err) => {
+                    close_session(&api, session);
+                    return Err(err);
+                }
+            },
+            None => Vec::new(),
+        };
+        let extra = match open_extra(&api, slot, knobs::pool_from_env()?.saturating_sub(1), pin) {
+            Ok(extra) => extra,
             Err(err) => {
                 close_session(&api, session);
                 return Err(err);
@@ -209,12 +275,19 @@ impl HsmSigner {
         let key_id = key_id_of(&public_key);
         Ok(Self {
             api,
-            session,
+            session: Mutex::new(session),
+            extra,
+            cursor: AtomicUsize::new(0),
             key,
-            ec_key: keys.ec,
+            ec_key: Mutex::new(keys.ec),
             key_id,
             public_key,
+            secp_public: Mutex::new(secp_public),
+            ed_label,
+            secp_label: Mutex::new(secp_label),
             phase: Mutex::new(KeyPhase::Active),
+            gate: Mutex::new(gate::Gate::new()),
+            failover: Vec::new(),
         })
     }
 
@@ -223,7 +296,7 @@ impl HsmSigner {
     /// The private keys are generated on the token. This call does not export
     /// them, and it does not write the PIN into an error string.
     pub fn ensure_signing_keys(module: &Path, pin: &[u8]) -> Result<(), SignerError> {
-        let (api, session) = open_logged_in(module, pin)?;
+        let (api, _slot, session) = open_logged_in(module, pin)?;
         let result = generate_missing_keys(&api, session);
         close_session(&api, session);
         result
@@ -250,29 +323,45 @@ impl PortSigner for HsmSigner {
         if domain.is_empty() || message.is_empty() {
             return Err(SignerError::Refused("empty domain or message"));
         }
-        if self.phase()? != KeyPhase::Active {
+        let phase = self.phase.lock().map_err(|_| SignerError::Locked)?;
+        if *phase != KeyPhase::Active {
             return Err(SignerError::Refused("key is not active"));
         }
+        self.admit()?;
         let mut signed = Vec::with_capacity(domain.len() + message.len() + 1);
         signed.extend_from_slice(domain);
         signed.push(0);
         signed.extend_from_slice(message);
-        token_sign(&self.api, self.session, self.key, CKM_EDDSA, &signed)
+        let (replica, signature) = self.sign_any(false, CKM_EDDSA, &signed)?;
+        self.record(false, replica, &signed, &signature)?;
+        Ok(signature)
     }
 
     fn sign_chain(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
         if payload.is_empty() || payload.len() > 64 * 1024 {
             return Err(SignerError::Refused("empty domain or message"));
         }
-        if self.phase()? != KeyPhase::Active {
+        let phase = self.phase.lock().map_err(|_| SignerError::Locked)?;
+        if *phase != KeyPhase::Active {
             return Err(SignerError::Refused("key is not active"));
         }
-        if payload.len() == 32
-            && let Some(ec_key) = self.ec_key
+        let ec = payload.len() == 32;
+        if ec
+            && self
+                .ec_key
+                .lock()
+                .map_err(|_| SignerError::Locked)?
+                .is_none()
         {
-            return token_sign(&self.api, self.session, ec_key, CKM_ECDSA, payload);
+            return Err(SignerError::Refused(
+                "hsm secp256k1 key is not on the token",
+            ));
         }
-        token_sign(&self.api, self.session, self.key, CKM_EDDSA, payload)
+        self.admit()?;
+        let mechanism = if ec { secp::CKM_ECDSA } else { CKM_EDDSA };
+        let (replica, signature) = self.sign_any(ec, mechanism, payload)?;
+        self.record(ec, replica, payload, &signature)?;
+        Ok(signature)
     }
 
     fn rotate(&self, _passphrase: &str) -> Result<KeyRecord, SignerError> {
@@ -286,9 +375,219 @@ impl PortSigner for HsmSigner {
     }
 }
 
+impl HsmSigner {
+    /// Record one approver fingerprint. Chain signing needs two distinct unexpired grants.
+    pub fn present_grant(
+        &self,
+        name: &str,
+        fingerprint: &[u8],
+        expires_unix: u64,
+    ) -> Result<(), SignerError> {
+        self.gate
+            .lock()
+            .map_err(|_| SignerError::Locked)?
+            .present(name, fingerprint, expires_unix)
+    }
+
+    /// Audit rows for accepted signatures. No PIN and no private key.
+    pub fn audit(&self) -> Result<Vec<AuditRow>, SignerError> {
+        Ok(self
+            .gate
+            .lock()
+            .map_err(|_| SignerError::Locked)?
+            .rows()
+            .to_vec())
+    }
+
+    /// Public key that matches `payload`.
+    ///
+    /// A 32-byte digest is Ethereum or Bitcoin, so this returns the compressed
+    /// secp256k1 point. Any other payload is Solana and returns the Ed25519 point.
+    pub fn chain_public_key(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        if payload.len() == 32 {
+            let point = self.secp_public.lock().map_err(|_| SignerError::Locked)?;
+            secp::compress_point(&point)
+                .map_err(|_| SignerError::Refused("hsm secp256k1 public key rejected"))
+        } else {
+            Ok(self.public_key.clone())
+        }
+    }
+
+    /// Generate a new non-extractable secp256k1 key under `next` and use it.
+    ///
+    /// The previous private key stays on the token. This does not export either key.
+    /// A FIPS partition that has not enabled secp256k1 fails here. After a restart,
+    /// set `SKYE_PKCS11_SECP_LABEL` to `next` or the process selects the previous label.
+    pub fn rotate_label(&self, next: &str) -> Result<KeyRecord, SignerError> {
+        if !label_ok(next) {
+            return Err(SignerError::Refused("hsm label rejected"));
+        }
+        let phase = self.phase.lock().map_err(|_| SignerError::Locked)?;
+        if *phase != KeyPhase::Active {
+            return Err(SignerError::Refused("key is not active"));
+        }
+        drop(phase);
+        let (handle, public_key) = {
+            let session = self.session.lock().map_err(|_| SignerError::Locked)?;
+            let handle = generate_pair(
+                &self.api,
+                *session,
+                CKM_EC_KEY_PAIR_GEN,
+                CKK_EC,
+                SECP256K1_PARAMS,
+                next.as_bytes(),
+                next.as_bytes(),
+            )?;
+            let raw = read_public_key(&self.api, *session, handle)?;
+            let public_key = secp::uncompressed(&raw)
+                .map_err(|_| SignerError::Refused("hsm secp256k1 public key rejected"))?;
+            (handle, public_key)
+        };
+        *self.ec_key.lock().map_err(|_| SignerError::Locked)? = Some(handle);
+        *self.secp_public.lock().map_err(|_| SignerError::Locked)? = public_key.clone();
+        *self.secp_label.lock().map_err(|_| SignerError::Locked)? = next.to_owned();
+        Ok(KeyRecord {
+            key_id: key_id_of(&public_key),
+            phase: KeyPhase::Active,
+            public_key,
+        })
+    }
+
+    fn admit(&self) -> Result<(), SignerError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs())
+            .unwrap_or(0);
+        self.gate
+            .lock()
+            .map_err(|_| SignerError::Locked)?
+            .admit(now)
+    }
+
+    fn record(
+        &self,
+        ec: bool,
+        replica: usize,
+        digest: &[u8],
+        signature: &[u8],
+    ) -> Result<(), SignerError> {
+        let label = if ec {
+            self.secp_label
+                .lock()
+                .map_err(|_| SignerError::Locked)?
+                .clone()
+        } else {
+            self.ed_label.clone()
+        };
+        self.gate
+            .lock()
+            .map_err(|_| SignerError::Locked)?
+            .record(&label, replica, digest, signature);
+        Ok(())
+    }
+
+    fn sign_any(
+        &self,
+        ec: bool,
+        mechanism: u64,
+        payload: &[u8],
+    ) -> Result<(usize, Vec<u8>), SignerError> {
+        let desk_point = if ec {
+            Some(
+                self.secp_public
+                    .lock()
+                    .map_err(|_| SignerError::Locked)?
+                    .clone(),
+            )
+        } else {
+            None
+        };
+        let mut last = SignerError::Refused("hsm sign refused");
+        for (index, member) in std::iter::once(self)
+            .chain(self.failover.iter())
+            .enumerate()
+        {
+            match member.sign_local(ec, mechanism, payload) {
+                Ok(signature) => {
+                    let signature = if let Some(point) = &desk_point {
+                        match accept_ecdsa(&signature, payload, point) {
+                            Ok(signature) => signature,
+                            Err(err) => {
+                                last = err;
+                                continue;
+                            }
+                        }
+                    } else {
+                        signature
+                    };
+                    return Ok((index, signature));
+                }
+                Err(err) => last = err,
+            }
+        }
+        Err(last)
+    }
+
+    fn sign_local(&self, ec: bool, mechanism: u64, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        let key = if ec {
+            self.ec_key
+                .lock()
+                .map_err(|_| SignerError::Locked)?
+                .ok_or(SignerError::Refused(
+                    "hsm secp256k1 key is not on the token",
+                ))?
+        } else {
+            self.key
+        };
+        self.with_session(|api, session| token_sign(api, session, key, mechanism, payload))
+    }
+
+    fn with_session<T>(
+        &self,
+        body: impl FnMut(&Pkcs11, CkSession) -> Result<T, SignerError>,
+    ) -> Result<T, SignerError> {
+        let mut body = body;
+        let width = 1 + self.extra.len();
+        let start = self.cursor.fetch_add(1, Ordering::Relaxed) % width;
+        let mut last = SignerError::Refused("hsm sign refused");
+        for offset in 0..width {
+            let index = (start + offset) % width;
+            let result = if index == 0 {
+                let session = self.session.lock().map_err(|_| SignerError::Locked)?;
+                body(&self.api, *session)
+            } else {
+                let session = self.extra[index - 1]
+                    .lock()
+                    .map_err(|_| SignerError::Locked)?;
+                body(&self.api, *session)
+            };
+            match result {
+                Ok(value) => return Ok(value),
+                Err(err) => last = err,
+            }
+        }
+        Err(last)
+    }
+}
+
 impl Drop for HsmSigner {
     fn drop(&mut self) {
-        close_session(&self.api, self.session);
+        if let Ok(primary) = self.session.get_mut()
+            && *primary != 0
+        {
+            unsafe {
+                let _ = (self.api.logout)(*primary);
+                let _ = (self.api.close_session)(*primary);
+            }
+        }
+        for session in &self.extra {
+            if let Ok(session) = session.lock() {
+                unsafe {
+                    let _ = (self.api.close_session)(*session);
+                }
+            }
+        }
+        finalize_module(&self.api);
     }
 }
 
@@ -297,14 +596,28 @@ struct SigningKeys {
     ec: Option<CkObject>,
 }
 
-fn open_logged_in(module: &Path, pin: &[u8]) -> Result<(Pkcs11, CkSession), SignerError> {
+fn open_logged_in(module: &Path, pin: &[u8]) -> Result<(Pkcs11, CkSlot, CkSession), SignerError> {
     if pin.is_empty() || !module.is_file() {
         return Err(SignerError::Refused("hsm://desk/signer token is not open"));
     }
     let api = load(module)?;
     unsafe {
-        if (api.initialize)(ptr::null_mut()) != CKR_OK {
+        let mut args = CkCInitializeArgs {
+            create_mutex: ptr::null_mut(),
+            destroy_mutex: ptr::null_mut(),
+            lock_mutex: ptr::null_mut(),
+            unlock_mutex: ptr::null_mut(),
+            flags: CKF_OS_LOCKING_OK,
+            reserved: ptr::null_mut(),
+        };
+        let initialized = (api.initialize)((&mut args as *mut CkCInitializeArgs).cast());
+        if initialized != CKR_OK {
             libc::dlclose(api._lib);
+            if initialized == CKR_CANT_LOCK {
+                return Err(SignerError::Refused(
+                    "hsm module cannot lock a session pool",
+                ));
+            }
             return Err(SignerError::Refused("hsm initialize failed"));
         }
     }
@@ -317,9 +630,8 @@ fn open_logged_in(module: &Path, pin: &[u8]) -> Result<(Pkcs11, CkSession), Sign
     };
     let mut session = 0;
     let flags = CKF_SERIAL_SESSION | CKF_RW_SESSION;
-    let opened = unsafe {
-        (api.open_session)(slot, flags, ptr::null_mut(), ptr::null_mut(), &mut session)
-    };
+    let opened =
+        unsafe { (api.open_session)(slot, flags, ptr::null_mut(), ptr::null_mut(), &mut session) };
     if opened != CKR_OK {
         finalize_module(&api);
         return Err(SignerError::Refused("hsm session refused"));
@@ -332,7 +644,7 @@ fn open_logged_in(module: &Path, pin: &[u8]) -> Result<(Pkcs11, CkSession), Sign
         finalize_module(&api);
         return Err(SignerError::Refused("hsm login refused"));
     }
-    Ok((api, session))
+    Ok((api, slot, session))
 }
 
 fn close_session(api: &Pkcs11, session: CkSession) {
@@ -341,6 +653,182 @@ fn close_session(api: &Pkcs11, session: CkSession) {
         let _ = (api.close_session)(session);
     }
     finalize_module(api);
+}
+
+fn open_extra(
+    api: &Pkcs11,
+    slot: CkSlot,
+    count: usize,
+    pin: &[u8],
+) -> Result<Vec<Mutex<CkSession>>, SignerError> {
+    let mut extra: Vec<Mutex<CkSession>> = Vec::with_capacity(count);
+    for _ in 0..count {
+        let mut session = 0;
+        let flags = CKF_SERIAL_SESSION | CKF_RW_SESSION;
+        let opened = unsafe {
+            (api.open_session)(slot, flags, ptr::null_mut(), ptr::null_mut(), &mut session)
+        };
+        if opened != CKR_OK {
+            close_extra(api, &extra);
+            return Err(SignerError::Refused("hsm session refused"));
+        }
+        let logged = unsafe { (api.login)(session, CKU_USER, pin.as_ptr(), pin.len() as u64) };
+        if logged != CKR_OK && logged != CKR_USER_ALREADY_LOGGED_IN {
+            unsafe {
+                let _ = (api.close_session)(session);
+            }
+            close_extra(api, &extra);
+            return Err(SignerError::Refused("hsm login refused"));
+        }
+        extra.push(Mutex::new(session));
+    }
+    Ok(extra)
+}
+
+fn close_extra(api: &Pkcs11, extra: &[Mutex<CkSession>]) {
+    for session in extra {
+        if let Ok(session) = session.lock() {
+            unsafe {
+                let _ = (api.close_session)(*session);
+            }
+        }
+    }
+}
+
+fn label_ok(label: &str) -> bool {
+    knobs::label_ok(label)
+}
+
+fn open_replicas(paths: &[PathBuf], pin: &[u8]) -> Result<HsmSigner, SignerError> {
+    let mut opened = Vec::new();
+    let mut last = SignerError::Refused("hsm://desk/signer token is not open");
+    for path in paths {
+        match HsmSigner::open(path, pin) {
+            Ok(signer) => opened.push(signer),
+            Err(err) => last = err,
+        }
+    }
+    let mut opened = opened.into_iter();
+    let Some(mut signer) = opened.next() else {
+        return Err(last);
+    };
+    signer.failover = opened.collect();
+    Ok(signer)
+}
+
+fn publish_public(edwards: bool, raw: &[u8]) -> Result<Vec<u8>, SignerError> {
+    if edwards {
+        if raw.len() == 32 {
+            return Ok(raw.to_vec());
+        }
+        if let Some(inner) = secp::octet_string(raw)
+            && inner.len() == 32
+        {
+            return Ok(inner.to_vec());
+        }
+        return Err(SignerError::Refused("hsm public key is not readable"));
+    }
+    secp::uncompressed(raw).map_err(|_| SignerError::Refused("hsm secp256k1 public key rejected"))
+}
+
+fn accept_ecdsa(signature: &[u8], digest: &[u8], point: &[u8]) -> Result<Vec<u8>, SignerError> {
+    let mut compact = secp::compact_signature(signature)
+        .map_err(|_| SignerError::Refused("hsm sign refused"))?
+        .to_vec();
+    secp::normalize_low_s(&mut compact).map_err(|_| SignerError::Refused("hsm sign refused"))?;
+    secp::recovery_id(digest, &compact, point).map_err(|reason| {
+        if reason == "secp256k1 public key rejected" {
+            SignerError::Refused("hsm secp256k1 public key rejected")
+        } else {
+            SignerError::Refused("hsm recovery did not match the cached public key")
+        }
+    })?;
+    Ok(compact)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyCurve {
+    Secp256k1,
+    Ed25519,
+    Other,
+}
+
+struct Candidate {
+    handle: CkObject,
+    label: String,
+    curve: KeyCurve,
+}
+
+fn pick(
+    keys: &[Candidate],
+    curve: KeyCurve,
+    wanted: &str,
+) -> Result<Option<CkObject>, SignerError> {
+    let same: Vec<&Candidate> = keys.iter().filter(|key| key.curve == curve).collect();
+    if same.is_empty() {
+        return Ok(None);
+    }
+    let labeled: Vec<&Candidate> = same
+        .iter()
+        .copied()
+        .filter(|key| key.label == wanted)
+        .collect();
+    if labeled.len() > 1 {
+        return Err(SignerError::Refused("hsm signing key label is ambiguous"));
+    }
+    if let Some(key) = labeled.first() {
+        return Ok(Some(key.handle));
+    }
+    if same.len() == 1 {
+        return Ok(Some(same[0].handle));
+    }
+    Err(SignerError::Refused("hsm signing key label is ambiguous"))
+}
+
+fn object_label(api: &Pkcs11, session: CkSession, object: CkObject) -> String {
+    read_bytes(api, session, object, CKA_LABEL)
+        .map(|bytes| padded_text(&bytes))
+        .unwrap_or_default()
+}
+
+fn curve_of(
+    api: &Pkcs11,
+    session: CkSession,
+    object: CkObject,
+    label: &str,
+    secp_label: &str,
+    ed_label: &str,
+) -> KeyCurve {
+    if key_type(api, session, object) == Some(CKK_EC_EDWARDS) {
+        return KeyCurve::Ed25519;
+    }
+    match ec_params(api, session, object) {
+        Some(params) if params.as_slice() == SECP256K1_PARAMS => KeyCurve::Secp256k1,
+        Some(params) if params.as_slice() == ED25519_PARAMS => KeyCurve::Ed25519,
+        Some(_) => KeyCurve::Other,
+        None if label == secp_label => KeyCurve::Secp256k1,
+        None if label == ed_label => KeyCurve::Ed25519,
+        None => KeyCurve::Other,
+    }
+}
+
+fn ec_params(api: &Pkcs11, session: CkSession, object: CkObject) -> Option<Vec<u8>> {
+    if let Ok(params) = read_bytes(api, session, object, CKA_EC_PARAMS) {
+        return Some(params);
+    }
+    let id = read_bytes(api, session, object, CKA_ID).ok()?;
+    let public = find_public_by_id(api, session, &id).ok()?;
+    read_bytes(api, session, public, CKA_EC_PARAMS).ok()
+}
+
+fn non_fips_rejection(code: u64) -> bool {
+    matches!(
+        code,
+        CKR_MECHANISM_INVALID
+            | CKR_FUNCTION_NOT_SUPPORTED
+            | CKR_TEMPLATE_INCONSISTENT
+            | CKR_MECHANISM_PARAM_INVALID
+    )
 }
 
 fn finalize_module(api: &Pkcs11) {
@@ -361,7 +849,7 @@ fn initialized_slot(api: &Pkcs11) -> Result<CkSlot, SignerError> {
     if filled != CKR_OK || slots.is_empty() {
         return Err(SignerError::Refused("hsm://desk/signer token is not open"));
     }
-    let wanted = std::env::var("SKYE_PKCS11_TOKEN_LABEL").ok();
+    let wanted = knobs::token_label_from_env();
     let mut fallback = None;
     for slot in slots.into_iter().take(count as usize) {
         let Some(info) = token_info(api, slot) else {
@@ -409,11 +897,7 @@ fn token_info(api: &Pkcs11, slot: CkSlot) -> Option<CkTokenInfo> {
         utc_time: [0; 16],
     };
     let read = unsafe { (api.get_token_info)(slot, &mut info) };
-    if read == CKR_OK {
-        Some(info)
-    } else {
-        None
-    }
+    if read == CKR_OK { Some(info) } else { None }
 }
 
 fn padded_text(bytes: &[u8]) -> String {
@@ -422,25 +906,35 @@ fn padded_text(bytes: &[u8]) -> String {
         .to_string()
 }
 
-fn find_signing_keys(api: &Pkcs11, session: CkSession) -> Result<SigningKeys, SignerError> {
+fn find_signing_keys(
+    api: &Pkcs11,
+    session: CkSession,
+    secp_label: &str,
+    ed_label: &str,
+) -> Result<SigningKeys, SignerError> {
     let objects = find_objects(api, session, CKO_PRIVATE_KEY)?;
-    let mut keys = SigningKeys { ed: None, ec: None };
+    let mut candidates = Vec::new();
     for object in objects {
         if !can_sign(api, session, object) {
             continue;
         }
-        match key_type(api, session, object) {
-            Some(CKK_EC_EDWARDS) if keys.ed.is_none() => keys.ed = Some(object),
-            Some(CKK_EC) if keys.ec.is_none() => keys.ec = Some(object),
-            Some(_) => {}
-            None if keys.ed.is_none() => keys.ed = Some(object),
-            None => {}
+        let label = object_label(api, session, object);
+        let curve = curve_of(api, session, object, &label, secp_label, ed_label);
+        if curve == KeyCurve::Other {
+            continue;
         }
+        candidates.push(Candidate {
+            handle: object,
+            label,
+            curve,
+        });
     }
-    if keys.ed.is_none() && keys.ec.is_none() {
+    let ed = pick(&candidates, KeyCurve::Ed25519, ed_label)?;
+    let ec = pick(&candidates, KeyCurve::Secp256k1, secp_label)?;
+    if ed.is_none() && ec.is_none() {
         return Err(SignerError::Refused("hsm signing key is not on the token"));
     }
-    Ok(keys)
+    Ok(SigningKeys { ed, ec })
 }
 
 fn find_objects(
@@ -471,7 +965,7 @@ fn find_objects(
             break;
         }
         found_objects.push(object);
-        if found_objects.len() >= 16 {
+        if found_objects.len() >= 64 {
             break;
         }
     }
@@ -488,25 +982,38 @@ fn key_type(api: &Pkcs11, session: CkSession, object: CkObject) -> Option<u64> {
 }
 
 fn generate_missing_keys(api: &Pkcs11, session: CkSession) -> Result<(), SignerError> {
-    let keys = find_signing_keys(api, session).unwrap_or(SigningKeys { ed: None, ec: None });
+    let secp_label = knobs::label_from_env("SKYE_PKCS11_SECP_LABEL", SECP256K1_LABEL)?;
+    let ed_label = knobs::label_from_env("SKYE_PKCS11_ED25519_LABEL", ED25519_LABEL)?;
+    let keys = match find_signing_keys(api, session, &secp_label, &ed_label) {
+        Ok(keys) => keys,
+        Err(SignerError::Refused("hsm signing key is not on the token")) => {
+            SigningKeys { ed: None, ec: None }
+        }
+        Err(err) => return Err(err),
+    };
     if keys.ed.is_none() {
-        generate_ed25519(api, session)?;
+        generate_ed25519(api, session, ed_label.as_bytes())?;
     }
     if keys.ec.is_none() {
-        generate_secp256k1(api, session)?;
+        generate_secp256k1(api, session, secp_label.as_bytes())?;
     }
     Ok(())
 }
 
-fn generate_ed25519(api: &Pkcs11, session: CkSession) -> Result<(), SignerError> {
+fn generate_ed25519(api: &Pkcs11, session: CkSession, label: &[u8]) -> Result<(), SignerError> {
+    let id: &[u8] = if label == ED25519_LABEL {
+        ED25519_ID
+    } else {
+        label
+    };
     if generate_pair(
         api,
         session,
         CKM_EC_EDWARDS_KEY_PAIR_GEN,
         CKK_EC_EDWARDS,
         ED25519_PARAMS,
-        ED25519_ID,
-        ED25519_LABEL,
+        id,
+        label,
     )
     .is_ok()
     {
@@ -518,21 +1025,28 @@ fn generate_ed25519(api: &Pkcs11, session: CkSession) -> Result<(), SignerError>
         CKM_EC_KEY_PAIR_GEN,
         CKK_EC_EDWARDS,
         ED25519_PARAMS,
-        ED25519_ID,
-        ED25519_LABEL,
+        id,
+        label,
     )
+    .map(|_| ())
 }
 
-fn generate_secp256k1(api: &Pkcs11, session: CkSession) -> Result<(), SignerError> {
+fn generate_secp256k1(api: &Pkcs11, session: CkSession, label: &[u8]) -> Result<(), SignerError> {
+    let id: &[u8] = if label == SECP256K1_LABEL {
+        SECP256K1_ID
+    } else {
+        label
+    };
     generate_pair(
         api,
         session,
         CKM_EC_KEY_PAIR_GEN,
         CKK_EC,
         SECP256K1_PARAMS,
-        SECP256K1_ID,
-        SECP256K1_LABEL,
+        id,
+        label,
     )
+    .map(|_| ())
 }
 
 fn generate_pair(
@@ -543,7 +1057,7 @@ fn generate_pair(
     params: &[u8],
     id: &[u8],
     label: &[u8],
-) -> Result<(), SignerError> {
+) -> Result<CkObject, SignerError> {
     let mut mechanism = CkMechanism {
         mechanism: mechanism_id,
         parameter: ptr::null_mut(),
@@ -557,8 +1071,10 @@ fn generate_pair(
     let mut private = 1_u8;
     let mut sensitive = 1_u8;
     let mut extractable = 0_u8;
+    let mut derive = 0_u8;
     let mut sign = 1_u8;
     let mut verify = 1_u8;
+    let secp = params == SECP256K1_PARAMS;
     let mut params = params.to_vec();
     let mut id = id.to_vec();
     let mut public_label = label.to_vec();
@@ -580,6 +1096,7 @@ fn generate_pair(
         bool_attr(CKA_PRIVATE, &mut private),
         bool_attr(CKA_SENSITIVE, &mut sensitive),
         bool_attr(CKA_EXTRACTABLE, &mut extractable),
+        bool_attr(CKA_DERIVE, &mut derive),
         bool_attr(CKA_SIGN, &mut sign),
         bytes_attr(CKA_ID, &mut id),
         bytes_attr(CKA_LABEL, &mut private_label),
@@ -599,9 +1116,14 @@ fn generate_pair(
         )
     };
     if generated != CKR_OK || public_key == 0 || private_key == 0 {
+        if secp && non_fips_rejection(generated) {
+            return Err(SignerError::Refused(
+                "secp256k1 is non-FIPS; enable non-FIPS algorithms on the partition",
+            ));
+        }
         return Err(SignerError::Refused("hsm key generation refused"));
     }
-    Ok(())
+    Ok(private_key)
 }
 
 fn ulong_attr(kind: u64, value: &mut u64) -> CkAttribute {
@@ -635,6 +1157,11 @@ fn token_sign(
     mechanism_id: u64,
     payload: &[u8],
 ) -> Result<Vec<u8>, SignerError> {
+    if secp::hashed_ecdsa(mechanism_id) {
+        return Err(SignerError::Refused(
+            "hashed ECDSA is refused; pre-hash and use CKM_ECDSA",
+        ));
+    }
     let mut mechanism = CkMechanism {
         mechanism: mechanism_id,
         parameter: ptr::null_mut(),
@@ -701,28 +1228,28 @@ fn load(module: &Path) -> Result<Pkcs11, SignerError> {
     })
 }
 
-fn read_public_key(api: &Pkcs11, session: CkSession, key: CkObject) -> Result<Vec<u8>, SignerError> {
+fn read_public_key(
+    api: &Pkcs11,
+    session: CkSession,
+    key: CkObject,
+) -> Result<Vec<u8>, SignerError> {
     if let Ok(id) = read_bytes(api, session, key, CKA_ID)
         && let Ok(public) = find_public_by_id(api, session, &id)
     {
         if let Ok(point) = read_bytes(api, session, public, CKA_EC_POINT) {
-            return Ok(unwrap_ec_point(&point));
+            return Ok(point);
         }
         if let Ok(value) = read_bytes(api, session, public, CKA_VALUE) {
             return Ok(value);
         }
     }
     if let Ok(point) = read_bytes(api, session, key, CKA_EC_POINT) {
-        return Ok(unwrap_ec_point(&point));
+        return Ok(point);
     }
     Err(SignerError::Refused("hsm public key is not readable"))
 }
 
-fn find_public_by_id(
-    api: &Pkcs11,
-    session: CkSession,
-    id: &[u8],
-) -> Result<CkObject, SignerError> {
+fn find_public_by_id(api: &Pkcs11, session: CkSession, id: &[u8]) -> Result<CkObject, SignerError> {
     let mut class = CKO_PUBLIC_KEY;
     let mut id = id.to_vec();
     let mut template = [
@@ -772,11 +1299,7 @@ fn read_ulong(api: &Pkcs11, session: CkSession, object: CkObject, kind: u64) -> 
     let mut value = 0_u64;
     let mut attribute = ulong_attr(kind, &mut value);
     let read = unsafe { (api.get_attribute_value)(session, object, &mut attribute, 1) };
-    if read == CKR_OK {
-        Some(value)
-    } else {
-        None
-    }
+    if read == CKR_OK { Some(value) } else { None }
 }
 
 fn read_bool(api: &Pkcs11, session: CkSession, object: CkObject, kind: u64) -> Option<bool> {
@@ -790,30 +1313,26 @@ fn read_bool(api: &Pkcs11, session: CkSession, object: CkObject, kind: u64) -> O
     }
 }
 
-fn unwrap_ec_point(bytes: &[u8]) -> Vec<u8> {
-    if bytes.len() >= 2 && bytes[0] == 0x04 {
-        let len = bytes[1] as usize;
-        if bytes.len() >= 2 + len {
-            return bytes[2..2 + len].to_vec();
-        }
-    }
-    bytes.to_vec()
-}
-
 fn symbol<T>(lib: *mut c_void, name: &[u8]) -> Result<T, SignerError> {
     let ptr = unsafe { libc::dlsym(lib, name.as_ptr().cast()) };
     if ptr.is_null() {
         unsafe {
             libc::dlclose(lib);
         }
-        return Err(SignerError::Refused("hsm module is missing a PKCS#11 entry"));
+        return Err(SignerError::Refused(
+            "hsm module is missing a PKCS#11 entry",
+        ));
     }
     Ok(unsafe { std::mem::transmute_copy(&ptr) })
 }
 
 fn key_id_of(public_key: &[u8]) -> String {
     let digest = Sha256::digest(public_key);
-    digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+    digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -827,6 +1346,52 @@ mod tests {
     }
 
     #[test]
+    fn the_labeled_key_wins_and_two_unlabeled_keys_are_refused() {
+        let labeled = vec![
+            Candidate {
+                handle: 1,
+                label: "other".into(),
+                curve: KeyCurve::Secp256k1,
+            },
+            Candidate {
+                handle: 2,
+                label: "skye-desk-secp256k1".into(),
+                curve: KeyCurve::Secp256k1,
+            },
+        ];
+        assert_eq!(
+            pick(&labeled, KeyCurve::Secp256k1, "skye-desk-secp256k1").expect("pick"),
+            Some(2)
+        );
+        let ambiguous = vec![
+            Candidate {
+                handle: 1,
+                label: "a".into(),
+                curve: KeyCurve::Secp256k1,
+            },
+            Candidate {
+                handle: 2,
+                label: "b".into(),
+                curve: KeyCurve::Secp256k1,
+            },
+        ];
+        assert!(pick(&ambiguous, KeyCurve::Secp256k1, "skye-desk-secp256k1").is_err());
+        let only = vec![Candidate {
+            handle: 9,
+            label: "vendor".into(),
+            curve: KeyCurve::Ed25519,
+        }];
+        assert_eq!(
+            pick(&only, KeyCurve::Ed25519, "skye-desk-ed25519").expect("one"),
+            Some(9)
+        );
+        assert_eq!(
+            pick(&only, KeyCurve::Secp256k1, "skye-desk-secp256k1").expect("none"),
+            None
+        );
+    }
+
+    #[test]
     #[ignore = "requires a provisioned SoftHSM token"]
     fn softhsm_token_signs_without_exporting_the_private_key() {
         if std::env::var("SKYE_HSM_TEST").ok().as_deref() != Some("1") {
@@ -836,6 +1401,19 @@ mod tests {
         let mut pin = std::env::var("SKYE_PKCS11_PIN").expect("pin");
         HsmSigner::ensure_signing_keys(Path::new(&module), pin.as_bytes()).expect("generate");
         let signer = HsmSigner::open(Path::new(&module), pin.as_bytes()).expect("open");
+        let mut risk = [1u8; 32];
+        let mut safety = [2u8; 32];
+        risk[0] = 1;
+        safety[0] = 2;
+        let exp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs()
+            .saturating_add(60);
+        signer.present_grant("desk-risk", &risk, exp).expect("risk");
+        signer
+            .present_grant("desk-safety", &safety, exp)
+            .expect("safety");
         pin.zeroize();
         let public_key = signer.public_key().expect("public");
         assert!(!public_key.is_empty());

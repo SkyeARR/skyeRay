@@ -2,7 +2,7 @@
 //! broadcast callback only after risk, safety, the journal, and the signer.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 #[cfg(test)]
 use adapter_price::FixturePriceFeed;
@@ -16,6 +16,31 @@ use port_price::PriceFeed;
 use port_signer::PortSigner;
 
 const PLAN_ID: &str = "desk-plan";
+
+static PLAN_SIDE: AtomicU8 = AtomicU8::new(0);
+
+/// `SKYE BUY` / `RAY BUY` and `SKYE SELL` / `RAY SELL` set this.
+/// It does not touch the environment and it does not broadcast.
+pub(crate) fn set_plan_side(side: domain_execution::Side) {
+    PLAN_SIDE.store(
+        match side {
+            domain_execution::Side::Buy => 1,
+            domain_execution::Side::Sell => 2,
+        },
+        Ordering::SeqCst,
+    );
+}
+
+pub(crate) fn plan_side() -> domain_execution::Side {
+    match PLAN_SIDE.load(Ordering::SeqCst) {
+        2 => domain_execution::Side::Sell,
+        1 => domain_execution::Side::Buy,
+        _ => match std::env::var("SKYE_SIDE").ok().as_deref() {
+            Some("sell") | Some("SELL") => domain_execution::Side::Sell,
+            _ => domain_execution::Side::Buy,
+        },
+    }
+}
 
 /// Build the desk plan and refuse it when a required field is missing or expired.
 pub(crate) fn require_desk_plan(chain_name: &str) -> Result<(), String> {
@@ -55,7 +80,7 @@ pub(crate) fn require_desk_plan(chain_name: &str) -> Result<(), String> {
         venue: chain_name.to_owned(),
         chain,
         asset_pair: std::env::var("SKYE_ASSET_PAIR").unwrap_or_else(|_| "DESK/USD".into()),
-        side: domain_execution::Side::Buy,
+        side: plan_side(),
         size,
         limit_price,
         expiry_unix,
@@ -67,7 +92,7 @@ pub(crate) fn require_desk_plan(chain_name: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod plan_tests {
-    use super::require_desk_plan;
+    use super::{require_desk_plan, set_plan_side};
 
     #[test]
     fn desk_plan_accepts_the_default_networks() {
@@ -75,6 +100,13 @@ mod plan_tests {
         assert!(require_desk_plan("bitcoin").is_ok());
         assert!(require_desk_plan("solana").is_ok());
         assert!(require_desk_plan("mock").is_err());
+    }
+
+    #[test]
+    fn a_sell_side_still_validates() {
+        set_plan_side(domain_execution::Side::Sell);
+        assert!(require_desk_plan("ethereum").is_ok());
+        set_plan_side(domain_execution::Side::Buy);
     }
 }
 
@@ -87,9 +119,9 @@ pub(crate) struct DeskOutcome {
 
 /// Dual control and the notional cap. An empty approver is a safety denial.
 pub(crate) struct GateInput {
-    /// First operator. Must differ from [`Self::approver_b`].
+    /// Operator name. One is enough.
     pub approver_a: String,
-    /// Second operator.
+    /// Optional second name. Not required.
     pub approver_b: String,
     /// Size the risk check compares with the cap.
     pub notional_atomic: u128,
@@ -108,7 +140,7 @@ pub(crate) struct GateInput {
 }
 
 impl GateInput {
-    /// Environment values. Missing approvers stay empty and fail closed.
+    /// Environment values. A missing name stays empty and fails closed.
     pub(crate) fn from_env() -> Self {
         Self {
             approver_a: std::env::var("SKYE_APPROVER_A").unwrap_or_default(),
@@ -123,13 +155,8 @@ impl GateInput {
     }
 
     fn open_pair(&self) -> bool {
-        let left = self.approver_a.trim();
-        let right = self.approver_b.trim();
-        !left.is_empty()
-            && !right.is_empty()
-            && left != right
-            && left.len() <= 64
-            && right.len() <= 64
+        let name = self.approver_a.trim();
+        !name.is_empty() && name.len() <= 64
     }
 }
 
@@ -530,7 +557,7 @@ mod tests {
             fail("safety denial must not broadcast");
         };
         let mut same = open_gate();
-        same.approver_b = "alice".into();
+        same.approver_a.clear();
         let mut denied_breaker = GateBreaker::new();
         let mut denied_pass = GatePass {
             gate: &same,

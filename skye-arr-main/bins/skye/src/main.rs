@@ -3,6 +3,7 @@
 //! Posture: compose calls lineage then the live factories. A pass broadcasts after the policy gates, the HSM or KMS signer, the tagged price, and the trading Landlock lane. An unprovisioned boot fails closed and does not send.
 // Unit tests unwrap on purpose. Without cfg(test) the library target still denies unwrap, expect, and panic.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+mod commands;
 mod adapter_registry;
 mod app;
 mod arb;
@@ -24,8 +25,42 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn main() {
-    let mut args = std::env::args().skip(1);
-    let code = match args.next().as_deref() {
+    let rest: Vec<String> = std::env::args().skip(1).collect();
+    let (first, mut tail) = if rest.first().is_some_and(|word| !word.starts_with('-')) {
+        match commands::sentence(&rest.join(" ")) {
+            Some(commands::Sentence::Flag(flag)) => (Some(flag.to_owned()), Vec::new()),
+            Some(commands::Sentence::Run) => (Some("--run".to_owned()), Vec::new()),
+            Some(commands::Sentence::Trade) => (Some("--live".to_owned()), Vec::new()),
+            Some(commands::Sentence::Buy) => {
+                runner::set_plan_side(domain_execution::Side::Buy);
+                (Some("--live".to_owned()), Vec::new())
+            }
+            Some(commands::Sentence::Sell) => {
+                runner::set_plan_side(domain_execution::Side::Sell);
+                (Some("--live".to_owned()), Vec::new())
+            }
+            Some(commands::Sentence::StayOffline) => {
+                production::hold_send();
+                (None, Vec::new())
+            }
+            Some(commands::Sentence::RefuseLive) => {
+                eprintln!("[skye] a live send is not a sentence. Use --live after the policy gates.");
+                std::process::exit(2);
+            }
+            None => {
+                eprintln!("[skye] unknown command {}", rest.join(" "));
+                eprintln!(
+                    "[skye] try SKYE RUN, RAY TRADE, SKYE BUY, RAY SELL, SKYE HEALTH, RAY BALANCE, or SKYE CHECK"
+                );
+                std::process::exit(2);
+            }
+        }
+    } else {
+        let mut rest = rest.into_iter();
+        (rest.next(), rest.collect())
+    };
+    let mut args = tail.drain(..);
+    let code = match first.as_deref() {
         None => default_exit(),
         Some("--dry-run") => runner_exit(domain_capital::ExecutionMode::DryRun),
         Some("--live") => runner_exit(domain_capital::ExecutionMode::Live),
@@ -40,6 +75,8 @@ fn main() {
         Some("--ata-balance") => ata_balance_exit(),
         Some("--monero-wallet") => monero_wallet_exit(),
         Some("--health") => health_exit(),
+        Some("--balance") => balance_exit(),
+        Some("--check") => check_exit(),
         Some("--provision") => provision_exit(),
         Some("--reconcile") => reconcile_exit(),
         Some("--rotate-keys") => rotate_exit(),
@@ -88,15 +125,67 @@ fn ata_balance_exit() -> i32 {
 }
 
 fn health_exit() -> i32 {
-    match production::LivePolicy::load() {
-        Ok(policy) => {
-            println!("{}", production::health_report(&policy));
-            0
-        }
+    let policy = match production::LivePolicy::load() {
+        Ok(policy) => policy,
         Err(message) => {
             eprintln!("[skye] {message}");
+            return 2;
+        }
+    };
+    println!("{}", production::health_report(&policy));
+    match adapter_jsonrpc::live_health(&policy.chain) {
+        Ok(read) => {
+            println!(
+                "dial=1 chain={} ok={} height={} {}",
+                read.chain,
+                u8::from(read.ok),
+                read.height,
+                read.detail
+            );
+            i32::from(!read.ok) * 2
+        }
+        Err(err) => {
+            eprintln!("[skye] health dial refused: {err:?}");
             2
         }
+    }
+}
+
+fn balance_exit() -> i32 {
+    let policy = match production::LivePolicy::load() {
+        Ok(policy) => policy,
+        Err(message) => {
+            eprintln!("[skye] {message}");
+            return 2;
+        }
+    };
+    let address = std::env::var("SKYE_ADDRESS")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| production::desk_address(&policy.chain).to_owned());
+    match adapter_jsonrpc::live_balance(&policy.chain, &address) {
+        Ok(read) => {
+            println!(
+                "dial=1 chain={} address={} atomic={}",
+                read.chain, read.address, read.atomic
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("[skye] balance dial refused: {err:?}");
+            2
+        }
+    }
+}
+
+fn check_exit() -> i32 {
+    let health = health_exit();
+    let balance = balance_exit();
+    println!("{}", production::provision_status());
+    if health == 0 && balance == 0 {
+        0
+    } else {
+        2
     }
 }
 
@@ -113,7 +202,7 @@ fn reconcile_exit() -> i32 {
             return 2;
         }
     };
-    if std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1") {
+    if production::offline() {
         println!("reconcile=offline");
         return 0;
     }
@@ -207,7 +296,7 @@ fn rotate_exit() -> i32 {
 }
 
 fn venue_status_exit() -> i32 {
-    if std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1") {
+    if production::offline() {
         println!("venue=offline");
         return 0;
     }
@@ -869,7 +958,7 @@ fn resident_loop(policy: &production::LivePolicy) -> i32 {
     let mut index = 0_u64;
     let mut last_act = "none";
     while if run_secs == 0 { index < ticks } else { Instant::now() < deadline } {
-        let quote = if std::env::var("SKYE_OFFLINE").ok().as_deref() == Some("1") {
+        let quote = if production::offline() {
             None
         } else {
             tape_book.fetch()

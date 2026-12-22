@@ -31,7 +31,7 @@ pub(crate) fn set_plan_side(side: domain_execution::Side) {
     );
 }
 
-fn plan_side() -> domain_execution::Side {
+pub(crate) fn plan_side() -> domain_execution::Side {
     match PLAN_SIDE.load(Ordering::SeqCst) {
         2 => domain_execution::Side::Sell,
         1 => domain_execution::Side::Buy,

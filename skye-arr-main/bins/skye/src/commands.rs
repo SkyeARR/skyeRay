@@ -1,22 +1,23 @@
 //! Operator sentences for the desk commands.
 //!
-//! The eight preferred commands are `SKYE RUN`, `RAY RUN`, `SKYE TRADE`,
-//! `RAY TRADE`, `SKYE BUY`, `RAY BUY`, `SKYE SELL`, and `RAY SELL`.
-//! A flag still works. A sentence is the same command, not a second policy.
-//! None of the eight broadcasts. A live send stays `--live`.
+//! `SKYE RUN` and `RAY RUN` boot the resident desk.
+//! `SKYE TRADE`, `RAY TRADE`, `SKYE BUY`, `RAY BUY`, `SKYE SELL`, and `RAY SELL`
+//! enter live mode. The existing signer, price, cap, and two-approver gates
+//! still have to pass before a broadcast.
+//! `SKYE HEALTH`, `SKYE BALANCE`, and `SKYE CHECK` dial. They do not send.
 
 /// What a non-flag command line means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sentence {
     /// Canonical flag, including the leading dashes.
     Flag(&'static str),
-    /// `SKYE RUN` / `RAY RUN`. Resident desk. Not a broadcast.
+    /// `SKYE RUN` / `RAY RUN`. Resident desk.
     Run,
-    /// `SKYE TRADE` / `RAY TRADE`. Dry-run the plan. Not a broadcast.
+    /// `SKYE TRADE` / `RAY TRADE`. Live plan.
     Trade,
-    /// `SKYE BUY` / `RAY BUY`. Dry-run a buy. Not a broadcast.
+    /// `SKYE BUY` / `RAY BUY`. Live buy.
     Buy,
-    /// `SKYE SELL` / `RAY SELL`. Dry-run a sell. Not a broadcast.
+    /// `SKYE SELL` / `RAY SELL`. Live sell.
     Sell,
     /// Boot the resident desk with broadcast held.
     StayOffline,
@@ -35,6 +36,9 @@ pub(crate) fn sentence(raw: &str) -> Option<Sentence> {
         "skye trade" | "ray trade" => Sentence::Trade,
         "skye buy" | "ray buy" => Sentence::Buy,
         "skye sell" | "ray sell" => Sentence::Sell,
+        "skye health" | "ray health" => Sentence::Flag("--health"),
+        "skye balance" | "ray balance" | "balance" => Sentence::Flag("--balance"),
+        "skye check" | "ray check" | "check" => Sentence::Flag("--check"),
         "health" | "how is the desk" | "are we ready" | "desk status" | "desk health" => {
             Sentence::Flag("--health")
         }
@@ -86,6 +90,9 @@ mod tests {
         assert_eq!(sentence("RAY BUY"), Some(Sentence::Buy));
         assert_eq!(sentence("SKYE SELL"), Some(Sentence::Sell));
         assert_eq!(sentence("RAY SELL"), Some(Sentence::Sell));
+        assert_eq!(sentence("SKYE HEALTH"), Some(Sentence::Flag("--health")));
+        assert_eq!(sentence("RAY BALANCE"), Some(Sentence::Flag("--balance")));
+        assert_eq!(sentence("SKYE CHECK"), Some(Sentence::Flag("--check")));
         assert_eq!(sentence("run"), None);
         assert_eq!(sentence("skye send"), None);
     }

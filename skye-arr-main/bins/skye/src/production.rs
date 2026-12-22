@@ -164,12 +164,22 @@ struct LiveRpc {
 }
 
 impl RpcProvider for LiveRpc {
-    fn get_balance(&self, _address: &str) -> Result<u128, AppError> {
-        Ok(0)
+    fn get_balance(&self, address: &str) -> Result<u128, AppError> {
+        if offline() {
+            return Err(app_err("offline desk does not dial"));
+        }
+        adapter_jsonrpc::live_balance(&self.chain, address)
+            .map(|read| read.atomic)
+            .map_err(|err| app_err(&format!("{err:?}")))
     }
 
     fn get_block_height(&self) -> Result<u64, AppError> {
-        Ok(0)
+        if offline() {
+            return Err(app_err("offline desk does not dial"));
+        }
+        adapter_jsonrpc::live_health(&self.chain)
+            .map(|read| read.height)
+            .map_err(|err| app_err(&format!("{err:?}")))
     }
 
     fn send_transaction(&self, bytes: &[u8]) -> Result<String, AppError> {
@@ -211,7 +221,12 @@ struct LiveChain {
 
 impl ChainAdapter for LiveChain {
     fn health(&self) -> Result<app::Value, AppError> {
-        Ok(app::Value::Text(format!("{} live adapter", self.chain)))
+        if offline() {
+            return Ok(app::Value::Text(format!("{} offline", self.chain)));
+        }
+        let read = adapter_jsonrpc::live_health(&self.chain)
+            .map_err(|err| app_err(&format!("{err:?}")))?;
+        Ok(app::Value::Text(read.detail))
     }
 
     fn capabilities(&self) -> Result<app::Value, AppError> {
@@ -687,7 +702,7 @@ fn json_text(body: &str, key: &str) -> Option<String> {
     Some(after[..end].to_owned())
 }
 
-fn desk_address(chain: &str) -> &'static str {
+pub(crate) fn desk_address(chain: &str) -> &'static str {
     match chain {
         "bitcoin" => "bc1q29mueh0sa86l8hml9uuv6rr5etjrc9cuq9kjlk",
         "solana" => "3ConHTxCtHdzyCEsUJ8Yd6zBMHxWVdXnsz8TTqQwueik",
@@ -878,7 +893,7 @@ fn desk_plan(chain: &str, now: u64) -> Result<domain_execution::Plan, String> {
         venue: chain.to_owned(),
         chain: chain_ref,
         asset_pair: "DESK/USD".into(),
-        side: domain_execution::Side::Buy,
+        side: crate::runner::plan_side(),
         size: 1,
         limit_price: 1,
         expiry_unix: now.saturating_add(300),

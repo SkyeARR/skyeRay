@@ -675,6 +675,202 @@ fn b64_payload(value: &str) -> bool {
         })
 }
 
+/// One live read of the configured mainnet endpoint. This dials.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LiveRead {
+    /// `ethereum`, `bitcoin`, or `solana`.
+    pub chain: &'static str,
+    /// False when Solana reports anything other than `ok`.
+    pub ok: bool,
+    /// Block number, block count, or slot.
+    pub height: u64,
+    /// Operator line. No key material.
+    pub detail: String,
+}
+
+/// Confirmed balance of one desk address. This dials.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LiveBalance {
+    /// `ethereum`, `bitcoin`, or `solana`.
+    pub chain: &'static str,
+    /// Address that was read.
+    pub address: String,
+    /// Wei, satoshis, or lamports.
+    pub atomic: u128,
+}
+
+/// Dial chain health. Ethereum reads `eth_chainId` and `eth_blockNumber`.
+/// Bitcoin reads `getbestblockhash` and `getblockcount` on the configured node.
+/// Solana reads `getHealth` and `getSlot`.
+pub fn live_health(chain: &str) -> Result<LiveRead, RpcClientError> {
+    let venue = crate::venue(chain)?;
+    let url = crate::default_dial_url(chain).map_err(RpcClientError::Refused)?;
+    let endpoint = HttpsEndpoint::connect(&url)?;
+    match venue {
+        Venue::Ethereum => {
+            let chain_id = endpoint.eth_chain_id()?;
+            let block = endpoint.eth_block_number()?;
+            let height = parse_height(&block)?;
+            Ok(LiveRead {
+                chain: "ethereum",
+                ok: true,
+                height,
+                detail: format!("url={url} chain_id={chain_id} block={block}"),
+            })
+        }
+        Venue::Bitcoin => {
+            let hash = endpoint.btc_get_best_block_hash()?;
+            let count = endpoint.btc_get_block_count()?;
+            let height = parse_height(&count)?;
+            Ok(LiveRead {
+                chain: "bitcoin",
+                ok: true,
+                height,
+                detail: format!("url={url} height={count} tip={hash}"),
+            })
+        }
+        Venue::Solana => {
+            let health = endpoint.sol_get_health()?;
+            let slot = endpoint.sol_get_slot()?;
+            let height = parse_height(&slot)?;
+            Ok(LiveRead {
+                chain: "solana",
+                ok: health.eq_ignore_ascii_case("ok"),
+                height,
+                detail: format!("url={url} health={health} slot={slot}"),
+            })
+        }
+    }
+}
+
+/// Dial a confirmed balance. Bitcoin uses the mempool.space address document.
+/// A rejected address does not dial.
+pub fn live_balance(chain: &str, address: &str) -> Result<LiveBalance, RpcClientError> {
+    let venue = crate::venue(chain)?;
+    if !address_ok(venue, address) {
+        return Err(RpcClientError::Refused("address rejected"));
+    }
+    let atomic = match venue {
+        Venue::Ethereum => {
+            let url = crate::default_dial_url(chain).map_err(RpcClientError::Refused)?;
+            let endpoint = HttpsEndpoint::connect(&url)?;
+            let params = serde_json::to_string(&serde_json::json!([address, "latest"]))
+                .map_err(|_| RpcClientError::Refused("request was not encoded"))?;
+            parse_eth_quantity(&endpoint.eth_get_balance(&params)?)?
+        }
+        Venue::Bitcoin => {
+            let endpoint = HttpsEndpoint::connect(crate::MEMPOOL_ORIGIN)?;
+            let body = endpoint
+                .get(&format!("/api/address/{address}"))
+                .map_err(|_| RpcClientError::Unavailable("balance read failed".into()))?;
+            let text = std::str::from_utf8(&body)
+                .map_err(|_| RpcClientError::Unavailable("balance document rejected".into()))?;
+            parse_mempool_sats(text)?
+        }
+        Venue::Solana => {
+            let url = crate::default_dial_url(chain).map_err(RpcClientError::Refused)?;
+            let endpoint = HttpsEndpoint::connect(&url)?;
+            parse_sol_lamports(&endpoint.sol_get_balance(address)?)?
+        }
+    };
+    Ok(LiveBalance {
+        chain: match venue {
+            Venue::Ethereum => "ethereum",
+            Venue::Bitcoin => "bitcoin",
+            Venue::Solana => "solana",
+        },
+        address: address.to_owned(),
+        atomic,
+    })
+}
+
+fn address_ok(venue: Venue, address: &str) -> bool {
+    match venue {
+        Venue::Ethereum => eth_address_ok(address),
+        Venue::Bitcoin => bitcoin_address_ok(address),
+        Venue::Solana => solana_address_ok(address),
+    }
+}
+
+fn eth_address_ok(address: &str) -> bool {
+    let Some(hex) = address
+        .strip_prefix("0x")
+        .or_else(|| address.strip_prefix("0X"))
+    else {
+        return false;
+    };
+    hex.len() == 40 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn bitcoin_address_ok(address: &str) -> bool {
+    let bytes = address.as_bytes();
+    (26..=90).contains(&bytes.len()) && bytes.iter().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+fn solana_address_ok(address: &str) -> bool {
+    let bytes = address.as_bytes();
+    (32..=44).contains(&bytes.len())
+        && bytes.iter().all(|byte| {
+            matches!(
+                byte,
+                b'1'..=b'9' | b'A'..=b'H' | b'J'..=b'N' | b'P'..=b'Z' | b'a'..=b'k' | b'm'..=b'z'
+            )
+        })
+}
+
+pub(crate) fn parse_height(text: &str) -> Result<u64, RpcClientError> {
+    let text = text.trim().trim_matches('"');
+    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        if hex.is_empty() {
+            return Err(RpcClientError::Refused("height rejected"));
+        }
+        return u64::from_str_radix(hex, 16)
+            .map_err(|_| RpcClientError::Refused("height rejected"));
+    }
+    text.parse()
+        .map_err(|_| RpcClientError::Refused("height rejected"))
+}
+
+pub(crate) fn parse_eth_quantity(text: &str) -> Result<u128, RpcClientError> {
+    let text = text.trim().trim_matches('"');
+    let hex = text
+        .strip_prefix("0x")
+        .or_else(|| text.strip_prefix("0X"))
+        .ok_or(RpcClientError::Refused("balance is not a quantity"))?;
+    if hex.is_empty() {
+        return Ok(0);
+    }
+    u128::from_str_radix(hex, 16).map_err(|_| RpcClientError::Refused("balance is not a quantity"))
+}
+
+pub(crate) fn parse_sol_lamports(body: &str) -> Result<u128, RpcClientError> {
+    let value: serde_json::Value = serde_json::from_str(body)
+        .map_err(|_| RpcClientError::Unavailable("balance document rejected".into()))?;
+    let lamports = value
+        .get("value")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or(RpcClientError::Refused("balance is not a quantity"))?;
+    Ok(u128::from(lamports))
+}
+
+pub(crate) fn parse_mempool_sats(body: &str) -> Result<u128, RpcClientError> {
+    let value: serde_json::Value = serde_json::from_str(body)
+        .map_err(|_| RpcClientError::Unavailable("balance document rejected".into()))?;
+    let stats = value
+        .get("chain_stats")
+        .ok_or(RpcClientError::Refused("balance is not a quantity"))?;
+    let funded = stats
+        .get("funded_txo_sum")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or(RpcClientError::Refused("balance is not a quantity"))?;
+    let spent = stats
+        .get("spent_txo_sum")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or(RpcClientError::Refused("balance is not a quantity"))?;
+    Ok(u128::from(funded.saturating_sub(spent)))
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1014,5 +1210,42 @@ mod tests {
         let (method, params) = submit_params(Venue::Solana, "AAAAAAAA").expect("sol");
         assert_eq!(method, "sendTransaction");
         assert_eq!(params, r#"["AAAAAAAA",{"encoding":"base64"}]"#);
+    }
+}
+
+#[cfg(test)]
+mod live_reads {
+    use super::{
+        live_balance, parse_eth_quantity, parse_height, parse_mempool_sats, parse_sol_lamports,
+    };
+    use crate::RpcClientError;
+
+    #[test]
+    fn quantities_parse_without_a_dial() {
+        assert_eq!(parse_eth_quantity("0x10").expect("wei"), 16);
+        assert_eq!(parse_eth_quantity("0x0").expect("zero"), 0);
+        assert_eq!(parse_height("0x2a").expect("block"), 42);
+        assert_eq!(parse_height("100").expect("count"), 100);
+        assert_eq!(
+            parse_sol_lamports(r#"{"context":{"slot":1},"value":9}"#).expect("lamports"),
+            9
+        );
+        assert_eq!(
+            parse_mempool_sats(
+                r#"{"chain_stats":{"funded_txo_sum":10,"spent_txo_sum":3},"mempool_stats":{"funded_txo_sum":1,"spent_txo_sum":0}}"#
+            )
+            .expect("sats"),
+            7
+        );
+    }
+
+    #[test]
+    fn a_bad_address_is_refused_before_a_dial() {
+        let err = live_balance("ethereum", "not-an-address").expect_err("rejected");
+        assert_eq!(err, RpcClientError::Refused("address rejected"));
+        let err = live_balance("bitcoin", "../etc").expect_err("path");
+        assert_eq!(err, RpcClientError::Refused("address rejected"));
+        let err = live_balance("solana", "short").expect_err("short");
+        assert_eq!(err, RpcClientError::Refused("address rejected"));
     }
 }

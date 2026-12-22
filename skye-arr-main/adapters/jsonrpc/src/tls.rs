@@ -311,9 +311,20 @@ impl HttpsEndpoint {
         self.call_method(RpcMethod::SolGetSignatureStatuses, &params)
     }
 
+    /// Solana `getBalance`. Params: `["<address>"]`.
+    pub fn sol_get_balance(&self, address: &str) -> Result<String, RpcClientError> {
+        let params = json_string_array(address)?;
+        self.call_method(RpcMethod::SolGetBalance, &params)
+    }
+
     /// Bitcoin `getbestblockhash`. Params: `[]`.
     pub fn btc_get_best_block_hash(&self) -> Result<String, RpcClientError> {
         self.call_method(RpcMethod::BtcGetBestBlockHash, "[]")
+    }
+
+    /// Bitcoin `getblockcount`. Params: `[]`.
+    pub fn btc_get_block_count(&self) -> Result<String, RpcClientError> {
+        self.call_method(RpcMethod::BtcGetBlockCount, "[]")
     }
 
     /// Bitcoin `getrawtransaction`. Params: `["<txid>"]`.

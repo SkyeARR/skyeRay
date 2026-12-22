@@ -29,6 +29,16 @@ fn main() {
     let (first, mut tail) = if rest.first().is_some_and(|word| !word.starts_with('-')) {
         match commands::sentence(&rest.join(" ")) {
             Some(commands::Sentence::Flag(flag)) => (Some(flag.to_owned()), Vec::new()),
+            Some(commands::Sentence::Run) => (Some("--run".to_owned()), Vec::new()),
+            Some(commands::Sentence::Trade) => (Some("--dry-run".to_owned()), Vec::new()),
+            Some(commands::Sentence::Buy) => {
+                runner::set_plan_side(domain_execution::Side::Buy);
+                (Some("--dry-run".to_owned()), Vec::new())
+            }
+            Some(commands::Sentence::Sell) => {
+                runner::set_plan_side(domain_execution::Side::Sell);
+                (Some("--dry-run".to_owned()), Vec::new())
+            }
             Some(commands::Sentence::StayOffline) => {
                 production::hold_send();
                 (None, Vec::new())
@@ -39,7 +49,9 @@ fn main() {
             }
             None => {
                 eprintln!("[skye] unknown command {}", rest.join(" "));
-                eprintln!("[skye] try \"how is the desk\" or --health");
+                eprintln!(
+                    "[skye] try SKYE RUN, RAY RUN, SKYE TRADE, RAY TRADE, SKYE BUY, RAY BUY, SKYE SELL, or RAY SELL"
+                );
                 std::process::exit(2);
             }
         }

@@ -1,13 +1,23 @@
 //! Operator sentences for the desk commands.
 //!
+//! The eight preferred commands are `SKYE RUN`, `RAY RUN`, `SKYE TRADE`,
+//! `RAY TRADE`, `SKYE BUY`, `RAY BUY`, `SKYE SELL`, and `RAY SELL`.
 //! A flag still works. A sentence is the same command, not a second policy.
-//! A sentence that asks to send is refused: a live send stays `--live`.
+//! None of the eight broadcasts. A live send stays `--live`.
 
 /// What a non-flag command line means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sentence {
     /// Canonical flag, including the leading dashes.
     Flag(&'static str),
+    /// `SKYE RUN` / `RAY RUN`. Resident desk. Not a broadcast.
+    Run,
+    /// `SKYE TRADE` / `RAY TRADE`. Dry-run the plan. Not a broadcast.
+    Trade,
+    /// `SKYE BUY` / `RAY BUY`. Dry-run a buy. Not a broadcast.
+    Buy,
+    /// `SKYE SELL` / `RAY SELL`. Dry-run a sell. Not a broadcast.
+    Sell,
     /// Boot the resident desk with broadcast held.
     StayOffline,
     /// The words asked to broadcast. Do not.
@@ -21,6 +31,10 @@ pub(crate) fn sentence(raw: &str) -> Option<Sentence> {
         return None;
     }
     Some(match text.as_str() {
+        "skye run" | "ray run" => Sentence::Run,
+        "skye trade" | "ray trade" => Sentence::Trade,
+        "skye buy" | "ray buy" => Sentence::Buy,
+        "skye sell" | "ray sell" => Sentence::Sell,
         "health" | "how is the desk" | "are we ready" | "desk status" | "desk health" => {
             Sentence::Flag("--health")
         }
@@ -61,6 +75,20 @@ fn normalize(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_eight_desk_commands() {
+        assert_eq!(sentence("SKYE RUN"), Some(Sentence::Run));
+        assert_eq!(sentence("RAY RUN"), Some(Sentence::Run));
+        assert_eq!(sentence("SKYE TRADE"), Some(Sentence::Trade));
+        assert_eq!(sentence("RAY TRADE"), Some(Sentence::Trade));
+        assert_eq!(sentence("SKYE BUY"), Some(Sentence::Buy));
+        assert_eq!(sentence("RAY BUY"), Some(Sentence::Buy));
+        assert_eq!(sentence("SKYE SELL"), Some(Sentence::Sell));
+        assert_eq!(sentence("RAY SELL"), Some(Sentence::Sell));
+        assert_eq!(sentence("run"), None);
+        assert_eq!(sentence("skye send"), None);
+    }
 
     #[test]
     fn a_sentence_is_the_same_command_as_the_flag() {

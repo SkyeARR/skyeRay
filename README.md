@@ -87,13 +87,12 @@ A binary that builds is not a live venue. No-argument `skye` runs the resident l
 
 ## Typed lane
 
-`skye --usdc-quote` prints one JSON-RPC `eth_call` for 1000 USDC on Sepolia (`chain_id` 11155111, atomic `1000000000`) against Circle's contract `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`. The calldata is `balanceOf(address(0))`, built with `alloy-contract`. It is a read. `broadcast` is 0. `encode_usdc_approval` builds `approve` calldata and `broadcast_usdc_approval` refuses it. USDC on Base and Aptos stays one `Lane::UsdcBaseAptos` variant and is quote-only.
-
-`skye --ata-balance` prints the SPL associated-token account for devnet or mainnet-beta USDC and the method `getTokenAccountBalance`. It does not dial. Solana's client import is `solana_rpc_client::rpc_client::RpcClient` at 4.4.2. Bitcoin Core auth is `Auth::None` for signet and mainnet: no cookie file and no socket. A known mainnet identity read may dial. Send methods stay refused on that helper.
-
-`poll` routes `ChainRpc::Official` through `Provider::send` and `ChainRpc::Auxiliary` to a ticket that does not post and does not send. `POST /api/usdc/quote` on `skyear_api` requires the operator grant and returns those integers. `POST /mcp` lists tools and refuses `sign_ticket`. `submit_insight` returns `armed=false`. The Grok Bot policy is `skye-arr-main/policy/grok-bot.yaml`; `skye_bot` will not call a tool that file does not list. `bot_account_id` is empty and `enterprise_audit_enabled` is false, so `live_connector_allowed` is false. `SKYE_SIGNER_BACKEND` is `software`, `kms`, `hsm`, or `auto`. `kms` and `auto` with the three `SKYE_KMS_*` variables use the HTTP sidecar. `hsm` accepts only `hsm://desk/signer` and opens a PKCS#11 session when the operator module and PIN are present. A missing module or PIN leaves the token closed. `auto` falls back to software only when no sidecar config was supplied. A rejected sidecar config does not fall back. Live mode also requires `SKYE_OWNER_SIG` (hex, at least 32 bytes) and a journal credit that matches the funded notional. A frozen reconciliation does not broadcast.
-
----
+USDC quote. Read the price of 1000 USDC. Does not send.
+Token balance. Read the USDC token account. Does not send.
+Poll. Ask the chain. Does not send.
+Quote route. Return the USDC numbers. Does not send.
+Tool list. List the tools. Does not sign.
+Insight. Record a note. Does not arm a send.
 
 ## Closed in this pass
 
@@ -304,44 +303,42 @@ Public market reads use vault hosts. No-argument `skye` runs the resident loop a
 
 From `skye-arr-main`:
 
-Build the release.
-Run the tests.
-Run the doc tests.
+Build the release. Compile the desk.
+Run the tests. Check the desk.
+Run the doc tests. Check the written examples.
 Lint the workspace. A warning fails the build.
-Check the formatting.
-
-The desk commands are `SKYE RUN`, `RAY RUN`, `SKYE TRADE`, `RAY TRADE`, `SKYE BUY`, `RAY BUY`, `SKYE SELL`, `RAY SELL`, `SKYE HEALTH`, `RAY HEALTH`, `SKYE BALANCE`, `RAY BALANCE`, `SKYE CHECK`, and `RAY CHECK`.
+Check the formatting. The layout has to match.
 
 ## Run
 
 ```text
-SKYE RUN
-RAY RUN
-SKYE TRADE
-RAY TRADE
-SKYE BUY
-RAY BUY
-SKYE SELL
-RAY SELL
-SKYE HEALTH
-RAY HEALTH
-SKYE BALANCE
-RAY BALANCE
-SKYE CHECK
-RAY CHECK
+SKYE RUN. Start the desk.
+RAY RUN. Start the desk.
+SKYE TRADE. Live trade.
+RAY TRADE. Live trade.
+SKYE BUY. Live buy.
+RAY BUY. Live buy.
+SKYE SELL. Live sell.
+RAY SELL. Live sell.
+SKYE HEALTH. Read chain health.
+RAY HEALTH. Read chain health.
+SKYE BALANCE. Read the desk balance.
+RAY BALANCE. Read the desk balance.
+SKYE CHECK. Read health, balance, and the token.
+RAY CHECK. Read health, balance, and the token.
 ```
 
-One approver is enough. Run starts the desk. Trade, buy, and sell are live. Health, balance, and check read the chain.
+One approver is enough. Run starts the desk. Trade, buy, and sell are live. Health, balance, and check read the chain. They do not send.
 
 ## Watching the tree
 
 The watchdog walks a directory, signs it, and reports a change.
 
-Make a key.
-Set the traps.
-Sign the tree.
-Check the tree.
-Watch the tree.
+Make a key. Write the signing key.
+Set the traps. Drop the decoy files.
+Sign the tree. Record the baseline.
+Check the tree. Compare it to the baseline.
+Watch the tree. Keep comparing.
 
 Same tree is 0. A change is 1. A fatal error is 2.
 

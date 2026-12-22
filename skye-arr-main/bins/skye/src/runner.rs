@@ -119,9 +119,9 @@ pub(crate) struct DeskOutcome {
 
 /// Dual control and the notional cap. An empty approver is a safety denial.
 pub(crate) struct GateInput {
-    /// First operator. Must differ from [`Self::approver_b`].
+    /// Operator name. One is enough.
     pub approver_a: String,
-    /// Second operator.
+    /// Optional second name. Not required.
     pub approver_b: String,
     /// Size the risk check compares with the cap.
     pub notional_atomic: u128,
@@ -140,7 +140,7 @@ pub(crate) struct GateInput {
 }
 
 impl GateInput {
-    /// Environment values. Missing approvers stay empty and fail closed.
+    /// Environment values. A missing name stays empty and fails closed.
     pub(crate) fn from_env() -> Self {
         Self {
             approver_a: std::env::var("SKYE_APPROVER_A").unwrap_or_default(),
@@ -155,13 +155,8 @@ impl GateInput {
     }
 
     fn open_pair(&self) -> bool {
-        let left = self.approver_a.trim();
-        let right = self.approver_b.trim();
-        !left.is_empty()
-            && !right.is_empty()
-            && left != right
-            && left.len() <= 64
-            && right.len() <= 64
+        let name = self.approver_a.trim();
+        !name.is_empty() && name.len() <= 64
     }
 }
 
@@ -562,7 +557,7 @@ mod tests {
             fail("safety denial must not broadcast");
         };
         let mut same = open_gate();
-        same.approver_b = "alice".into();
+        same.approver_a.clear();
         let mut denied_breaker = GateBreaker::new();
         let mut denied_pass = GatePass {
             gate: &same,

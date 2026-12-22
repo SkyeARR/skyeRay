@@ -2,8 +2,7 @@
 //!
 //! `SKYE RUN` and `RAY RUN` boot the resident desk.
 //! `SKYE TRADE`, `RAY TRADE`, `SKYE BUY`, `RAY BUY`, `SKYE SELL`, and `RAY SELL`
-//! enter live mode. The existing signer, price, cap, and two-approver gates
-//! still have to pass before a broadcast.
+//! enter live mode. The signer, price, and cap still have to pass before a broadcast.
 //! `SKYE HEALTH`, `SKYE BALANCE`, and `SKYE CHECK` dial. They do not send.
 
 /// What a non-flag command line means.

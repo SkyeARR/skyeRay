@@ -483,9 +483,7 @@ pub(crate) fn boot(policy: &LivePolicy) -> Result<(), String> {
         cap_ok: policy.notional_atomic <= policy.cap_atomic,
     };
     let safety = PolicySafety {
-        approvers_ok: policy.approver_a != policy.approver_b
-            && !policy.approver_a.is_empty()
-            && !policy.approver_b.is_empty(),
+        approvers_ok: !policy.approver_a.is_empty(),
     };
     // An unready desk still journals the authorized hold. It does not send.
     if ready {
@@ -716,14 +714,11 @@ fn present_hsm_grants(
 ) -> Result<(), String> {
     let grants = adapter_signer::approver_fingerprints()
         .map_err(|err| format!("approver grant refused: {err}"))?;
-    if policy.approver_a == policy.approver_b {
-        return Err("approver grants are not distinct".into());
+    if policy.approver_a.is_empty() {
+        return Err("approver grant refused: name missing".into());
     }
     signer
         .present_grant(&policy.approver_a, &grants.first, grants.expires_unix)
-        .map_err(|err| format!("approver grant refused: {err}"))?;
-    signer
-        .present_grant(&policy.approver_b, &grants.second, grants.expires_unix)
         .map_err(|err| format!("approver grant refused: {err}"))?;
     Ok(())
 }

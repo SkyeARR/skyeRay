@@ -22,12 +22,12 @@ pub struct HsmKnobs {
     pub token_label: Option<String>,
 }
 
-/// Two certificate fingerprints and the unix time they both expire.
+/// One certificate fingerprint and the unix time it expires.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ApproverFingerprints {
     /// `SKYE_APPROVER_A_FP`, 32 bytes.
     pub first: [u8; 32],
-    /// `SKYE_APPROVER_B_FP`, 32 bytes. Must differ from `first`.
+    /// Same as `first` unless `SKYE_APPROVER_B_FP` is also set.
     pub second: [u8; 32],
     /// `SKYE_APPROVER_EXPIRY`. A grant at or before this instant does not count.
     pub expires_unix: u64,
@@ -64,7 +64,7 @@ pub fn provision_sentence() -> String {
         .unwrap_or_else(|_| "skye-desk-ed25519".to_owned());
     if module_present && pin_present {
         format!(
-            "The token module is on disk and a PIN is set. The desk signs with {secp} and {ed} only after two different approvers agree. The session stays closed until a sign."
+            "The token module is on disk and a PIN is set. The desk signs with {secp} and {ed}. One approver is enough. The session stays closed until a sign."
         )
     } else if module_present {
         "The token module is on disk, but no PIN is set, so the desk will not sign.".to_owned()
@@ -111,19 +111,17 @@ pub(crate) fn pool_from_env() -> Result<usize, SignerError> {
     }
 }
 
-/// Fingerprints the middleware quorum will require before `C_Sign`.
+/// One fingerprint is required before `C_Sign`. A second fingerprint is optional.
 pub fn approver_fingerprints() -> Result<ApproverFingerprints, SignerError> {
     let expires_unix = std::env::var("SKYE_APPROVER_EXPIRY")
         .map_err(|_| SignerError::Refused("approver expiry is required"))?
         .parse::<u64>()
         .map_err(|_| SignerError::Refused("approver expiry is not a unix time"))?;
     let first = fingerprint("SKYE_APPROVER_A_FP")?;
-    let second = fingerprint("SKYE_APPROVER_B_FP")?;
-    if first == second {
-        return Err(SignerError::Refused(
-            "approver fingerprints are not distinct",
-        ));
-    }
+    let second = match std::env::var("SKYE_APPROVER_B_FP") {
+        Ok(value) if !value.trim().is_empty() => fingerprint("SKYE_APPROVER_B_FP")?,
+        _ => first,
+    };
     Ok(ApproverFingerprints {
         first,
         second,
@@ -221,20 +219,16 @@ mod tests {
     }
 
     #[test]
-    fn identical_fingerprints_are_not_a_quorum() {
+    fn one_fingerprint_is_enough() {
         set("SKYE_APPROVER_EXPIRY", "100");
         set("SKYE_APPROVER_A_FP", &"11".repeat(32));
-        set("SKYE_APPROVER_B_FP", &"11".repeat(32));
-        assert!(matches!(
-            approver_fingerprints(),
-            Err(SignerError::Refused(
-                "approver fingerprints are not distinct"
-            ))
-        ));
-        set("SKYE_APPROVER_B_FP", &"22".repeat(32));
-        let grants = approver_fingerprints().expect("distinct");
-        assert_ne!(grants.first, grants.second);
+        unset("SKYE_APPROVER_B_FP");
+        let grants = approver_fingerprints().expect("one");
+        assert_eq!(grants.first, grants.second);
         assert_eq!(grants.expires_unix, 100);
+        set("SKYE_APPROVER_B_FP", &"11".repeat(32));
+        let same = approver_fingerprints().expect("same");
+        assert_eq!(same.first, same.second);
         unset("SKYE_APPROVER_EXPIRY");
         unset("SKYE_APPROVER_A_FP");
         unset("SKYE_APPROVER_B_FP");

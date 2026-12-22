@@ -1,4 +1,4 @@
-# SkyeAR
+# SkyeRay build and run is still cargo build --release, test, etc the run commands below are just a dream 4now
 
 > **Safety-first, open-source crypto research desk — written in Rust. Posture: no-argument skye boots the production composition, runs the resident loop, and broadcasts only after the policy gates. An unprovisioned boot fails closed and does not send. SHA-256 on a stored desk artifact is the digest; Ed25519 + ML-DSA-65 over that digest is the boot signature. --dry-run signs and does not send. Live RPC is https:// only. A remote model download is kept only when the pinned https source and every SHA-256 match. A self-test is not an operator baseline. ADRs 0001–0020 are accepted. The HSM token stays closed until a PKCS#11 module and PIN are present.**
 

@@ -30,10 +30,10 @@ pub use txbuild::{
     TxRequest,
 };
 pub use usdc::{
-    broadcast_usdc_approval, encode_usdc_approval, sepolia_usdc_quote_1000, APTOS_MAINNET_USDC,
-    APTOS_TESTNET_USDC, BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, ETHEREUM_MAINNET_USDC,
-    QUOTE_ATOMIC, QUOTE_WHOLE, SEPOLIA_CHAIN_ID, SEPOLIA_USDC, SOLANA_DEVNET_USDC,
-    SOLANA_MAINNET_USDC, USDC_DECIMALS, UsdcApproval, UsdcQuote,
+    broadcast_usdc_approval, encode_usdc_approval, prepare_usdc, sepolia_usdc_quote_1000,
+    APTOS_MAINNET_USDC, APTOS_TESTNET_USDC, BASE_MAINNET_USDC, BASE_SEPOLIA_USDC,
+    ETHEREUM_MAINNET_USDC, QUOTE_ATOMIC, QUOTE_WHOLE, SEPOLIA_CHAIN_ID, SEPOLIA_USDC,
+    SOLANA_DEVNET_USDC, SOLANA_MAINNET_USDC, USDC_DECIMALS, UsdcApproval, UsdcQuote,
 };
 
 /// Crate version.

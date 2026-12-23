@@ -13,9 +13,9 @@
 
 use crate::session_cast::MIN_NET_PERCENT;
 
-/// Net must be at least this percent of all-in. Same constant as the cast gate.
+/// Net must be more than this percent of all-in. Same constant as the cast gate.
 pub const PROFIT_NUM: u128 = MIN_NET_PERCENT;
-/// Percent scale. `net * PROFIT_DEN >= all_in * PROFIT_NUM`.
+/// Percent scale. `net * PROFIT_DEN > all_in * PROFIT_NUM`.
 pub const PROFIT_DEN: u128 = 100;
 /// Buy notional ceiling in atomic units. A plan cap cannot outrank this.
 pub const NOTIONAL_CAP: u128 = 1_000_000_000_000;
@@ -80,7 +80,7 @@ pub const fn profit_clears(gross: u128, all_in: u128) -> bool {
     }
     let net = gross.saturating_sub(all_in);
     match (net.checked_mul(PROFIT_DEN), all_in.checked_mul(PROFIT_NUM)) {
-        (Some(left), Some(right)) => left >= right,
+        (Some(left), Some(right)) => left > right,
         _ => false,
     }
 }
@@ -130,5 +130,11 @@ mod tests {
         assert!(!profit_clears(500, all_in));
         assert!(Clearance::admit(1_200, all_in, 1_000, 0).is_some());
         assert!(Clearance::admit(500, all_in, 1_000, 0).is_none());
+    }
+
+    #[test]
+    fn equality_at_ten_percent_does_not_profit_clear() {
+        assert!(!profit_clears(110, 100));
+        assert!(profit_clears(111, 100));
     }
 }

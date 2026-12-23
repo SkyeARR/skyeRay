@@ -1,0 +1,35 @@
+   Compiling adapter-monero v0.1.0 (/workspace/skyeRay/skye-arr-main/adapters/monero)
+   Compiling skye v0.1.0 (/workspace/skyeRay/skye-arr-main/bins/skye)
+warning: unused variable: `tick`
+   --> bins/skye/src/production.rs:805:5
+    |
+805 |     tick: &crate::resident::Tick,
+    |     ^^^^ help: if this is intentional, prefix it with an underscore: `_tick`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `skye` (bin "skye" test) generated 1 warning (run `cargo fix --bin "skye" -p skye --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.27s
+     Running unittests src/main.rs (target/debug/deps/skye-d56250fbe9ae7eef)
+
+running 1 test
+test production::tests::maybe_broadcast_holds_the_resident_tick ... FAILED
+
+failures:
+
+---- production::tests::maybe_broadcast_holds_the_resident_tick stdout ----
+
+thread 'production::tests::maybe_broadcast_holds_the_resident_tick' (17543) panicked at bins/skye/src/production.rs:1002:9:
+assertion `left == right` failed
+  left: Ok(false)
+ right: Err("broadcast without a tick")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    production::tests::maybe_broadcast_holds_the_resident_tick
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p skye --bin skye`
+EXIT:101

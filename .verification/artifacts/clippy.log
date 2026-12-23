@@ -1,0 +1,8 @@
+    Checking skye v0.1.0 (/workspace/skyeRay/skye-arr-main/bins/skye)
+    Checking cross-arb v0.1.0 (/workspace/skyeRay/skye-arr-main/bins/cross-arb)
+    Checking adapter-sdk v0.1.0 (/workspace/skyeRay/skye-arr-main/adapters/sdk)
+    Checking adapter-monero v0.1.0 (/workspace/skyeRay/skye-arr-main/adapters/monero)
+    Checking domain-execution v0.1.0 (/workspace/skyeRay/skye-arr-main/domains/execution)
+    Checking domain-foundation v0.1.0 (/workspace/skyeRay/skye-arr-main/domains/foundation)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.41s
+EXIT:0

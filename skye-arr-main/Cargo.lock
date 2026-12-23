@@ -155,6 +155,7 @@ dependencies = [
  "alloy-primitives",
  "bitcoin",
  "bitcoincore-rpc",
+ "domain-foundation",
  "k256",
  "skye-zig",
  "solana-pubkey 4.4.0",

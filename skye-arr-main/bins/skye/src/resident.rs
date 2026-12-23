@@ -3,7 +3,39 @@
 //! Shutdown rejects later ticks and passes. Health and metrics are plain text.
 //! Replay counts tick lines and pass lines. A pass records the decision. Broadcast is a later live step.
 
-/// In-memory resident state.
+/// One open pass. Built only by [`DeskLoop::hold_tick`]. `id` is never zero.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Tick {
+    id: u64,
+}
+
+impl Tick {
+    /// Pass number this tick will record. Never zero.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn id(self) -> u64 {
+        self.id
+    }
+
+    /// True when this value was held from a live loop.
+    pub(crate) fn held(self) -> bool {
+        self.id > 0
+    }
+
+    /// A tick no loop opened. Tests use this to kill a deleted gate.
+    #[cfg(test)]
+    pub(crate) fn unheld() -> Self {
+        Self { id: 0 }
+    }
+}
+
+/// One chain balance on this pass. Atomic units of that chain.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Balance {
+    /// `bitcoin`, `ethereum`, `base`, `solana`, or `usdc`.
+    pub chain: &'static str,
+    /// Confirmed atomic units. Zero is a reading, not a missing row.
+    pub atomic: u128,
+}
 #[derive(Clone, Debug)]
 pub(crate) struct DeskLoop {
     ticks: u64,
@@ -55,6 +87,16 @@ impl DeskLoop {
         }
     }
 
+    /// The tick the next pass will record. Shutdown has no tick.
+    pub(crate) fn hold_tick(&self) -> Result<Tick, &'static str> {
+        if self.stopped {
+            return Err("stopped");
+        }
+        Ok(Tick {
+            id: self.ticks.saturating_add(1),
+        })
+    }
+
     /// One closed signal. The unit test uses this. `--run` uses [`Self::pass`].
     #[cfg(test)]
     pub(crate) fn tick(&mut self, signal: &str, gate_open: bool) -> Result<(), &'static str> {
@@ -84,6 +126,10 @@ impl DeskLoop {
         }
         if reading.pair.is_empty() || reading.pair.len() > 16 {
             return Err("signal rejected");
+        }
+        let balances = balances_for_pass(reading);
+        if balances_admit(&balances).is_err() {
+            return Err("balances");
         }
         self.ticks = self.ticks.saturating_add(1);
         self.executions = self.executions.saturating_add(1);
@@ -133,6 +179,40 @@ impl DeskLoop {
     pub(crate) fn journal(&self) -> &[String] {
         &self.journal
     }
+}
+
+/// The five balances on this reading. Never an empty slice.
+pub(crate) fn balances_for_pass(reading: &Reading) -> [Balance; 5] {
+    [
+        Balance {
+            chain: "bitcoin",
+            atomic: u128::from(reading.btc_sats),
+        },
+        Balance {
+            chain: "ethereum",
+            atomic: reading.eth_wei,
+        },
+        Balance {
+            chain: "base",
+            atomic: reading.base_wei,
+        },
+        Balance {
+            chain: "solana",
+            atomic: u128::from(reading.sol_lamports),
+        },
+        Balance {
+            chain: "usdc",
+            atomic: u128::from(reading.usdc_atomic),
+        },
+    ]
+}
+
+/// Admit the rows the pass actually read. An empty slice is not a cadence.
+pub(crate) fn balances_admit(balances: &[Balance]) -> Result<usize, &'static str> {
+    if balances.is_empty() || balances.iter().any(|row| row.chain.is_empty()) {
+        return Err("empty balances");
+    }
+    Ok(balances.len())
 }
 
 /// `hold` without a spot, `yield` when a trade is at least 10% from spot, `lift` when the bid is through the 800 bps offer, otherwise `stand`.
@@ -210,5 +290,38 @@ mod tests {
         assert!(desk.metrics().contains("skye_executions_total 4"));
         assert!(desk.metrics().contains("skye_broadcasts_total 0"));
         assert!(desk.journal().iter().any(|line| line.contains("debug=range")));
+    }
+
+    #[test]
+    fn a_pass_admits_the_reading_balances_and_holds_a_tick() {
+        let reading = Reading {
+            pair: "xmr_btc",
+            spot_sats: 1,
+            bid_sats: 0,
+            ask_sats: 1,
+            btc_sats: 5,
+            eth_wei: 6,
+            base_wei: 7,
+            sol_lamports: 8,
+            usdc_atomic: 9,
+            tx_sats: 0,
+            yield_bps: 0,
+            debug: "0",
+        };
+        let rows = balances_for_pass(&reading);
+        assert_eq!(rows.len(), 5);
+        assert!(balances_admit(&[]).is_err());
+        assert_eq!(balances_admit(&rows), Ok(5));
+        assert_eq!(rows[0].atomic, 5);
+        assert_eq!(rows[4].atomic, 9);
+        let desk = DeskLoop::new();
+        let tick = desk.hold_tick().expect("tick");
+        assert!(tick.held());
+        assert_eq!(tick.id(), 1);
+        let mut desk = desk;
+        assert_eq!(desk.pass(&reading).ok(), Some("stand"));
+        assert!(desk.hold_tick().expect("next").id() == 2);
+        desk.shutdown();
+        assert!(desk.hold_tick().is_err());
     }
 }

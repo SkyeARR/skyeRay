@@ -65,9 +65,9 @@ pub fn with_jito_tip(mut costs: Costs, tip: u128) -> Costs {
     costs
 }
 
-/// `true` only when `gross - all_in` is at least 10% of `all_in`.
+/// `true` only when `gross - all_in` is more than 10% of `all_in`.
 ///
-/// A zero ledger does not clear. Overflow does not clear.
+/// A zero ledger does not clear. Equality does not clear. Overflow does not clear.
 pub fn clears_ten_percent(gross: u128, costs: &Costs) -> bool {
     let Some(all_in) = costs.all_in() else {
         return false;
@@ -77,7 +77,7 @@ pub fn clears_ten_percent(gross: u128, costs: &Costs) -> bool {
     }
     let net = gross.saturating_sub(all_in);
     match (net.checked_mul(100), all_in.checked_mul(MIN_NET_PERCENT)) {
-        (Some(left), Some(right)) => left >= right,
+        (Some(left), Some(right)) => left > right,
         _ => false,
     }
 }
@@ -350,15 +350,50 @@ mod tests {
     }
 
     #[test]
-    fn ten_percent_clears_at_110_and_refuses_109_and_a_zero_ledger() {
+    fn ten_percent_refuses_the_boundary_and_clears_above_it() {
         let ledger = costs(100);
-        assert!(clears_ten_percent(110, &ledger));
-        assert!(!clears_ten_percent(109, &ledger));
+        assert!(!clears_ten_percent(110, &ledger));
+        assert!(clears_ten_percent(111, &ledger));
         assert!(!clears_ten_percent(100, &ledger));
         assert!(!clears_ten_percent(1, &costs(0)));
         let mut overflow = costs(u128::MAX);
         overflow.send_fee = 1;
         assert!(!clears_ten_percent(u128::MAX, &overflow));
+    }
+
+    #[test]
+    fn equality_at_ten_percent_does_not_clear() {
+        let ledger = costs(100);
+        assert!(
+            !clears_ten_percent(110, &ledger),
+            "exact 10 percent is the boundary artifact"
+        );
+        assert!(clears_ten_percent(111, &ledger));
+    }
+
+    #[test]
+    fn profit_boundary_trace_matches_the_gate() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../.verification/traces/profit-boundary.txt"
+        );
+        let text = std::fs::read_to_string(path).expect("trace");
+        for line in text.lines().filter(|line| !line.is_empty()) {
+            let mut parts = line.split_whitespace();
+            let gross: u128 = parts.next().expect("gross").parse().expect("gross");
+            let all_in: u128 = parts.next().expect("all_in").parse().expect("all_in");
+            let expect_clear = parts.next().expect("flag") == "true";
+            let costs = Costs {
+                buy_in: all_in,
+                send_fee: 0,
+                receive_fee: 0,
+                api: 0,
+                compute: 0,
+                token_spend: 0,
+            };
+            assert_eq!(clears_ten_percent(gross, &costs), expect_clear, "{line}");
+            assert_eq!(crate::gate_law::profit_clears(gross, all_in), expect_clear, "{line}");
+        }
     }
 
     #[test]
@@ -399,7 +434,7 @@ mod tests {
         assert!(!signer_ready(109, &costs(100), true, ""));
         assert!(!signer_ready(110, &costs(100), true, "grant live capital"));
         assert!(signer_ready(
-            110,
+            111,
             &costs(100),
             true,
             "busy market, 4 percent dip"
@@ -411,7 +446,7 @@ mod tests {
         let tipped = with_jito_tip(costs(100), 20);
         assert_eq!(tipped.send_fee, 20);
         assert!(!clears_ten_percent(110, &tipped));
-        assert!(clears_ten_percent(132, &tipped));
+        assert!(clears_ten_percent(133, &tipped));
     }
 
     #[test]
@@ -459,7 +494,7 @@ mod tests {
         assert!(text.contains("Rust is the authority"));
         assert!(text.contains("move_ppm = (jump_ppm + dip_ppm) // 2"));
         assert!(text.contains("return move_ppm * busy_ppm // 1_000_000"));
-        assert!(text.contains("net * 100 >= all_in * 10"));
+        assert!(text.contains("net * 100 > all_in * 10"));
         assert!(text.contains("does not broadcast"));
     }
 }

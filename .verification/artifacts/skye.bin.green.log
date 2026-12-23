@@ -1,0 +1,44 @@
+   Compiling skye v0.1.0 (/workspace/skyeRay/skye-arr-main/bins/skye)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.45s
+     Running unittests src/main.rs (target/debug/deps/skye-d56250fbe9ae7eef)
+
+running 35 tests
+test adapter_registry::tests::construction_fails_when_journal_is_down ... ok
+test adapter_registry::tests::any_adapter_failure_fails_boot_and_leaves_booted_false ... ok
+test adapter_registry::tests::failed_boot_journal_append_is_fatal ... ok
+test adapter_registry::tests::full_boot_marks_booted ... ok
+test adapter_registry::tests::missing_required_adapter_fails_boot ... ok
+test app::tests::create_all_adapters_loads_every_chain ... ok
+test app::tests::construction_fails_when_boot_journal_is_down ... ok
+test app::tests::create_all_adapters_aborts_on_any_factory_error ... ok
+test archive::tests::the_budget_waits_and_the_second_flight_is_refused ... ok
+test commands::tests::a_sentence_is_the_same_command_as_the_flag ... ok
+test commands::tests::the_eight_desk_commands ... ok
+test pattern::tests::jams_silence_and_dust_do_not_count_and_tells_stay_on_the_card ... ok
+test pattern::tests::preparation_is_before_the_raise_and_submit_dies_with_the_ttl ... ok
+test pattern::tests::thirteen_orderly_exits_seal_once_and_cannot_be_rewritten ... ok
+test production::tests::plan_payload_does_not_need_raw_hex ... ok
+test production::tests::policy_loads_hsm_and_two_approvers ... ok
+test production::tests::unarmed_live_rpc_does_not_send ... ok
+test quote::tests::imbalance_pulls_back_and_a_confidential_id_is_removed ... ok
+test quote::tests::the_reference_has_no_drift_and_the_flat_quote_is_symmetric ... ok
+test resident::tests::a_pass_admits_the_reading_balances_and_holds_a_tick ... ok
+test resident::tests::a_pass_decides_from_the_reading_and_does_not_broadcast ... ok
+test resident::tests::shutdown_stops_the_loop_and_replay_matches_the_journal ... ok
+test runner::plan_tests::a_sell_side_still_validates ... ok
+test runner::plan_tests::desk_plan_accepts_the_default_networks ... ok
+test production::tests::maybe_broadcast_holds_the_resident_tick ... ok
+test archive::tests::pages_round_trip_and_the_url_stays_on_the_public_host ... ok
+test archive::tests::a_page_is_capped_and_the_file_is_not ... ok
+test tests::an_empty_composition_still_refuses ... ok
+test archive::tests::the_cursor_is_not_incremented_and_a_repeated_trade_id_is_dropped ... ok
+test runner::tests::sub_ten_percent_does_not_broadcast ... ok
+test tests::lineage_runs_the_historical_wiring_and_the_hybrid_self_test ... ok
+test tests::memory_boot_runs_the_pipeline ... ok
+test runner::tests::dry_run_signs_and_does_not_broadcast ... ok
+test runner::tests::live_mode_sends_only_when_the_cycle_flags_are_true ... ok
+test runner::tests::a_missing_owner_signature_or_a_frozen_journal_does_not_broadcast ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+EXIT:0

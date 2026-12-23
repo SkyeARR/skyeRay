@@ -1,0 +1,12 @@
+   Compiling adapter-monero v0.1.0 (/workspace/skyeRay/skye-arr-main/adapters/monero)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.33s
+     Running unittests src/lib.rs (target/debug/deps/adapter_monero-b3c0df6ffd6d2cf4)
+
+running 3 tests
+test tests::a_seed_builds_a_checksummed_mainnet_address_and_a_deterministic_view_key ... ok
+test tests::admitted_price_and_balance_wire_a_spend_that_does_not_broadcast ... ok
+test tests::spend_is_refused_without_admission_and_clsag_reader_is_linked ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT:0

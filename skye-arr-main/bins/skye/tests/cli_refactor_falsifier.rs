@@ -572,6 +572,105 @@ fn skyeray_subcommands_do_not_open_a_socket() -> Result<(), String> {
 }
 
 #[test]
+fn ray_english_trade_and_hold_stay_paper() -> Result<(), String> {
+    let dir = scratch("ray-en");
+    let ray = sibling("ray");
+    for args in [
+        &["ray", "trade"][..],
+        &["do", "not", "send"][..],
+        &["SKYE", "BUY"][..],
+    ] {
+        let ran = run(&ray, &args, &dir, &[], Duration::from_secs(3))?;
+        if ran.code != 0 || ran.still_running {
+            return Err(format!(
+                "ray {} code={} running={} {}",
+                args.join(" "),
+                ran.code,
+                ran.still_running,
+                ran.text
+            ));
+        }
+        for needle in ["strategy=paper", "broadcast=0", "signed=0"] {
+            must_contain(&ran, needle)?;
+        }
+        if ran.text.contains("sent_attempts") {
+            return Err(format!("ray english signed or sent: {}", ran.text));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn ray_english_go_live_does_not_broadcast() -> Result<(), String> {
+    let dir = scratch("ray-live");
+    let ran = run(&sibling("ray"), &["go", "live"], &dir, &[], Duration::from_secs(3))?;
+    if ran.code != 2 {
+        return Err(format!("go live code={} {}", ran.code, ran.text));
+    }
+    must_contain(&ran, "does not broadcast")?;
+    if ran.text.contains("sent_attempts") {
+        return Err(format!("go live broadcast: {}", ran.text));
+    }
+    Ok(())
+}
+
+#[test]
+fn skyeray_english_check_the_format_is_fmt_check() -> Result<(), String> {
+    let dir = scratch("en-fmt");
+    let path = fake_cargo(&dir, 0);
+    let ran = run(
+        &sibling("skyeray"),
+        &["check", "the", "format"],
+        &dir,
+        &[(
+            "PATH",
+            &format!("{}:{}", path.display(), std::env::var("PATH").unwrap_or_default()),
+        )],
+        Duration::from_secs(3),
+    )?;
+    if ran.code != 0 {
+        return Err(format!("check the format {}", ran.text));
+    }
+    argv_has(&dir, &["fmt", "--check"])
+}
+
+#[test]
+fn skyeray_english_watch_the_code_reaches_watchdog() -> Result<(), String> {
+    let dir = scratch("en-watch");
+    let ran = run(
+        &sibling("skyeray"),
+        &["watch", "the", "code"],
+        &dir,
+        &[],
+        Duration::from_secs(3),
+    )?;
+    if ran.text.contains("unknown command") {
+        return Err(format!("watch the code was not a sentence: {}", ran.text));
+    }
+    must_contain(&ran, "keygen")
+}
+
+#[test]
+fn skyeray_english_go_live_does_not_trade() -> Result<(), String> {
+    let dir = scratch("en-trade");
+    let ran = run(
+        &sibling("skyeray"),
+        &["go", "live"],
+        &dir,
+        &[],
+        Duration::from_secs(3),
+    )?;
+    if ran.code != 2 {
+        return Err(format!("skyeray go live code={} {}", ran.code, ran.text));
+    }
+    must_contain(&ran, "does not trade")?;
+    if ran.text.contains("sent_attempts") {
+        return Err(format!("skyeray traded: {}", ran.text));
+    }
+    Ok(())
+}
+
+#[test]
 fn old_codebase_watchdog_still_runs_or_names_skyeray() -> Result<(), String> {
     let dir = scratch("old-name");
     let old = sibling("codebase-watchdog");

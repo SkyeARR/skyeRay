@@ -89,6 +89,17 @@ pub(crate) fn enter_skye() -> i32 {
 
 pub(crate) fn enter_ray() -> i32 {
     let rest: Vec<String> = std::env::args().skip(1).collect();
+    let known = rest.first().is_some_and(|word| {
+        matches!(
+            word.as_str(),
+            "run" | "trade" | "usdc-quote" | "ata-balance" | "help" | "--help" | "-h"
+        )
+    });
+    if !known {
+        if let Some(found) = crate::commands::sentence(&rest.join(" ")) {
+            return dispatch_ray_sentence(found);
+        }
+    }
     dispatch_ray(parse_ray(&rest))
 }
 
@@ -194,20 +205,56 @@ fn dispatch_ray(cmd: RayCmd) -> i32 {
             println!("ray never signs and never broadcasts");
             0
         }
-        RayCmd::Bare | RayCmd::Run | RayCmd::Trade => {
-            println!("strategy=paper");
-            println!("loop=run_loop");
-            println!("broadcast=0");
-            println!("signed=0");
-            let decision = run_loop(&PaperStrategy, &RiskState { gates_clear: true });
-            if decision != Decision::Hold {
-                eprintln!("[ray] paper strategy returned a send");
-                return 2;
-            }
-            0
-        }
+        RayCmd::Bare | RayCmd::Run | RayCmd::Trade => paper_hold(),
         RayCmd::UsdcQuote => crate::usdc_quote_exit(),
         RayCmd::AtaBalance => crate::ata_balance_exit(),
+    }
+}
+
+fn paper_hold() -> i32 {
+    println!("strategy=paper");
+    println!("loop=run_loop");
+    println!("broadcast=0");
+    println!("signed=0");
+    let decision = run_loop(&PaperStrategy, &RiskState { gates_clear: true });
+    if decision != Decision::Hold {
+        eprintln!("[ray] paper strategy returned a send");
+        return 2;
+    }
+    0
+}
+
+fn dispatch_ray_sentence(found: crate::commands::Sentence) -> i32 {
+    use crate::commands::Sentence;
+    match found {
+        Sentence::Run | Sentence::Trade | Sentence::Buy | Sentence::Sell | Sentence::StayOffline => {
+            paper_hold()
+        }
+        Sentence::RefuseLive => {
+            eprintln!("[ray] does not broadcast");
+            2
+        }
+        Sentence::Ops(verb) => {
+            eprintln!("[ray] use skyeray {verb}");
+            2
+        }
+        Sentence::Flag("--usdc-quote") => crate::usdc_quote_exit(),
+        Sentence::Flag("--ata-balance") => crate::ata_balance_exit(),
+        Sentence::Flag("--dry-run") => {
+            println!("mode=DryRun");
+            paper_hold()
+        }
+        Sentence::Flag("--health") => crate::health_exit(),
+        Sentence::Flag("--balance") => crate::balance_exit(),
+        Sentence::Flag("--check") => crate::check_exit(),
+        Sentence::Flag("--provision") => crate::provision_exit(),
+        Sentence::Flag("--reconcile") => crate::reconcile_exit(),
+        Sentence::Flag("--rotate-keys") => crate::rotate_exit(),
+        Sentence::Flag("--venue-status") => crate::venue_status_exit(),
+        Sentence::Flag(other) => {
+            eprintln!("[ray] {other} is not a paper sentence");
+            2
+        }
     }
 }
 

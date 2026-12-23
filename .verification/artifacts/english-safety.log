@@ -1,0 +1,67 @@
+warning: missing documentation for a function
+  --> bins/skye/src/lib.rs:29:1
+   |
+29 | pub fn skye_main() -> i32 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a function
+  --> bins/skye/src/lib.rs:33:1
+   |
+33 | pub fn ray_main() -> i32 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unreachable `pub` item
+ --> bins/skye/src/strategy.rs:4:1
+  |
+4 | pub struct Book;
+  | ---^^^^^^^^^^^^
+  | |
+  | help: consider restricting its visibility: `pub(crate)`
+  |
+  = help: or consider exporting it for use by other crates
+  = note: requested on the command line with `-W unreachable-pub`
+
+warning: unreachable `pub` item
+ --> bins/skye/src/strategy.rs:7:1
+  |
+7 | pub struct RiskState {
+  | ---^^^^^^^^^^^^^^^^^
+  | |
+  | help: consider restricting its visibility: `pub(crate)`
+  |
+  = help: or consider exporting it for use by other crates
+
+warning: unreachable `pub` item
+  --> bins/skye/src/strategy.rs:14:1
+   |
+14 | pub enum Decision {
+   | ---^^^^^^^^^^^^^^
+   | |
+   | help: consider restricting its visibility: `pub(crate)`
+   |
+   = help: or consider exporting it for use by other crates
+
+warning: unreachable `pub` item
+  --> bins/skye/src/strategy.rs:22:1
+   |
+22 | pub trait Strategy {
+   | ---^^^^^^^^^^^^^^^
+   | |
+   | help: consider restricting its visibility: `pub(crate)`
+   |
+   = help: or consider exporting it for use by other crates
+
+warning: `skye` (lib) generated 6 warnings (run `cargo fix --lib -p skye` to apply 4 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+     Running tests/safety_pipeline.rs (target/debug/deps/safety_pipeline-6418766cf60ca832)
+
+running 4 tests
+test confine_self_test_is_enforced_or_refuses ... ok
+test dry_run_without_a_passphrase_does_not_broadcast ... ok
+test default_path_does_not_broadcast_when_gates_are_closed ... ok
+test no_argument_desk_boots_and_exits_zero ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.48s
+

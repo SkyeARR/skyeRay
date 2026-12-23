@@ -34,6 +34,22 @@ pub fn ray_main() -> i32 {
     cli::enter_ray()
 }
 
+/// What a spoken line is allowed to do on `skyeray`.
+pub enum Spoken {
+    /// A desk sentence. `skyeray` must refuse it.
+    Desk,
+    /// An ops verb: `build`, `fmt`, `watchdog`, and the other `skyeray` words.
+    Ops(&'static str),
+}
+
+/// Classify one operator sentence. `None` means the words are not in the table.
+pub fn spoken(raw: &str) -> Option<Spoken> {
+    Some(match commands::sentence(raw)? {
+        commands::Sentence::Ops(verb) => Spoken::Ops(verb),
+        _ => Spoken::Desk,
+    })
+}
+
 pub(crate) fn legacy_desk() -> i32 {
     let rest: Vec<String> = std::env::args().skip(1).collect();
     let (first, mut tail) = if rest.first().is_some_and(|word| !word.starts_with('-')) {
@@ -55,6 +71,10 @@ pub(crate) fn legacy_desk() -> i32 {
             }
             Some(commands::Sentence::RefuseLive) => {
                 eprintln!("[skye] a live send is not a sentence. Use --live after the policy gates.");
+                std::process::exit(2);
+            }
+            Some(commands::Sentence::Ops(verb)) => {
+                eprintln!("[skye] use skyeray {verb}");
                 std::process::exit(2);
             }
             None => {

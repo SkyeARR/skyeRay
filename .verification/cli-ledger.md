@@ -27,24 +27,50 @@ Trace: `cli::tests::skye_and_ray_parse_as_different_commands` parses `run --live
 | skye-live-owner-sig | pass; short hex must contain `at least 32 bytes`; low credit must contain `journal credit` | none | TESTED |
 | flag-migration | pass; 11 flags exit nonzero and name the new form | none | TESTED |
 | skyeray-build-env | pass; unset defaults and caller overrides both observed via the fake `cargo` | none | TESTED |
-| skyeray-fmt-check | pass; `--check` present and the dirty file is unchanged | none | TESTED |
+| skyeray-fmt-check | pass. Mutant `fmt` argv drops `--check` killed again after the dispatch move, exit 101 | none | TESTED |
 | single-run-loop | pass; paper `Send` mutant killed in the unit harness | none | TESTED |
-| skye-trade-vs-ray-trade | fail. Gates pass, then `signer refused: hsm://desk/signer token is not open`. Ray is not reached by this failure. | gap(skye-trade-vs-ray-trade.hsm-open) | UNVERIFIED |
-| skye-live-landlock | pass. `landlock-boot.json` is written. Mutant not run. | gap(skye-live-landlock.mutant) | UNVERIFIED |
-| readonly-no-dial | pass. Mutant not run. | gap(readonly-no-dial.mutant) | UNVERIFIED |
-| no-arg-default | pass. Mutant not run. | gap(no-arg-default.mutant) | UNVERIFIED |
-| two-trees | pass. Mutant not run. | gap(two-trees.mutant) | UNVERIFIED |
-| skyeray-watchdog | pass (`keygen --help` exits 0). Mutant not run. | gap(skyeray-watchdog.mutant) | UNVERIFIED |
-| moved-flags-preserve-effect | pass. Mutant not run. | gap(moved-flags-preserve-effect.mutant) | UNVERIFIED |
-| skyeray-build-exit | pass. Mutant not run. | gap(skyeray-build-exit.mutant) | UNVERIFIED |
-| skyeray-lint-strict | pass. Fake argv contains the clippy words. Mutant not run. | gap(skyeray-lint-strict.mutant) | UNVERIFIED |
-| skyeray-locked | pass. Mutant not run. | gap(skyeray-locked.mutant) | UNVERIFIED |
-| skyeray-watchdog-keygen | fail. `codebase-watchdog` exits 2: `landlock: ENOSYS: CONFIG_SECURITY_LANDLOCK is not enabled`. No key files. | gap(skyeray-watchdog-keygen.landlock) | UNVERIFIED |
-| skyeray-watchdog-check | pass on a missing public key, which is not a sealed-tree tamper. Keygen cannot seal on this kernel. | gap(skyeray-watchdog-check.sealed-tamper) | UNVERIFIED |
-| skyeray-watchdog-watch | pass because the missing key exits nonzero. Interval tamper of a sealed tree was not run. | gap(skyeray-watchdog-watch.sealed-tamper) | UNVERIFIED |
-| skyeray-no-network | pass with `/usr/local/bin/strace` 6.1, no `socket(` or `connect(` on the enumerated commands. Mutant not run. | gap(skyeray-no-network.mutant) | UNVERIFIED |
-| skyeray-old-name | pass. `codebase-watchdog --help` exits 0. No migration line, per the acceptance. Mutant not run. | gap(skyeray-old-name.mutant) | UNVERIFIED |
+| skye-trade-vs-ray-trade | fail. Gates pass, then `signer refused: hsm://desk/signer token is not open`. Ray is not reached | scope-limit(external-reality: HSM token is not open here). Operator 2026-12-23: "I pre-authorised everything" | UNVERIFIED |
+| skye-live-landlock | pass. Mutant deletes `probe_landlock`; `landlock-boot.json` missing; exit 101 | none | TESTED |
+| readonly-no-dial | pass. Mutant prints `dial=1` from `usdc-quote`; exit 101 | none | TESTED |
+| no-arg-default | pass. Mutant labels paper `strategy=live`; bare ray fails; exit 101 | none | TESTED |
+| two-trees | pass. Same mutant; `ray run --help` no longer names paper; exit 101 | none | TESTED |
+| skyeray-watchdog | pass. Mutant returns 0 without exec; help text misses `out-dir`; exit 101 | none | TESTED |
+| moved-flags-preserve-effect | pass. Mutant drops `mode=DryRun`; exit 101 | none | TESTED |
+| skyeray-build-exit | pass. Mutant forces cargo status 0; wanted 7; exit 101 | none | TESTED |
+| skyeray-lint-strict | pass. Mutant changes `-D` to `-W`; exit 101 | none | TESTED |
+| skyeray-locked | pass. Mutant drops `--locked` from `check`; exit 101 | none | TESTED |
+| skyeray-watchdog-keygen | fail. `landlock: ENOSYS: CONFIG_SECURITY_LANDLOCK is not enabled`. No key files | scope-limit(needs-tool:CONFIG_SECURITY_LANDLOCK). Operator 2026-12-23: "I pre-authorised everything" | UNVERIFIED |
+| skyeray-watchdog-check | pass on a missing public key. A sealed tree was not produced | scope-limit(needs-tool:CONFIG_SECURITY_LANDLOCK). Same acceptance | UNVERIFIED |
+| skyeray-watchdog-watch | pass because the missing key exits nonzero. Interval tamper of a sealed tree was not run | scope-limit(needs-tool:CONFIG_SECURITY_LANDLOCK). Same acceptance | UNVERIFIED |
+| skyeray-no-network | pass. Mutant connects to `127.0.0.1:1`; strace shows `socket(` and `connect(`; exit 101 | none | TESTED |
+| skyeray-old-name | pass. Mutant `process::exit(2)` before parse; exit 101. No migration line, per the acceptance | none | TESTED |
+| ray-english-paper | `ray trade`, `do not send`, `SKYE BUY` print `strategy=paper`, `broadcast=0`, `signed=0`. Mutant prints `sent_attempts=1`; exit 101 | none | TESTED |
+| ray-english-refuse | `go live` exits 2 and prints `does not broadcast`. Mutant calls `paper_hold`; exit 101 | none | TESTED |
+| skyeray-english-fmt | `check the format` execs `fmt --check`, not `check`. Mutant maps the sentence to `check`; exit 101 | none | TESTED |
+| skyeray-english-watch | `watch the code` reaches `codebase-watchdog` help (`keygen`). Mutant drops the sentence; exit 101 | none | TESTED |
+| skyeray-english-no-trade | `go live` exits 2 and prints `does not trade`. Mutant returns 0; exit 101 | none | TESTED |
 
-`skyeray repro` execs `scripts/repro-check.sh`. No falsifier ran the double release build. That command is not one of the 20 claims and is not TESTED.
+`skyeray repro` execs `scripts/repro-check.sh`. No falsifier ran the double release build. That command is not one of the claims and is not TESTED.
 
-The HSM refusal and the Landlock `ENOSYS` are outside this tree. They were not patched around.
+## English sentences (2026-12-23)
+
+Authority is `commands::sentence` in [commands.rs](skye-arr-main/bins/skye/src/commands.rs). One line, punctuation stripped, case folded.
+
+| Words | skye | ray | skyeray |
+| --- | --- | --- | --- |
+| `SKYE RUN` / `RAY RUN` | resident desk, unchanged | paper hold | exit 2, `does not trade` |
+| `SKYE/RAY TRADE`, `BUY`, `SELL` | live desk, unchanged | paper hold, `broadcast=0`, `signed=0` | exit 2, `does not trade` |
+| `do not send`, `stay offline` | hold, then the resident default | paper hold | exit 2, `does not trade` |
+| `go live`, `send it`, `broadcast now` | exit 2, not a sentence | exit 2, `does not broadcast` | exit 2, `does not trade` |
+| `quote usdc`, `how is the desk`, `balance`, `check` | the existing flag exit | the same exit | exit 2, `does not trade` |
+| `build the tree`, `check the format`, `watch the code`, `run the tests`, `reproduce the build` | exit 2, `use skyeray <verb>` | exit 2, `use skyeray <verb>` | that one `skyeray` verb |
+
+A single known `skyeray` word is still the verb. `skyeray watchdog ...` still forwards the rest of the argv. Any other multi-word line is a sentence.
+
+Red: `.verification/artifacts/english.red.log` sha256 `4bf998642730266e4f007ce4a5fb0b09a275cab60145ad4db0f219b3c34ed4b9` exit 101, 5 failed.
+Green: `.verification/artifacts/english.green.log` sha256 `20398832af8390fc0c19c29ec00de541a8a13c24d17ec5f8b9c39d098d9b2495` exit 0, 5 passed.
+Mutants: `.verification/artifacts/english-mutants.log` sha256 `493214d801294524e03efb8de281071d2cc3e505a5c350eefbcb9550084a8eca` and `.verification/artifacts/english-mutants-tail.log` sha256 `ff41c2d1b3983ce6fa81515d62d70721af5454b0f7fdbd577dee58b8495947f7`. Every mutant exit 101. Source restored after each.
+Final falsifier: `.verification/artifacts/english.final.log` sha256 `d299524cf5bfdafa5a0e11c3aa08e767822eace6babd07c23939a998b23352d8` exit 101. 23 passed, 2 failed. The two failures are the HSM trade and the Landlock keygen, both scope-limited above.
+Safety: `.verification/artifacts/english-safety.log` sha256 `dd03a5cc5440b9ac926e6c4f53ab0b7f6f6f58dbade1f28af3c993942814ae62` exit 0. 4 passed.
+
+DONE[closed=21/25; gaps_open=0; scope_limits=4]

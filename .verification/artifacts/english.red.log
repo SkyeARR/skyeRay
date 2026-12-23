@@ -1,0 +1,95 @@
+warning: missing documentation for a function
+  --> bins/skye/src/lib.rs:29:1
+   |
+29 | pub fn skye_main() -> i32 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a function
+  --> bins/skye/src/lib.rs:33:1
+   |
+33 | pub fn ray_main() -> i32 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unreachable `pub` item
+ --> bins/skye/src/strategy.rs:4:1
+  |
+4 | pub struct Book;
+  | ---^^^^^^^^^^^^
+  | |
+  | help: consider restricting its visibility: `pub(crate)`
+  |
+  = help: or consider exporting it for use by other crates
+  = note: requested on the command line with `-W unreachable-pub`
+
+warning: unreachable `pub` item
+ --> bins/skye/src/strategy.rs:7:1
+  |
+7 | pub struct RiskState {
+  | ---^^^^^^^^^^^^^^^^^
+  | |
+  | help: consider restricting its visibility: `pub(crate)`
+  |
+  = help: or consider exporting it for use by other crates
+
+warning: unreachable `pub` item
+  --> bins/skye/src/strategy.rs:14:1
+   |
+14 | pub enum Decision {
+   | ---^^^^^^^^^^^^^^
+   | |
+   | help: consider restricting its visibility: `pub(crate)`
+   |
+   = help: or consider exporting it for use by other crates
+
+warning: unreachable `pub` item
+  --> bins/skye/src/strategy.rs:22:1
+   |
+22 | pub trait Strategy {
+   | ---^^^^^^^^^^^^^^^
+   | |
+   | help: consider restricting its visibility: `pub(crate)`
+   |
+   = help: or consider exporting it for use by other crates
+
+warning: `skye` (lib) generated 6 warnings (run `cargo fix --lib -p skye` to apply 4 suggestions)
+   Compiling skye v0.1.0 (/workspace/skyeRay/skye-arr-main/bins/skye)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.83s
+     Running tests/cli_refactor_falsifier.rs (target/debug/deps/cli_refactor_falsifier-c255e6929a929f05)
+
+running 5 tests
+test ray_english_trade_and_hold_stay_paper ... FAILED
+test ray_english_go_live_does_not_broadcast ... FAILED
+test skyeray_english_watch_the_code_reaches_watchdog ... FAILED
+test skyeray_english_check_the_format_is_fmt_check ... FAILED
+test skyeray_english_go_live_does_not_trade ... FAILED
+
+failures:
+
+---- ray_english_trade_and_hold_stay_paper stdout ----
+Error: "missing \"broadcast=0\" in code=0 text=ray run: paper desk\nstrategy=paper\nray never signs and never broadcasts\n"
+
+---- ray_english_go_live_does_not_broadcast stdout ----
+Error: "go live code=0 ray run: paper desk\nstrategy=paper\nray never signs and never broadcasts\n"
+
+---- skyeray_english_watch_the_code_reaches_watchdog stdout ----
+Error: "watch the code was not a sentence: [skyeray] unknown command watch\n"
+
+---- skyeray_english_check_the_format_is_fmt_check stdout ----
+Error: "argv missing --check: /tmp/skye-cli-en-fmt-1161/bin/cargo\ncheck\n--workspace\n--locked\n"
+
+---- skyeray_english_go_live_does_not_trade stdout ----
+Error: "missing \"does not trade\" in code=2 text=[skyeray] unknown command go\n"
+
+
+failures:
+    ray_english_go_live_does_not_broadcast
+    ray_english_trade_and_hold_stay_paper
+    skyeray_english_check_the_format_is_fmt_check
+    skyeray_english_go_live_does_not_trade
+    skyeray_english_watch_the_code_reaches_watchdog
+
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p skye --test cli_refactor_falsifier`

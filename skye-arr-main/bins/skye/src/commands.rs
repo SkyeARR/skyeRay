@@ -22,6 +22,8 @@ pub(crate) enum Sentence {
     StayOffline,
     /// The words asked to broadcast. Do not.
     RefuseLive,
+    /// An ops sentence. The verb is a `skyeray` word, not a desk send.
+    Ops(&'static str),
 }
 
 /// Map a full command line that does not start with `-` onto one [`Sentence`].
@@ -55,6 +57,13 @@ pub(crate) fn sentence(raw: &str) -> Option<Sentence> {
             Sentence::StayOffline
         }
         "send it" | "go live" | "broadcast now" | "send the transaction" => Sentence::RefuseLive,
+        "build" | "build the tree" | "build it" => Sentence::Ops("build"),
+        "check the tree" | "check the build" => Sentence::Ops("check"),
+        "run the tests" | "test the tree" => Sentence::Ops("test"),
+        "lint" | "lint the tree" => Sentence::Ops("lint"),
+        "check the format" | "format check" => Sentence::Ops("fmt"),
+        "watch the code" => Sentence::Ops("watchdog"),
+        "reproduce the build" => Sentence::Ops("repro"),
         _ => return None,
     })
 }
@@ -110,5 +119,9 @@ mod tests {
         assert_eq!(sentence("go live"), Some(Sentence::RefuseLive));
         assert_eq!(sentence("--health"), None);
         assert_eq!(sentence("send something else"), None);
+        assert_eq!(sentence("check the format"), Some(Sentence::Ops("fmt")));
+        assert_eq!(sentence("watch the code"), Some(Sentence::Ops("watchdog")));
+        assert_eq!(sentence("build the tree"), Some(Sentence::Ops("build")));
+        assert_eq!(sentence("reproduce the build"), Some(Sentence::Ops("repro")));
     }
 }

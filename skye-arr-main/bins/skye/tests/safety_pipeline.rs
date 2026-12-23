@@ -21,6 +21,7 @@ fn confine_self_test_is_enforced_or_refuses() {
     let binary = env!("CARGO_BIN_EXE_skye");
     let output = match Command::new(binary)
         .args([
+            "run",
             "--confine-self-test",
             &read.to_string_lossy(),
             &journal.to_string_lossy(),
@@ -54,7 +55,7 @@ fn confine_self_test_is_enforced_or_refuses() {
 fn dry_run_without_a_passphrase_does_not_broadcast() {
     let binary = env!("CARGO_BIN_EXE_skye");
     let output = match Command::new(binary)
-        .arg("--dry-run")
+        .args(["run", "--dry-run"])
         .env_remove("SKYE_SIGNER_PASSPHRASE")
         .output()
     {

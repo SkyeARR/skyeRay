@@ -55,3 +55,26 @@ pub use state_space_worker::TickOutput;
 pub use state_space_worker::WorkerTelemetry;
 pub use state_space_worker::WorkerSnapshot;
 pub use state_space_worker::StateSpaceWorker;
+
+/// Whole USDC tokens to atomic units. USDC has 6 decimals.
+///
+/// This is the only prepare function. `adapter_sdk::prepare_usdc` calls it.
+/// Zero is not an amount. Overflow is not an amount.
+pub const fn prepare_usdc(whole: u64) -> Option<u128> {
+    if whole == 0 {
+        return None;
+    }
+    (whole as u128).checked_mul(1_000_000)
+}
+
+#[cfg(test)]
+mod prepare_usdc_tests {
+    use super::prepare_usdc;
+
+    #[test]
+    fn one_thousand_usdc_is_one_billion_atomic_and_zero_is_not() {
+        assert_eq!(prepare_usdc(1_000), Some(1_000_000_000));
+        assert_eq!(prepare_usdc(1), Some(1_000_000));
+        assert_eq!(prepare_usdc(0), None);
+    }
+}

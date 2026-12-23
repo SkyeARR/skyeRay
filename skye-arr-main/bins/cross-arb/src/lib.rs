@@ -94,11 +94,11 @@ pub const RECORDED_ROUTES: [Route; 2] = [
 /// SOL returned by the two sells, as `getTransaction` reported it.
 pub const RECORDED_SOL_OUT: [u64; 2] = [405_958, 388_783];
 
-/// True when proceeds cover the stake and a further 10 percent.
+/// True when proceeds are more than the stake plus a further 10 percent.
 #[must_use]
 pub fn clears_ten_percent(proceeds: u128, all_in: u128) -> bool {
     match (proceeds.checked_mul(100), all_in.checked_mul(110)) {
-        (Some(net), Some(need)) => net >= need,
+        (Some(net), Some(need)) => net > need,
         _ => false,
     }
 }
@@ -768,6 +768,13 @@ mod tests {
             return Err("floor".into());
         }
         Ok(())
+    }
+
+    #[test]
+    fn exact_ten_percent_proceeds_do_not_clear() {
+        assert!(!clears_ten_percent(110, 100), "exact 10 percent is the boundary artifact");
+        assert!(clears_ten_percent(111, 100));
+        assert!(!clears_ten_percent(0, 0));
     }
 
     #[test]

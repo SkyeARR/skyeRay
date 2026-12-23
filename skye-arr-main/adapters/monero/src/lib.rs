@@ -1,19 +1,21 @@
-//! Monero plug-in. CLSAG is linked. Spend is still refused.
+//! Monero plug-in. CLSAG is linked. A spend is built only after admission.
 //!
 //! Ring signatures are CLSAG (Goodall / Noether), consensus since the
 //! October 2020 hard fork, with ring size 16. This crate binds
 //! `monero-clsag` 0.1.0 (monero-oxide). `Clsag::read` is called so the
 //! codec is actually linked. `Clsag::sign` is not called: a signature
 //! needs decoys, Pedersen commitments, and a key image, and this desk
-//! does not assemble a spend.
+//! does not assemble a ring.
 //!
 //! Wallets use the `monero` 0.22 address codec. A standard address is
 //! the network byte, the 32-byte spend public key, the 32-byte view
 //! public key, and a 4-byte Keccak checksum, then Monero base58.
 //! The view secret is `sc_reduce32(Keccak-256(spend secret))`, which is
 //! the ordinary deterministic wallet. Keys are not written by the
-//! library. The desk command prints them once, and `spend` stays
-//! [`SpendError::Refused`].
+//! library. The desk command prints them once. [`spend`] returns
+//! [`SpendError::Refused`] until a non-zero venue price, a non-zero
+//! chain balance, and a spend amount inside that balance are admitted.
+//! The returned plan does not broadcast.
 //!
 //! `ChainRef::parse("monero")` stays an error so `run_plan_limited`
 //! cannot dispatch a spend.
@@ -38,13 +40,54 @@ pub const RING_SIZE: usize = 16;
 /// Why a spend did not start.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SpendError {
-    /// The ring-signature crate is bound. The desk still does not spend.
+    /// Price, balance, or amount was not admitted. The desk still does not spend.
     Refused,
 }
 
-/// Always refuses. Linking CLSAG did not open a spend path.
-pub fn spend() -> Result<(), SpendError> {
-    Err(SpendError::Refused)
+/// Venue price and chain balance the desk has already admitted.
+///
+/// Atomic units are piconero. `venue_price_sats` is satoshis per 1 XMR.
+/// A zero field is not an admission.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SpendAdmission {
+    /// Satoshis per 1 XMR. Zero is not a venue price.
+    pub venue_price_sats: u64,
+    /// Confirmed balance in piconero. Zero is not a chain balance.
+    pub chain_balance_atomic: u64,
+    /// Piconero this spend would move. Must be non-zero and within the balance.
+    pub spend_atomic: u64,
+}
+
+/// A wired spend. `broadcast` stays false: this process does not relay a ring.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SpendPlan {
+    /// Admitted satoshis per 1 XMR.
+    pub venue_price_sats: u64,
+    /// Piconero the plan would move.
+    pub spend_atomic: u64,
+    /// Always false. No input ring is scanned and nothing is relayed.
+    pub broadcast: bool,
+}
+
+/// Build a spend when the venue price and the chain balance are admitted.
+///
+/// Unadmitted zeros and an amount above the balance stay [`SpendError::Refused`].
+/// The CLSAG reader is required to be linked. This does not call `Clsag::sign`
+/// and does not relay.
+pub fn spend(admission: &SpendAdmission) -> Result<SpendPlan, SpendError> {
+    if admission.venue_price_sats == 0
+        || admission.chain_balance_atomic == 0
+        || admission.spend_atomic == 0
+        || admission.spend_atomic > admission.chain_balance_atomic
+        || !clsag_codec_is_bound()
+    {
+        return Err(SpendError::Refused);
+    }
+    Ok(SpendPlan {
+        venue_price_sats: admission.venue_price_sats,
+        spend_atomic: admission.spend_atomic,
+        broadcast: false,
+    })
 }
 
 /// True when the CLSAG reader rejects a short buffer at the consensus ring size.
@@ -174,14 +217,50 @@ mod tests {
     use std::str::FromStr;
 
     #[test]
-    fn spend_is_refused_and_clsag_reader_is_linked() {
-        assert_eq!(spend(), Err(SpendError::Refused));
+    fn spend_is_refused_without_admission_and_clsag_reader_is_linked() {
+        let bare = SpendAdmission {
+            venue_price_sats: 0,
+            chain_balance_atomic: 0,
+            spend_atomic: 0,
+        };
+        assert_eq!(spend(&bare), Err(SpendError::Refused));
+        let price_only = SpendAdmission {
+            venue_price_sats: 8_000,
+            chain_balance_atomic: 0,
+            spend_atomic: 1,
+        };
+        assert_eq!(spend(&price_only), Err(SpendError::Refused));
+        let balance_only = SpendAdmission {
+            venue_price_sats: 0,
+            chain_balance_atomic: 2,
+            spend_atomic: 1,
+        };
+        assert_eq!(spend(&balance_only), Err(SpendError::Refused));
+        let over = SpendAdmission {
+            venue_price_sats: 8_000,
+            chain_balance_atomic: 1,
+            spend_atomic: 2,
+        };
+        assert_eq!(spend(&over), Err(SpendError::Refused));
         assert_eq!(CHAIN, "monero");
         assert!(clsag_codec_is_bound());
         let mainnet = format!("4{}", "2".repeat(94));
         assert!(standard_address_shape(&mainnet));
         assert!(!standard_address_shape("4"));
         assert!(!standard_address_shape(&format!("9{}", "2".repeat(94))));
+    }
+
+    #[test]
+    fn admitted_price_and_balance_wire_a_spend_that_does_not_broadcast() {
+        let admitted = SpendAdmission {
+            venue_price_sats: 8_000,
+            chain_balance_atomic: 2_000_000_000_000,
+            spend_atomic: 1_000_000_000_000,
+        };
+        let plan = spend(&admitted).expect("admitted spend");
+        assert_eq!(plan.venue_price_sats, 8_000);
+        assert_eq!(plan.spend_atomic, 1_000_000_000_000);
+        assert!(!plan.broadcast);
     }
 
     #[test]

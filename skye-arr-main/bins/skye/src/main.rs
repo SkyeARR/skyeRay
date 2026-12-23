@@ -989,7 +989,14 @@ fn resident_loop(policy: &production::LivePolicy) -> i32 {
         }
         last_act = act;
         let decided = resident::decide(reading.spot_sats, reading.bid_sats, reading.yield_bps, reading.tx_sats != 0);
-        let broadcast = match production::maybe_broadcast(policy, decided) {
+        let tick = match desk.hold_tick() {
+            Ok(tick) => tick,
+            Err(message) => {
+                eprintln!("[skye] {message}");
+                return 2;
+            }
+        };
+        let broadcast = match production::maybe_broadcast(policy, decided, &tick) {
             Ok(sent) => sent,
             Err(message) => {
                 eprintln!("[skye] {message}");

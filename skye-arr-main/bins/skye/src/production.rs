@@ -796,7 +796,17 @@ pub(crate) fn provision_status() -> String {
 }
 
 /// One resident pass may broadcast after the same gates as boot.
-pub(crate) fn maybe_broadcast(policy: &LivePolicy, act: &str) -> Result<bool, String> {
+///
+/// `tick` is the pass [`crate::resident::DeskLoop::hold_tick`] opened.
+/// A broadcast without that tick is refused.
+pub(crate) fn maybe_broadcast(
+    policy: &LivePolicy,
+    act: &str,
+    tick: &crate::resident::Tick,
+) -> Result<bool, String> {
+    if !tick.held() {
+        return Err("broadcast without a tick".into());
+    }
     if act != "lift" && act != "yield" {
         return Ok(false);
     }
@@ -981,6 +991,19 @@ impl crate::adapter_registry::Journal for RegistryFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maybe_broadcast_holds_the_resident_tick() {
+        let policy = LivePolicy::load().expect("policy");
+        let desk = crate::resident::DeskLoop::new();
+        let tick = desk.hold_tick().expect("tick");
+        let sent = maybe_broadcast(&policy, "hold", &tick).expect("gated");
+        assert!(!sent);
+        assert!(tick.held());
+        assert_eq!(tick.id(), 1);
+        let refused = maybe_broadcast(&policy, "lift", &crate::resident::Tick::unheld());
+        assert_eq!(refused, Err("broadcast without a tick".into()));
+    }
 
     #[test]
     fn policy_loads_hsm_and_two_approvers() {

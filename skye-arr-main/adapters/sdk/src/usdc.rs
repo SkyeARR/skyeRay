@@ -74,6 +74,11 @@ pub struct UsdcApproval {
     pub broadcast: bool,
 }
 
+/// Whole USDC to atomic units. The arithmetic is [`domain_foundation::prepare_usdc`].
+pub fn prepare_usdc(whole: u64) -> Result<u128, SdkError> {
+    domain_foundation::prepare_usdc(whole).ok_or(SdkError::Refused("usdc whole"))
+}
+
 /// Exact `eth_call` for a 1000 USDC read on Sepolia.
 ///
 /// The call is `balanceOf(address(0))` on Circle's Sepolia USDC. The notional
@@ -181,5 +186,12 @@ mod tests {
         assert!(encode_usdc_approval("0x0000000000000000000000000000000000000001", 0).is_err());
         assert!(ETHEREUM_MAINNET_USDC.starts_with("0xA0b8"));
         assert_eq!(SOLANA_DEVNET_USDC.len(), 44);
+    }
+
+    #[test]
+    fn prepare_usdc_is_the_foundation_function() {
+        assert_eq!(prepare_usdc(1_000).expect("1000"), domain_foundation::prepare_usdc(1_000).expect("foundation"));
+        assert_eq!(prepare_usdc(1_000).expect("atomic"), QUOTE_ATOMIC);
+        assert!(prepare_usdc(0).is_err());
     }
 }

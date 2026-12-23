@@ -20,7 +20,7 @@ def clears_ten_percent(gross, buy_in, send_fee, receive_fee, api, compute, token
     if all_in <= 0:
         return False
     net = gross - all_in if gross > all_in else 0
-    return net * 100 >= all_in * 10
+    return net * 100 > all_in * 10
 
 
 def main(argv):

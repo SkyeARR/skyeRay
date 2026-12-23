@@ -1,0 +1,120 @@
+   Compiling skye v0.1.0 (/workspace/skyeRay/skye-arr-main/bins/skye)
+warning: function `must_contain` is never used
+  --> bins/skye/tests/cli_refactor_falsifier.rs:78:4
+   |
+78 | fn must_contain(ran: &Ran, needle: &str) -> Result<(), String> {
+   |    ^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `skye` (test "cli_refactor_falsifier") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.90s
+     Running tests/cli_refactor_falsifier.rs (target/debug/deps/cli_refactor_falsifier-072e05579426cc4b)
+
+running 20 tests
+test old_codebase_watchdog_still_runs_or_names_skyeray ... ok
+test moved_run_flags_keep_their_mode ... FAILED
+test one_run_loop_two_strategies ... FAILED
+test readonly_quotes_do_not_dial ... FAILED
+test skye_run_live_requires_owner_sig_and_journal_credit ... FAILED
+test skye_run_help_differs_from_ray_run_help ... FAILED
+test skye_run_live_writes_landlock_boot_json ... FAILED
+test skyeray_build_returns_cargo_status ... FAILED
+test skyeray_build_sets_repro_env_unless_the_caller_did ... FAILED
+test skyeray_check_test_doctest_are_locked ... FAILED
+test skyeray_fmt_checks_and_does_not_rewrite ... FAILED
+test skyeray_lint_is_clippy_deny_warnings ... FAILED
+test skyeray_subcommands_do_not_open_a_socket ... FAILED
+test skyeray_watchdog_check_rejects_tamper ... FAILED
+test skyeray_watchdog_keygen_writes_default_key ... FAILED
+test skyeray_watchdog_reaches_the_handlers ... FAILED
+test skyeray_watchdog_watch_sees_tamper_inside_five_seconds ... FAILED
+test skye_trade_can_broadcast_and_ray_trade_never_does ... FAILED
+test bare_skye_loops_and_bare_ray_is_paper ... FAILED
+test old_flags_do_not_keep_silent_behaviour ... FAILED
+
+failures:
+
+---- moved_run_flags_keep_their_mode stdout ----
+Error: "dry-run mode missing: [skye] unknown command run --dry-run\n[skye] try SKYE RUN, RAY TRADE, SKYE BUY, RAY SELL, SKYE HEALTH, RAY BALANCE, or SKYE CHECK\n"
+
+---- one_run_loop_two_strategies stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/ray"
+
+---- readonly_quotes_do_not_dial stdout ----
+Error: "\"/workspace/skyeRay/skye-arr-main/target/debug/skye\" [\"usdc-quote\"] dialed: code=2 [skye] unknown command usdc-quote\n[skye] try SKYE RUN, RAY TRADE, SKYE BUY, RAY SELL, SKYE HEALTH, RAY BALANCE, or SKYE CHECK\n"
+
+---- skye_run_live_requires_owner_sig_and_journal_credit stdout ----
+Error: "missing sig was accepted: code=2 [skye] unknown command run --live\n[skye] try SKYE RUN, RAY TRADE, SKYE BUY, RAY SELL, SKYE HEALTH, RAY BALANCE, or SKYE CHECK\n"
+
+---- skye_run_help_differs_from_ray_run_help stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/ray"
+
+---- skye_run_live_writes_landlock_boot_json stdout ----
+Error: "landlock-boot.json missing at /tmp/skye-cli-landlock-1994/journal/landlock-boot.json"
+
+---- skyeray_build_returns_cargo_status stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/skyeray"
+
+---- skyeray_build_sets_repro_env_unless_the_caller_did stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/skyeray"
+
+---- skyeray_check_test_doctest_are_locked stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/skyeray"
+
+---- skyeray_fmt_checks_and_does_not_rewrite stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/skyeray"
+
+---- skyeray_lint_is_clippy_deny_warnings stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/skyeray"
+
+---- skyeray_subcommands_do_not_open_a_socket stdout ----
+Error: "strace is not installed"
+
+---- skyeray_watchdog_check_rejects_tamper stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/skyeray"
+
+---- skyeray_watchdog_keygen_writes_default_key stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/skyeray"
+
+---- skyeray_watchdog_reaches_the_handlers stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/skyeray"
+
+---- skyeray_watchdog_watch_sees_tamper_inside_five_seconds stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/skyeray"
+
+---- skye_trade_can_broadcast_and_ray_trade_never_does stdout ----
+Error: "skye trade did not broadcast: code=2 [skye] unknown command trade\n[skye] try SKYE RUN, RAY TRADE, SKYE BUY, RAY SELL, SKYE HEALTH, RAY BALANCE, or SKYE CHECK\n"
+
+---- bare_skye_loops_and_bare_ray_is_paper stdout ----
+Error: "missing /workspace/skyeRay/skye-arr-main/target/debug/ray"
+
+---- old_flags_do_not_keep_silent_behaviour stdout ----
+Error: "--run kept silent behaviour: code=-1 "
+
+
+failures:
+    bare_skye_loops_and_bare_ray_is_paper
+    moved_run_flags_keep_their_mode
+    old_flags_do_not_keep_silent_behaviour
+    one_run_loop_two_strategies
+    readonly_quotes_do_not_dial
+    skye_run_help_differs_from_ray_run_help
+    skye_run_live_requires_owner_sig_and_journal_credit
+    skye_run_live_writes_landlock_boot_json
+    skye_trade_can_broadcast_and_ray_trade_never_does
+    skyeray_build_returns_cargo_status
+    skyeray_build_sets_repro_env_unless_the_caller_did
+    skyeray_check_test_doctest_are_locked
+    skyeray_fmt_checks_and_does_not_rewrite
+    skyeray_lint_is_clippy_deny_warnings
+    skyeray_subcommands_do_not_open_a_socket
+    skyeray_watchdog_check_rejects_tamper
+    skyeray_watchdog_keygen_writes_default_key
+    skyeray_watchdog_reaches_the_handlers
+    skyeray_watchdog_watch_sees_tamper_inside_five_seconds
+
+test result: FAILED. 1 passed; 19 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.03s
+
+error: test failed, to rerun pass `-p skye --test cli_refactor_falsifier`
+EXIT:101

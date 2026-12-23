@@ -1,0 +1,108 @@
+   Compiling skye v0.1.0 (/workspace/skyeRay/skye-arr-main/bins/skye)
+warning: missing documentation for a function
+  --> bins/skye/src/lib.rs:29:1
+   |
+29 | pub fn skye_main() -> i32 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a function
+  --> bins/skye/src/lib.rs:33:1
+   |
+33 | pub fn ray_main() -> i32 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unreachable `pub` item
+ --> bins/skye/src/strategy.rs:4:1
+  |
+4 | pub struct Book;
+  | ---^^^^^^^^^^^^
+  | |
+  | help: consider restricting its visibility: `pub(crate)`
+  |
+  = help: or consider exporting it for use by other crates
+  = note: requested on the command line with `-W unreachable-pub`
+
+warning: unreachable `pub` item
+ --> bins/skye/src/strategy.rs:7:1
+  |
+7 | pub struct RiskState {
+  | ---^^^^^^^^^^^^^^^^^
+  | |
+  | help: consider restricting its visibility: `pub(crate)`
+  |
+  = help: or consider exporting it for use by other crates
+
+warning: unreachable `pub` item
+  --> bins/skye/src/strategy.rs:14:1
+   |
+14 | pub enum Decision {
+   | ---^^^^^^^^^^^^^^
+   | |
+   | help: consider restricting its visibility: `pub(crate)`
+   |
+   = help: or consider exporting it for use by other crates
+
+warning: unreachable `pub` item
+  --> bins/skye/src/strategy.rs:22:1
+   |
+22 | pub trait Strategy {
+   | ---^^^^^^^^^^^^^^^
+   | |
+   | help: consider restricting its visibility: `pub(crate)`
+   |
+   = help: or consider exporting it for use by other crates
+
+warning: `skye` (lib) generated 6 warnings (run `cargo fix --lib -p skye` to apply 4 suggestions)
+warning: function `must_contain` is never used
+  --> bins/skye/tests/cli_refactor_falsifier.rs:78:4
+   |
+78 | fn must_contain(ran: &Ran, needle: &str) -> Result<(), String> {
+   |    ^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `skye` (test "cli_refactor_falsifier") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.34s
+     Running tests/cli_refactor_falsifier.rs (target/debug/deps/cli_refactor_falsifier-c255e6929a929f05)
+
+running 20 tests
+test old_codebase_watchdog_still_runs_or_names_skyeray ... ok
+test one_run_loop_two_strategies ... ok
+test readonly_quotes_do_not_dial ... ok
+test moved_run_flags_keep_their_mode ... ok
+test skye_run_help_differs_from_ray_run_help ... ok
+test skye_run_live_requires_owner_sig_and_journal_credit ... ok
+test old_flags_do_not_keep_silent_behaviour ... ok
+test skyeray_build_returns_cargo_status ... ok
+test skyeray_build_sets_repro_env_unless_the_caller_did ... ok
+test skye_run_live_writes_landlock_boot_json ... ok
+test skyeray_fmt_checks_and_does_not_rewrite ... ok
+test skyeray_lint_is_clippy_deny_warnings ... ok
+test skyeray_check_test_doctest_are_locked ... ok
+test skyeray_watchdog_check_rejects_tamper ... ok
+test skyeray_watchdog_keygen_writes_default_key ... FAILED
+test skye_trade_can_broadcast_and_ray_trade_never_does ... FAILED
+test skyeray_watchdog_reaches_the_handlers ... ok
+test bare_skye_loops_and_bare_ray_is_paper ... ok
+test skyeray_subcommands_do_not_open_a_socket ... ok
+test skyeray_watchdog_watch_sees_tamper_inside_five_seconds ... ok
+
+failures:
+
+---- skyeray_watchdog_keygen_writes_default_key stdout ----
+Error: "keygen code=2 [fatal] landlock: ENOSYS: CONFIG_SECURITY_LANDLOCK is not enabled; refusing to run unprotected\n"
+
+---- skye_trade_can_broadcast_and_ray_trade_never_does stdout ----
+Error: "skye trade did not broadcast: code=2 strategy=live\nloop=run_loop\n[skye] signer refused: refused: hsm://desk/signer token is not open\n"
+
+
+failures:
+    skye_trade_can_broadcast_and_ray_trade_never_does
+    skyeray_watchdog_keygen_writes_default_key
+
+test result: FAILED. 18 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.59s
+
+error: test failed, to rerun pass `-p skye --test cli_refactor_falsifier`
+EXIT:101

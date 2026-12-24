@@ -17,6 +17,8 @@ pub(crate) enum SkyeCmd {
     UsdcQuote,
     /// Read-only associated-token balance. Does not dial.
     AtaBalance,
+    /// Print the lowercase command list.
+    Help,
     /// A legacy flag. The process prints the new form and exits 2.
     Legacy(&'static str),
     /// Not a new-surface command. The historical desk handles it.
@@ -118,6 +120,7 @@ pub(crate) fn parse_skye(args: &[String]) -> SkyeCmd {
         "trade" => SkyeCmd::Trade,
         "usdc-quote" => SkyeCmd::UsdcQuote,
         "ata-balance" => SkyeCmd::AtaBalance,
+        "help" | "--help" | "-h" => SkyeCmd::Help,
         _ => SkyeCmd::Historical,
     }
 }
@@ -194,15 +197,17 @@ fn dispatch_skye(cmd: SkyeCmd) -> i32 {
         SkyeCmd::AtaBalance => crate::ata_balance_exit(),
         SkyeCmd::Trade => skye_trade(),
         SkyeCmd::Run(flags) => skye_run(flags),
+        SkyeCmd::Help => {
+            println!("{}", crate::command_guide());
+            0
+        }
     }
 }
 
 fn dispatch_ray(cmd: RayCmd) -> i32 {
     match cmd {
         RayCmd::Help => {
-            println!("ray run: paper desk");
-            println!("strategy=paper");
-            println!("ray never signs and never broadcasts");
+            println!("{}", crate::command_guide());
             0
         }
         RayCmd::Bare | RayCmd::Run | RayCmd::Trade => paper_hold(),
@@ -234,6 +239,7 @@ fn dispatch_ray_sentence(found: crate::commands::Sentence) -> i32 {
             eprintln!("[ray] does not broadcast");
             2
         }
+        Sentence::Release => crate::release_hold(),
         Sentence::Ops(verb) => {
             eprintln!("[ray] use skyeray {verb}");
             2

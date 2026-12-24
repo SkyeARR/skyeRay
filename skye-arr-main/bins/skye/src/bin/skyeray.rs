@@ -14,7 +14,7 @@ fn main() {
 fn dispatch(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         None | Some("help") | Some("--help") => {
-            println!("skyeray: build, check, test, doctest, lint, fmt, vet, audit, deny, sbom, repro, ci, watchdog");
+            println!("{}", skye::command_guide());
             0
         }
         Some("watchdog") => watchdog(&args[1..]),

@@ -74,3 +74,20 @@ Final falsifier: `.verification/artifacts/english.final.log` sha256 `d299524cf5b
 Safety: `.verification/artifacts/english-safety.log` sha256 `dd03a5cc5440b9ac926e6c4f53ab0b7f6f6f58dbade1f28af3c993942814ae62` exit 0. 4 passed.
 
 DONE[closed=21/25; gaps_open=0; scope_limits=4]
+
+## Lowercase commands (2026-12-23, operator correction)
+
+The run section of the README is no longer the uppercase sketch. The form to type is lowercase. Each line in `skye help` names the effect. `phrases.toml` carries the same description in the second field.
+
+The unopened token on this sandbox is not a reason to stop. `skyeray watchdog keygen` writes `default.key` and `default.pub`, and running it again rotates that key. The operator does that on the machine that holds the key. The two failing falsifiers stay UNVERIFIED because this sandbox has no token and no Landlock.
+
+| Claim_id | Falsifier now | Disposition | Status |
+| --- | --- | --- | --- |
+| lowercase-help | `skye help`, `ray help`, and `skyeray help` exit 0 and contain the buy line and the keygen rotate line. No `SKYE ` or `RAY `. Mutant deletes the buy line; exit 101 | none | TESTED |
+| lowercase-ray-side | `ray buy`, `ray sell`, and `ray hold` print `strategy=paper`, `broadcast=0`, `signed=0`. Mutant maps `buy` to `RefuseLive`; `ray buy` exits 2; exit 101 | none | TESTED |
+
+Red `.verification/artifacts/lowercase.red.log` sha256 `4fca83df763f4a442112951c7d069db2027552f29016470776e359fbee0fabf5` exit 101, 2 failed.
+Final `.verification/artifacts/lowercase.final.log` sha256 `529de4e337f531399caa0578fb8dfea5fe503c5b73ba5521ea49c9fec1262d10` exit 101. 25 passed, 2 failed. Those two are the same HSM and Landlock rows above.
+Safety `.verification/artifacts/lowercase-safety.log` sha256 `b7c5b38571c2125a177e50590d21b96775de45b56f1f9d5aa44787021f2468ce` exit 0. 4 passed.
+
+DONE[closed=23/27; gaps_open=0; scope_limits=4]

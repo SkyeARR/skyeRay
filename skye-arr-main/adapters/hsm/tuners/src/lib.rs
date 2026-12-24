@@ -26,19 +26,23 @@ pub struct Flag {
 /// Spoken desk action. `skye` and `ray` name the same action.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
-    /// Stay up for the tick count.
+    /// Boot the resident loop on skye. Paper loop on ray.
     Run,
-    /// Buy.
+    /// Set the plan side to buy.
     Buy,
-    /// Sell.
+    /// Set the plan side to sell.
     Sell,
-    /// Price the arb.
+    /// One live send on skye. No order on ray.
     Trade,
-    /// Hold the send.
+    /// Set the hold and do not broadcast.
     Hold,
-    /// Print the gate line.
+    /// Dial chain health and do not send.
     Health,
-    /// Clear a hold file.
+    /// Dial the desk address balance and do not send.
+    Balance,
+    /// Dial health, dial balance, then print the signer provision line.
+    Check,
+    /// Delete `.skye/hold` when it is present.
     Release,
 }
 
@@ -223,10 +227,14 @@ pub fn resolve(words: &[impl AsRef<str>]) -> Option<Action> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let Some((action, phrases)) = line.split_once('|') else {
+        let mut parts = line.split('|').map(str::trim);
+        let Some(action) = parts.next() else {
             continue;
         };
-        for phrase in phrases.split('|') {
+        let Some(_what) = parts.next() else {
+            continue;
+        };
+        for phrase in parts {
             if tokenize(&[phrase]) == spoken {
                 return action_of(action.trim());
             }
@@ -262,6 +270,8 @@ fn action_of(name: &str) -> Option<Action> {
         "trade" => Some(Action::Trade),
         "hold" => Some(Action::Hold),
         "health" => Some(Action::Health),
+        "balance" => Some(Action::Balance),
+        "check" => Some(Action::Check),
         "release" => Some(Action::Release),
         _ => None,
     }
@@ -295,6 +305,11 @@ mod tests {
         assert_eq!(resolve(&["skye", "trade"]), Some(Action::Trade));
         assert_eq!(resolve(&["do", "not", "send"]), Some(Action::Hold));
         assert_eq!(resolve(&["show", "health"]), Some(Action::Health));
+        assert_eq!(resolve(&["run"]), Some(Action::Run));
+        assert_eq!(resolve(&["buy"]), Some(Action::Buy));
+        assert_eq!(resolve(&["balance"]), Some(Action::Balance));
+        assert_eq!(resolve(&["check"]), Some(Action::Check));
+        assert_eq!(resolve(&["release"]), Some(Action::Release));
         assert!(resolve(&["please", "hack"]).is_none());
     }
 }

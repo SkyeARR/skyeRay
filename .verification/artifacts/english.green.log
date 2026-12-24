@@ -1,0 +1,69 @@
+   Compiling skye v0.1.0 (/workspace/skyeRay/skye-arr-main/bins/skye)
+warning: missing documentation for a function
+  --> bins/skye/src/lib.rs:29:1
+   |
+29 | pub fn skye_main() -> i32 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a function
+  --> bins/skye/src/lib.rs:33:1
+   |
+33 | pub fn ray_main() -> i32 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unreachable `pub` item
+ --> bins/skye/src/strategy.rs:4:1
+  |
+4 | pub struct Book;
+  | ---^^^^^^^^^^^^
+  | |
+  | help: consider restricting its visibility: `pub(crate)`
+  |
+  = help: or consider exporting it for use by other crates
+  = note: requested on the command line with `-W unreachable-pub`
+
+warning: unreachable `pub` item
+ --> bins/skye/src/strategy.rs:7:1
+  |
+7 | pub struct RiskState {
+  | ---^^^^^^^^^^^^^^^^^
+  | |
+  | help: consider restricting its visibility: `pub(crate)`
+  |
+  = help: or consider exporting it for use by other crates
+
+warning: unreachable `pub` item
+  --> bins/skye/src/strategy.rs:14:1
+   |
+14 | pub enum Decision {
+   | ---^^^^^^^^^^^^^^
+   | |
+   | help: consider restricting its visibility: `pub(crate)`
+   |
+   = help: or consider exporting it for use by other crates
+
+warning: unreachable `pub` item
+  --> bins/skye/src/strategy.rs:22:1
+   |
+22 | pub trait Strategy {
+   | ---^^^^^^^^^^^^^^^
+   | |
+   | help: consider restricting its visibility: `pub(crate)`
+   |
+   = help: or consider exporting it for use by other crates
+
+warning: `skye` (lib) generated 6 warnings (run `cargo fix --lib -p skye` to apply 4 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.18s
+     Running tests/cli_refactor_falsifier.rs (target/debug/deps/cli_refactor_falsifier-c255e6929a929f05)
+
+running 5 tests
+test ray_english_go_live_does_not_broadcast ... ok
+test skyeray_english_go_live_does_not_trade ... ok
+test skyeray_english_watch_the_code_reaches_watchdog ... ok
+test skyeray_english_check_the_format_is_fmt_check ... ok
+test ray_english_trade_and_hold_stay_paper ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.06s
+

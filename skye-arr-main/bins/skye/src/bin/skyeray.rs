@@ -7,13 +7,39 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    let mut args = std::env::args().skip(1);
-    let code = match args.next().as_deref() {
-        Some("build") => cargo_build(),
-        Some("check") => cargo_status(&["check", "--workspace", "--locked"]),
-        Some("test") => cargo_status(&["test", "--workspace", "--locked"]),
-        Some("doctest") => cargo_status(&["test", "--doc", "--workspace", "--locked"]),
-        Some("lint") => cargo_status(&[
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    std::process::exit(dispatch(&args));
+}
+
+fn dispatch(args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        None | Some("help") | Some("--help") => {
+            println!("skyeray: build, check, test, doctest, lint, fmt, vet, audit, deny, sbom, repro, ci, watchdog");
+            0
+        }
+        Some("watchdog") => watchdog(&args[1..]),
+        Some(word) if args.len() == 1 => one_verb(word),
+        _ => match skye::spoken(&args.join(" ")) {
+            Some(skye::Spoken::Ops(verb)) => one_verb(verb),
+            Some(skye::Spoken::Desk) => {
+                eprintln!("[skyeray] does not trade");
+                2
+            }
+            None => {
+                eprintln!("[skyeray] unknown command {}", args.join(" "));
+                2
+            }
+        },
+    }
+}
+
+fn one_verb(word: &str) -> i32 {
+    match word {
+        "build" => cargo_build(),
+        "check" => cargo_status(&["check", "--workspace", "--locked"]),
+        "test" => cargo_status(&["test", "--workspace", "--locked"]),
+        "doctest" => cargo_status(&["test", "--doc", "--workspace", "--locked"]),
+        "lint" => cargo_status(&[
             "clippy",
             "--workspace",
             "--all-targets",
@@ -22,24 +48,19 @@ fn main() {
             "-D",
             "warnings",
         ]),
-        Some("fmt") => cargo_status(&["fmt", "--check"]),
-        Some("vet") => cargo_status(&["vet"]),
-        Some("audit") => cargo_status(&["audit"]),
-        Some("deny") => cargo_status(&["deny", "check"]),
-        Some("sbom") => cargo_status(&["cyclonedx"]),
-        Some("ci") => cargo_status(&["test", "--workspace", "--locked", "--offline"]),
-        Some("repro") => repro(),
-        Some("watchdog") => watchdog(&args.collect::<Vec<_>>()),
-        Some("help") | Some("--help") | None => {
-            println!("skyeray: build, check, test, doctest, lint, fmt, vet, audit, deny, sbom, repro, ci, watchdog");
-            0
-        }
-        Some(other) => {
+        "fmt" => cargo_status(&["fmt", "--check"]),
+        "vet" => cargo_status(&["vet"]),
+        "audit" => cargo_status(&["audit"]),
+        "deny" => cargo_status(&["deny", "check"]),
+        "sbom" => cargo_status(&["cyclonedx"]),
+        "ci" => cargo_status(&["test", "--workspace", "--locked", "--offline"]),
+        "repro" => repro(),
+        "watchdog" => watchdog(&[]),
+        other => {
             eprintln!("[skyeray] unknown command {other}");
             2
         }
-    };
-    std::process::exit(code);
+    }
 }
 
 fn cargo_build() -> i32 {

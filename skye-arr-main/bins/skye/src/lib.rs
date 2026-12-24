@@ -50,6 +50,68 @@ pub fn spoken(raw: &str) -> Option<Spoken> {
     })
 }
 
+/// Lowercase command list. Each line names the binary, the words, and the effect.
+pub fn command_guide() -> &'static str {
+    "\
+skye — live desk. it signs after the gates, then it can broadcast.
+ray — paper desk. the same words, and it never signs and never broadcasts.
+skyeray — build, test, lint, and the watchdog. it never trades.
+
+skye — boot policy/desk-live.yaml and run the resident loop
+skye run — the same resident loop, under the run word
+skye run --dry-run — sign the desk plan and do not broadcast
+skye run --live — one live plan after the owner signature and the journal credit
+skye trade — one live send after those same gates
+skye buy — set the plan side to buy, then run the live plan
+skye sell — set the plan side to sell, then run the live plan
+skye hold — set the in-process hold and boot the resident loop; it does not broadcast
+skye release — delete .skye/hold if it is there, and do not broadcast
+skye health — dial chain health and do not send
+skye balance — dial the desk address balance and do not send
+skye check — dial health, dial balance, then print the signer provision line
+skye usdc-quote — print the local 1000 usdc quote, dial=0
+skye ata-balance — print the local ata record, dial=0
+ray — paper loop, broadcast=0, signed=0
+ray run — paper loop, no sign and no broadcast
+ray trade — paper loop, no order
+ray buy — paper loop, side is not sent, broadcast=0, signed=0
+ray sell — paper loop, side is not sent, broadcast=0, signed=0
+ray hold — paper loop, no broadcast
+ray release — delete .skye/hold if it is there, and do not broadcast
+ray health — the same health read as skye, and no send
+ray balance — the same balance read as skye, and no send
+ray check — the same three reads as skye check, and no send
+skyeray build — cargo build --workspace --locked, with SOURCE_DATE_EPOCH=1700000000 unless you already set it
+skyeray check — cargo check --workspace --locked
+skyeray test — cargo test --workspace --locked
+skyeray doctest — cargo test --doc --workspace --locked
+skyeray lint — cargo clippy --workspace --all-targets --locked -- -D warnings
+skyeray fmt — cargo fmt --check, and it does not rewrite the tree
+skyeray repro — run scripts/repro-check.sh
+skyeray watchdog keygen — write default.key and default.pub; run it again to rotate
+skyeray watchdog check — compare the tree to the signed baseline
+skyeray watchdog watch — keep comparing the tree to that baseline
+check the format — the same cargo fmt --check as skyeray fmt
+watch the code — the same codebase-watchdog handoff as skyeray watchdog
+go live — refused on ray and on skyeray; it is not a live send
+"
+}
+
+pub(crate) fn release_hold() -> i32 {
+    let path = std::path::Path::new(".skye/hold");
+    if path.is_file() {
+        if let Err(err) = std::fs::remove_file(path) {
+            eprintln!("[skye] release refused: {err}");
+            return 2;
+        }
+        println!("hold=cleared");
+    } else {
+        println!("hold=absent");
+    }
+    println!("broadcast=0");
+    0
+}
+
 pub(crate) fn legacy_desk() -> i32 {
     let rest: Vec<String> = std::env::args().skip(1).collect();
     let (first, mut tail) = if rest.first().is_some_and(|word| !word.starts_with('-')) {
@@ -68,6 +130,9 @@ pub(crate) fn legacy_desk() -> i32 {
             Some(commands::Sentence::StayOffline) => {
                 production::hold_send();
                 (None, Vec::new())
+            }
+            Some(commands::Sentence::Release) => {
+                return release_hold();
             }
             Some(commands::Sentence::RefuseLive) => {
                 eprintln!("[skye] a live send is not a sentence. Use --live after the policy gates.");

@@ -1,12 +1,12 @@
-# Spoken commands. skye and ray are the same desk.
-# action | phrases
+# Spoken commands. Lowercase is the form to type.
+# action | what it does | phrases
 
-run | run | skye run | ray run
-buy | buy | skye buy | ray buy
-sell | sell | skye sell | ray sell
-trade | trade | skye trade | ray trade
-hold | hold | skye hold | ray hold | do not send | skye do not send | ray do not send
-health | health | skye health | ray health | show health
-balance | balance | skye balance | ray balance
-check | check | skye check | ray check
-release | release | skye release | ray release
+run | boot the resident loop on skye; paper loop on ray, no sign and no broadcast | run | skye run | ray run
+buy | set the plan side to buy; skye then runs the live plan, ray stays on the paper loop | buy | skye buy | ray buy
+sell | set the plan side to sell; skye then runs the live plan, ray stays on the paper loop | sell | skye sell | ray sell
+trade | one live send on skye after the gates; paper loop on ray, no order | trade | skye trade | ray trade
+hold | set the hold and do not broadcast | hold | skye hold | ray hold | do not send | skye do not send | ray do not send
+health | dial chain health and do not send | health | skye health | ray health | show health
+balance | dial the desk address balance and do not send | balance | skye balance | ray balance
+check | dial health, dial balance, then print the signer provision line | check | skye check | ray check
+release | delete .skye/hold when it is present, and do not broadcast | release | skye release | ray release

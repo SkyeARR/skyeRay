@@ -22,6 +22,8 @@ pub(crate) enum Sentence {
     StayOffline,
     /// The words asked to broadcast. Do not.
     RefuseLive,
+    /// Delete the hold file. Do not broadcast.
+    Release,
     /// An ops sentence. The verb is a `skyeray` word, not a desk send.
     Ops(&'static str),
 }
@@ -33,16 +35,17 @@ pub(crate) fn sentence(raw: &str) -> Option<Sentence> {
         return None;
     }
     Some(match text.as_str() {
-        "skye run" | "ray run" => Sentence::Run,
-        "skye trade" | "ray trade" => Sentence::Trade,
-        "skye buy" | "ray buy" => Sentence::Buy,
-        "skye sell" | "ray sell" => Sentence::Sell,
-        "skye health" | "ray health" => Sentence::Flag("--health"),
-        "skye balance" | "ray balance" | "balance" => Sentence::Flag("--balance"),
-        "skye check" | "ray check" | "check" => Sentence::Flag("--check"),
-        "health" | "how is the desk" | "are we ready" | "desk status" | "desk health" => {
-            Sentence::Flag("--health")
-        }
+        "run" | "skye run" | "ray run" => Sentence::Run,
+        "trade" | "skye trade" | "ray trade" => Sentence::Trade,
+        "buy" | "skye buy" | "ray buy" => Sentence::Buy,
+        "sell" | "skye sell" | "ray sell" => Sentence::Sell,
+        "hold" | "skye hold" | "ray hold" | "stay offline" | "do not send" | "hold the send"
+        | "do not broadcast" => Sentence::StayOffline,
+        "release" | "skye release" | "ray release" => Sentence::Release,
+        "health" | "skye health" | "ray health" | "show health" | "how is the desk"
+        | "are we ready" | "desk status" | "desk health" => Sentence::Flag("--health"),
+        "balance" | "skye balance" | "ray balance" => Sentence::Flag("--balance"),
+        "check" | "skye check" | "ray check" => Sentence::Flag("--check"),
         "provision" | "check the hsm" | "is the token there" | "is the hsm provisioned" => {
             Sentence::Flag("--provision")
         }
@@ -53,9 +56,6 @@ pub(crate) fn sentence(raw: &str) -> Option<Sentence> {
         "dry run" | "practice the send" => Sentence::Flag("--dry-run"),
         "quote usdc" | "what is a thousand usdc" => Sentence::Flag("--usdc-quote"),
         "venue status" | "is the venue open" => Sentence::Flag("--venue-status"),
-        "stay offline" | "do not send" | "hold the send" | "do not broadcast" => {
-            Sentence::StayOffline
-        }
         "send it" | "go live" | "broadcast now" | "send the transaction" => Sentence::RefuseLive,
         "build" | "build the tree" | "build it" => Sentence::Ops("build"),
         "check the tree" | "check the build" => Sentence::Ops("check"),
@@ -101,7 +101,11 @@ mod tests {
         assert_eq!(sentence("SKYE HEALTH"), Some(Sentence::Flag("--health")));
         assert_eq!(sentence("RAY BALANCE"), Some(Sentence::Flag("--balance")));
         assert_eq!(sentence("SKYE CHECK"), Some(Sentence::Flag("--check")));
-        assert_eq!(sentence("run"), None);
+        assert_eq!(sentence("run"), Some(Sentence::Run));
+        assert_eq!(sentence("buy"), Some(Sentence::Buy));
+        assert_eq!(sentence("hold"), Some(Sentence::StayOffline));
+        assert_eq!(sentence("show health"), Some(Sentence::Flag("--health")));
+        assert_eq!(sentence("release"), Some(Sentence::Release));
         assert_eq!(sentence("skye send"), None);
     }
 

@@ -671,6 +671,53 @@ fn skyeray_english_go_live_does_not_trade() -> Result<(), String> {
 }
 
 #[test]
+fn lowercase_help_names_each_command() -> Result<(), String> {
+    let dir = scratch("help");
+    let skye = run(&skye_bin(), &["help"], &dir, &[], Duration::from_secs(2))?;
+    let ray = run(&sibling("ray"), &["help"], &dir, &[], Duration::from_secs(2))?;
+    let ops = run(&sibling("skyeray"), &["help"], &dir, &[], Duration::from_secs(2))?;
+    for ran in [&skye, &ray, &ops] {
+        if ran.code != 0 {
+            return Err(format!("help code={} {}", ran.code, ran.text));
+        }
+        if ran.text.contains("SKYE ") || ran.text.contains("RAY ") {
+            return Err(format!("help is not lowercase:\n{}", ran.text));
+        }
+    }
+    for needle in [
+        "skye buy — set the plan side to buy, then run the live plan",
+        "skye sell — set the plan side to sell, then run the live plan",
+        "ray buy — paper loop, side is not sent, broadcast=0, signed=0",
+        "skyeray watchdog keygen — write default.key and default.pub; run it again to rotate",
+        "skye usdc-quote — print the local 1000 usdc quote, dial=0",
+    ] {
+        if !skye.text.contains(needle) && !ray.text.contains(needle) && !ops.text.contains(needle) {
+            return Err(format!("missing {needle:?}\nskye={}\nray={}\nops={}", skye.text, ray.text, ops.text));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn lowercase_ray_buy_sell_hold_stay_paper() -> Result<(), String> {
+    let dir = scratch("ray-lower");
+    let ray = sibling("ray");
+    for args in [&["buy"][..], &["sell"][..], &["hold"][..]] {
+        let ran = run(&ray, args, &dir, &[], Duration::from_secs(3))?;
+        if ran.code != 0 || ran.still_running {
+            return Err(format!("{:?} code={} running={} {}", args, ran.code, ran.still_running, ran.text));
+        }
+        if ran.text.contains("unknown command") || ran.text.contains("sent_attempts") {
+            return Err(format!("{:?} {}", args, ran.text));
+        }
+        for needle in ["strategy=paper", "broadcast=0", "signed=0"] {
+            must_contain(&ran, needle)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn old_codebase_watchdog_still_runs_or_names_skyeray() -> Result<(), String> {
     let dir = scratch("old-name");
     let old = sibling("codebase-watchdog");

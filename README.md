@@ -1,6 +1,6 @@
-# SkyeRay build and run is still cargo build --release, test, etc the run commands below are just a dream 4now
+# SkyeRay
 
-> **Safety-first, open-source crypto research desk — written in Rust. Posture: no-argument skye boots the production composition, runs the resident loop, and broadcasts only after the policy gates. An unprovisioned boot fails closed and does not send. SHA-256 on a stored desk artifact is the digest; Ed25519 + ML-DSA-65 over that digest is the boot signature. --dry-run signs and does not send. Live RPC is https:// only. A remote model download is kept only when the pinned https source and every SHA-256 match. A self-test is not an operator baseline. ADRs 0001–0020 are accepted. The HSM token stays closed until a PKCS#11 module and PIN are present.**
+> **Safety-first, open-source crypto research desk — written in Rust. Posture: no-argument skye boots the production composition, runs the resident loop, and broadcasts only after the policy gates. An unprovisioned boot fails closed and does not send. SHA-256 on a stored desk artifact is the digest; Ed25519 + ML-DSA-65 over that digest is the boot signature. --dry-run signs and does not send. Live RPC is https:// only. A remote model download is kept only when the pinned https source and every SHA-256 match. A self-test is not an operator baseline. ADRs 0001–0020 are accepted. The trading signer is the HSM or KMS on the machine that holds the token. Rotate the watchdog key with `skyeray watchdog keygen`.**
 
 > [!WARNING]
 > SkyeAR is experimental research software. Crypto markets are volatile, venues fail, and automated systems misbehave. **The no-argument process is the default live desk.** With no arguments, `skye` loads `policy/desk-live.yaml`, wires the live Solana, Bitcoin, and Ethereum factories, runs the resident loop, and broadcasts only after the HSM or KMS signer, tagged price, durable journal, risk cap, two policy approvers, and trading Landlock lane all pass. A missing gate fails closed and does not send. Plans produce the submit payload; `SKYE_RAW_TX_HEX` is an emergency override. `skye --dry-run` signs and does not send. The default pathway is mainnet in `skye-arr-main/policy/desk-vault.sops.yaml` (signer `hsm`). When `SKYE_RPC_URL` is unset, live send uses the first dialable mainnet origin in that vault. Reads use the vault provider set and the per-chain check (Ethereum quorum, Bitcoin disjoint providers, Solana health and slot lag). `mission` exits 2 unless it is a dry run with a manifest and a public key, and even then it only verifies and journals. Nothing here is financial, investment, or legal advice. You are responsible for your own keys, configuration, and compliance.
@@ -23,6 +23,8 @@
 - [Architecture](#architecture)
 - [Safety model](#safety-model)
 - [Getting started](#getting-started)
+- [Build, test, lint](#build-test-lint)
+- [Commands](#commands)
 - [Watching the tree](#watching-the-tree)
 - [Repository layout](#repository-layout)
 - [Configuration](#configuration)
@@ -305,46 +307,71 @@ Public market reads use vault hosts. No-argument `skye` runs the resident loop a
 
 ## Build, test, lint
 
-From `skye-arr-main`:
-
-Build the release. Compile the desk.
-Run the tests. Check the desk.
-Run the doc tests. Check the written examples.
-Lint the workspace. A warning fails the build.
-Check the formatting. The layout has to match.
-
-## Run
+From `skye-arr-main`. Lowercase. `skyeray` runs the cargo word and returns cargo's status. `build` sets `SOURCE_DATE_EPOCH=1700000000`, `CARGO_INCREMENTAL=0`, and a `RUSTFLAGS` remap unless you already set that variable.
 
 ```text
-SKYE RUN. Start the desk.
-RAY RUN. Start the desk.
-SKYE TRADE. Live trade.
-RAY TRADE. Live trade.
-SKYE BUY. Live buy.
-RAY BUY. Live buy.
-SKYE SELL. Live sell.
-RAY SELL. Live sell.
-SKYE HEALTH. Read chain health.
-RAY HEALTH. Read chain health.
-SKYE BALANCE. Read the desk balance.
-RAY BALANCE. Read the desk balance.
-SKYE CHECK. Read health, balance, and the token.
-RAY CHECK. Read health, balance, and the token.
+skyeray build      cargo build --workspace --locked
+skyeray check      cargo check --workspace --locked
+skyeray test       cargo test --workspace --locked
+skyeray doctest    cargo test --doc --workspace --locked
+skyeray lint       cargo clippy --workspace --all-targets --locked -- -D warnings
+skyeray fmt        cargo fmt --check
+skyeray repro      sh scripts/repro-check.sh
 ```
 
-One approver is enough. Run starts the desk. Trade, buy, and sell are live. Health, balance, and check read the chain. They do not send. The flag list is `skye-arr-main/adapters/hsm/FLAGS.toml`.
+`check the format` is `skyeray fmt`. `run the tests` is `skyeray test`. `build the tree` is `skyeray build`. `reproduce the build` is `skyeray repro`.
+
+## Commands
+
+Type these in lowercase. `skye help`, `ray help`, and `skyeray help` print the same list.
+
+`skye` is the live desk. It signs after the gates, then it can broadcast. `ray` takes the same desk words and stays on the paper loop: `broadcast=0`, `signed=0`, no order. `skyeray` builds and watches. A desk sentence on `skyeray`, including `go live`, exits 2 and prints `does not trade`.
+
+```text
+skye                     boot policy/desk-live.yaml and run the resident loop
+skye run                 the same resident loop, under the run word
+skye run --dry-run       sign the desk plan and do not broadcast
+skye run --live          one live plan after the owner signature and the journal credit
+skye trade               one live send after those same gates
+skye buy                 set the plan side to buy, then run the live plan
+skye sell                set the plan side to sell, then run the live plan
+skye hold                set the in-process hold and boot the resident loop; it does not broadcast
+skye release             delete .skye/hold if it is there, and do not broadcast
+skye health              dial chain health and do not send
+skye balance             dial the desk address balance and do not send
+skye check               dial health, dial balance, then print the signer provision line
+skye usdc-quote          print the local 1000 usdc quote, dial=0
+skye ata-balance         print the local ata record, dial=0
+
+ray                      paper loop, broadcast=0, signed=0
+ray run                  paper loop, no sign and no broadcast
+ray trade                paper loop, no order
+ray buy                  paper loop, side is not sent, broadcast=0, signed=0
+ray sell                 paper loop, side is not sent, broadcast=0, signed=0
+ray hold                 paper loop, no broadcast
+ray release              delete .skye/hold if it is there, and do not broadcast
+ray health               the same health read as skye, and no send
+ray balance              the same balance read as skye, and no send
+ray check                the same three reads as skye check, and no send
+```
+
+`do not send` and `hold the send` are `hold`. `show health` is `health`. `what is a thousand usdc` is `skye usdc-quote`. The phrase table with these descriptions is `skye-arr-main/adapters/hsm/phrases.toml`.
+
+Old top-level flags such as `skye --live` and `skye --dry-run` exit 2 and print the form under `skye run`.
 
 ## Watching the tree
 
-The watchdog walks a directory, signs it, and reports a change.
+`codebase-watchdog` is the same binary it was. `skyeray watchdog` forwards the words to it. Rotate the key by running keygen again; you do not need a new command for that.
 
-Make a key. Write the signing key.
-Set the traps. Drop the decoy files.
-Sign the tree. Record the baseline.
-Check the tree. Compare it to the baseline.
-Watch the tree. Keep comparing.
+```text
+skyeray watchdog keygen --out-dir DIR    write DIR/default.key and DIR/default.pub
+skyeray watchdog check --dir DIR         compare DIR to the signed baseline
+skyeray watchdog watch --dir DIR         keep comparing
+skyeray watchdog trap --dir DIR          drop the decoy files
+skyeray watchdog baseline --dir DIR      record the signed baseline
+```
 
-Same tree is 0. A change is 1. A fatal error is 2.
+`watch the code` is `skyeray watchdog` with no extra words. Same tree is 0. A change is 1. A fatal error is 2.
 
 ## Repository layout
 

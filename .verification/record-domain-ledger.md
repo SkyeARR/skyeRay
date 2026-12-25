@@ -4,7 +4,7 @@ Do not mark rows `TESTED` or higher until real red/green logs, trace conformance
 
 ## Baseline
 
-Harness added at commit `BASELINE_COMMIT` on `2026-12-24`.
+Harness added at commit `6e283f0fdfa710388109e8a0af9fad83cd925d29` on `2026-12-24`.
 Referenced repo paths and API facts in `references/*.md` were inspected at this commit.
 Re-inspect and update this paragraph — and the affected `Authority (rev)` cells — before trusting any version-specific claim.
 

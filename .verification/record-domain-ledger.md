@@ -4,9 +4,10 @@ Do not mark rows `TESTED` or higher until real red/green logs, trace conformance
 
 ## Baseline
 
-Harness added at commit `6e283f0fdfa710388109e8a0af9fad83cd925d29` on `2026-12-24`.
-Referenced repo paths and API facts in `references/*.md` were inspected at this commit.
-Re-inspect and update this paragraph — and the affected `Authority (rev)` cells — before trusting any version-specific claim.
+Aligned with master `4de15f94b507fbe7ca63897381ed97fd6974c274` on 2026-12-25.
+`6e283f0fdfa710388109e8a0af9fad83cd925d29` is not an ancestor of this master. Do not cite it as the current tree.
+Referenced paths in `skye-arr-main/.agents/skills/skye-record-domain/references/` were not re-audited line by line on this date.
+Re-inspect version-specific facts, and the affected `Authority (rev)` cells, before trusting them.
 
 Version pins (MCP, OpenZFS, Agave, and other authorities) stay in the reference that justifies the claim. This paragraph is the only place a checkout SHA belongs.
 

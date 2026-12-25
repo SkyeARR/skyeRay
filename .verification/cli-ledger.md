@@ -1,5 +1,7 @@
 # CLI split ledger
 
+Record Domain harness claims are a separate register: `.verification/record-domain-ledger.md`. Do not merge those rows into this CLI table.
+
 Policies accepted 2026-12-23: hard-exit legacy flags; `skyeray` is a third `[[bin]]`; `skyeray repro` execs `scripts/repro-check.sh`; `codebase-watchdog` stays and does not print a migration line.
 
 Base before the move: `70c380b`. Red log `.verification/artifacts/cli-refactor.red.log` sha256 `fd534ce2e8bd4f6266b1bf7495fe452fd88aeabd9bdcfe028eba5a6765b8855c` exit 101 (19 failed, 1 passed).

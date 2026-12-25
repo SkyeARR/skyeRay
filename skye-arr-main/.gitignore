@@ -1,3 +1,5 @@
 /target/
 .watchdog.lock
 .watchdog_alerts.log
+__pycache__/
+*.pyc

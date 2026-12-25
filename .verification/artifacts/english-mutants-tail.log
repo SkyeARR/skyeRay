@@ -1,8 +1,0 @@
-===== fmt-no-check EXIT 101
-Error: "argv missing --check: /tmp/skye-cli-fmt-7189/bin/cargo\nfmt\n"
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.03s
-===== old-name build EXIT 0
-===== old-name EXIT 101
-Error: "old name neither works nor migrates: code=2 "
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.03s
-===== restore-watchdog EXIT 0

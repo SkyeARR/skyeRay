@@ -1,5 +1,7 @@
 # CLI split ledger
 
+The logs named below are not in this clone. They were removed because the files carried test and watchdog output. The SHA-256 strings cannot be recomputed until the tests are run again. Do not restore those files. A new log stays out of git if it contains a host path, a key id, or a passphrase prompt. See [runbook.md](../runbook.md).
+
 Record Domain harness claims are a separate register: `.verification/record-domain-ledger.md`. Do not merge those rows into this CLI table.
 
 Policies accepted 2026-12-23: hard-exit legacy flags; `skyeray` is a third `[[bin]]`; `skyeray repro` execs `scripts/repro-check.sh`; `codebase-watchdog` stays and does not print a migration line.

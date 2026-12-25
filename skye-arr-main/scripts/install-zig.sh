@@ -19,6 +19,6 @@ if [ "$got" != "$want" ]; then
   exit 1
 fi
 mkdir -p "$prefix" "$prefix/bin"
-tar -xJf "$tmpdir/$archive" -C "$prefix"
+tar --no-same-owner -xJf "$tmpdir/$archive" -C "$prefix"
 ln -sfn "$prefix/zig-x86_64-linux-${version}/zig" "$prefix/bin/zig"
 "$prefix/bin/zig" version

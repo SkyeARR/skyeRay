@@ -153,7 +153,7 @@ class CoreTests(unittest.TestCase):
 
     def test_claim_ledger_checker_red_and_green(self) -> None:
         sha = "a" * 64
-        base_row = ["C1", "inv", "h", "auth", "E9", "cmd", f"log sha256:{sha}", "N=1", "trace", "none", "none", "TESTED"]
+        base_row = ["C1", "inv", "h", "auth", "E9", "cmd", f"log sha256:{sha}", "N=1", "trace", "none", "none", "TESTED", "-"]
         header = "| " + " | ".join(check_claim_ledger.COLUMNS) + " |\n| " + " | ".join("---" for _ in check_claim_ledger.COLUMNS) + " |\n"
         good = header + "| " + " | ".join(base_row) + " |\n"
         self.assertEqual(check_claim_ledger.validate(good), [])

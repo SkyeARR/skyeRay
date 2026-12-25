@@ -28,11 +28,11 @@ For every safety property, require all five (from `aceverifyskill` evidence prot
 4. **Trace conformance:** replay recorded production/simulation execution traces through model/spec and implementation and assert identical transitions; otherwise label model work `MODEL_ONLY`.
 5. **Register row:** exact claim-ledger columns below, with explicit non-proof limits.
 
-Use this exact Markdown header and separator—never rename columns or split it into prose plus a custom "gap table":
+Use the 13-column header from `aceverifyskill` §4. Do not rename columns or split gaps into a second table. `Extension` is `-` unless a module sets `ext:<module>:<token>`.
 
 ```markdown
-| Claim_id | Invariant (named state) | Harness | Authority (rev) | Rung / tool | Command | Artifact (path + sha256) | Bound / coverage | Trace conformance | Does not prove | Child / disposition | Status |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claim_id | Invariant (named state) | Harness | Authority (rev) | Rung / tool | Command | Artifact (path + sha256) | Bound / coverage | Trace conformance | Does not prove | Child / disposition | Status | Extension |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ```
 
 `Status` must be one of: `VERIFIED`, `MODEL_CHECKED`, `MODEL_ONLY`, `TESTED`, `MUTATION_ONLY`, `SPEC_SHALLOW`, `UNVERIFIED`, `ESTIMATE`.
@@ -65,7 +65,8 @@ Provenance tags for every numeric value: `MEASURED` (tool output on stated envir
 - Every `does not prove` entry must be classified. If in scope, create a scope-limited or regression child claim ID and put `child:<Claim_id>` in `Child / disposition` of the parent and back-reference parent in the child row.
 - A child must reach `TESTED` before a parent moves to `TESTED` (and a parent cannot be `VERIFIED` while any in-scope child remains `UNVERIFIED`).
 - `scope-limit(out-of-scope-by-design)` is accepted only when `Child / disposition` also includes recorded operator acceptance: quote/date/reference token `operator-acceptance:<exact quote or dated decision reference>`. Operator saying "I pre-authorised everything" earlier for live HSM trading is **not** generic acceptance of an unrelated Record Domain test gap—keep acceptance scoped to the exact limit.
-- If an in-scope gap has no child claim or cannot be closed due to missing tool/kernel/authority, halt promotion of that branch: emit `UNVERIFIED[reason=...]` with exact missing child and required operator action. Do not mark project DONE. Report session state **`WORKING`** (not `DONE`) whenever any required gap remains open, and continue all other non-blocked in-scope work items.
+- Where `aceverifyskill` §10 says a missing child claim is a session-stop, this module specifies: halt promotion of that branch, report session state `WORKING`, and continue all non-blocked in-scope work. `DONE` is not a valid answer to an open child.
+- If an in-scope gap has no child claim or cannot be closed due to missing tool, kernel, or authority, halt promotion of that branch: emit `UNVERIFIED[reason=...]` with the exact missing child and the required operator action. Do not mark the branch `DONE`. Continue all other non-blocked in-scope work. Fee, order-lifecycle, and generic crypto recipes stay in `aceverifyskill` §7. Do not paste them into this file.
 - Distinguish evidence stop (claim cannot be promoted because evidence would overclaim) from work abandonment (leaving implementable child work undone). Evidence stop never authorizes abandoning unblocked implementation.
 
 ## Record Domain seed claims and mutants

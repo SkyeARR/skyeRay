@@ -1,11 +1,9 @@
 ---
 name: aceverifyskill
 description: >
-  Load before asserting that code is correct, safe, complete, or done.
-  Replaces confident estimation with a named verification artifact per claim:
-  a specification or verification harness, a test vector, a bounded or deductive
-  proof, a property test, or a mutation the test kills. Use for financial,
-  cryptographic, protocol, and consensus-adjacent code.
+  Evidence package for financial, cryptographic, protocol, and consensus-adjacent code.
+  A claim is admitted only when an artifact would fail if the claim were false:
+  a harness, a test vector, a bounded or deductive proof, a property test, or a killed mutation.
 ---
 
 # Evidence-First Verification (rev 2026-12)
@@ -16,9 +14,11 @@ description: >
 
 ## Compatibility
 
-Model-agnostic. The evidence protocol is the ladder, the five artefacts, and the 12-column claim ledger below. No provider-specific prompt wrapper, tool-calling annotation, or model pin is part of this skill. Tool version pins (Kani, cargo-mutants, OpenZFS, MCP, Agave) are authorities to re-check, not a choice of model.
+This package is custom. It runs with local or cloud models, in a terminal or in another dashboard. It is not tied to one editor or one model vendor. Frontmatter is only `name` and `description`.
 
-This skill and `skye-record-domain` share one ledger schema. Do not keep a second table that drops `Child / disposition`. The runtime record ledger (ticks, ZFS, private boxes) is not this verification ledger.
+The evidence protocol is the ladder, the five artefacts, and the 13-column claim ledger in §4. No provider-specific prompt wrapper, tool-calling annotation, or model pin is part of this package. Tool version pins (Kani, cargo-mutants, OpenZFS, MCP, Agave) are authorities to re-check, not a choice of model. Figures in §6 are `ESTIMATE` until re-measured.
+
+This package and `skye-record-domain` share one ledger schema. Do not keep a second table that drops `Child / disposition` or `Extension`. The runtime record ledger (ticks, ZFS, private boxes) is not this verification ledger. Domain recipes in §7 are not copied into other packages; those packages cite §7.
 
 ## 0. The five artefacts (mandatory for every safety property)
 
@@ -81,7 +81,7 @@ Re-verify the calibration numbers and tool versions in §6 before treating them 
 9. Write what the evidence does not establish. This section is mandatory.
 10. When a `Does not prove` gap is in scope, add a child claim that closes it. The child must reach `TESTED` before the parent moves to `TESTED`.
 11. After the child is `TESTED`, re-run the parent’s mutants. If a previously killed mutant survives, the fix regressed. The gap stays open.
-12. A gap with no child claim stops the session (§9), unless the disposition is exactly `scope-limit(out-of-scope-by-design)` and an `operator-acceptance:` note is in that same cell.
+12. A gap with no child claim is a session-stop for that branch only (§9 and §10). Halt promotion of the parent. Report session state `WORKING`. Continue every non-blocked in-scope item. `DONE` is not a valid answer to an open child. The only bypass is `scope-limit(out-of-scope-by-design)` plus `operator-acceptance:` in that same cell.
 
 A checkout SHA for “the repo looked like this when this skill was written” does not belong in this file. Put it in the ledger `## Baseline` paragraph. Per-claim revisions stay in `Authority (rev)`.
 
@@ -112,12 +112,14 @@ Every numeric value in a report carries provenance: `MEASURED` (tool output), `D
 
 ## 4. Claim ledger (deliverable)
 
-Produce this table before any “it works” statement. These are the only columns. `Child / disposition` is required so a gap cannot hide outside the row. `skye-record-domain/scripts/check_claim_ledger.py` enforces this header.
+Produce this table before any “it works” statement. These 13 columns are the schema. `Child / disposition` holds child links. `Extension` is the only place a later module may hang a module-specific token without adding a 14th column. `check_claim_ledger.py` enforces this header and does not fork per module.
 
-| Claim_id | Invariant (named state) | Harness | Authority (rev) | Rung / tool | Command | Artifact (path + sha256) | Bound / coverage | Trace conformance | Does not prove | Child / disposition | Status |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claim_id | Invariant (named state) | Harness | Authority (rev) | Rung / tool | Command | Artifact (path + sha256) | Bound / coverage | Trace conformance | Does not prove | Child / disposition | Status | Extension |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 `Status` is one of `VERIFIED`, `MODEL_CHECKED`, `MODEL_ONLY`, `TESTED`, `MUTATION_ONLY`, `SPEC_SHALLOW`, `UNVERIFIED`, `ESTIMATE`.
+
+`Extension` is `-` when the row has no module note. A module that needs its own field writes one token `ext:<module>:<token>` (lowercase module name, one token, no spaces, no pipes). The checker accepts the shape and does not interpret the token. Do not store a second status here. Do not add another column for the next module.
 
 Validate, after real SHA-256 values replace placeholders:
 
@@ -141,7 +143,7 @@ Run that from the repository root. A placeholder hash is a failing ledger, not a
 
 ## 6. Calibration — what “good” looks like in 2026
 
-> Calibration figures below are pulled from the cited papers. Re-verify before relying on the exact values. Treat them as orientation, not authority.
+> Every number in this section is `ESTIMATE` (paper-reported, not measured on this tree). Re-verify before relying on it. Do not copy a figure into a `VERIFIED` row.
 
 Use these when judging whether an agent-produced proof or spec is credible:
 
@@ -221,22 +223,28 @@ If an agent claims a high proof rate without a verifier kernel in the loop, trea
 - A spec vector older than the fork the code targets.
 - A production failure that “passed every gate”. Fix the interface so the condition is visible. Do not only add another gate.
 - Self-grading: the same agent authored the oracle for the bug it also wrote. Use an independent authority, vector, or human-defined invariant.
-- An 11-column ledger that omits `Child / disposition` while the prose still talks about child claims.
+- An 11-column ledger, or any ledger that drops `Child / disposition` or `Extension`, while the prose still talks about child claims or module notes.
 
 ## 9. Stop conditions
 
-- No authority exists: `UNVERIFIED[no-authority]`. This is an acceptable answer.
+Session state is exactly `WORKING` or `DONE`. `DONE` means every in-scope claim is promoted or has an accepted scope-limit. Any open required gap means the session state is `WORKING`.
+
+A missing child claim is a session-stop for that branch only. The stop is visible: the parent stays unpromoted, and the session state token is `WORKING`. It does not abandon other in-scope work, and it does not add a second, unnamed halt.
+
+- No authority exists: `UNVERIFIED[no-authority]`. This is an acceptable row. If the claim was required, the session stays `WORKING`.
 - The tool cannot model the construct: `UNVERIFIED[tool-cannot-model]`.
 - The cheapest rung costs more than the claim is worth: `ESTIMATE(unverified)`, and label it.
-- The claim depends on external state (fills, fees charged, latency): not provable offline. Measure and label.
-- The spec is shallower than the claim: stop and build the harness first.
-- A gap has no child and no accepted scope-limit: stop. Do not report the parent as done.
+- The claim depends on external state (fills, fees charged, latency): not provable offline. Measure and label `ESTIMATE`.
+- The spec is shallower than the claim: do not promote. Build the harness. Session stays `WORKING`.
+- A gap has no child and no accepted scope-limit: session-stop for that branch (§10). Halt promotion of the parent. Report `WORKING`. Continue every non-blocked in-scope item. `DONE` is not a valid answer to an open child.
 
 ## 10. Gap and regression closure
 
 When a `Does not prove` gap exists, create a child claim. The child must reach `TESTED` before the parent moves to `TESTED`. After that, re-run the parent’s mutants. A survivor that used to die means the fix regressed, and the gap stays open.
 
-`scope-limit(out-of-scope-by-design)` requires `operator-acceptance:` in the `Child / disposition` cell. A remembered approval from a different task does not count.
+No child claim, and no accepted scope-limit, is a session-stop (§9). Halt promotion of that branch. Report session state `WORKING`. Continue all non-blocked in-scope work. `DONE` is not a valid answer to an open child.
+
+`scope-limit(out-of-scope-by-design)` requires `operator-acceptance:` in the `Child / disposition` cell. A remembered approval from a different task does not count. Module-specific notes go in `Extension`, not in a new column.
 
 ## 11. Authority map (where to look first)
 

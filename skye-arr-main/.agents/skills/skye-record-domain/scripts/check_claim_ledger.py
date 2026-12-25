@@ -1,4 +1,7 @@
-"""Validate the aceverifyskill claim-ledger schema and child-claim closure rules."""
+"""Validate the shared claim-ledger schema and child-claim closure rules.
+
+The schema lives in aceverifyskill §4. This module does not fork it.
+"""
 from __future__ import annotations
 
 import re
@@ -9,6 +12,7 @@ COLUMNS = [
     "Claim_id", "Invariant (named state)", "Harness", "Authority (rev)",
     "Rung / tool", "Command", "Artifact (path + sha256)", "Bound / coverage",
     "Trace conformance", "Does not prove", "Child / disposition", "Status",
+    "Extension",
 ]
 STATUSES = {
     "VERIFIED", "MODEL_CHECKED", "MODEL_ONLY", "TESTED", "MUTATION_ONLY",
@@ -17,6 +21,7 @@ STATUSES = {
 PROMOTED = {"VERIFIED", "MODEL_CHECKED", "TESTED"}
 CHILD_RE = re.compile(r"\bchild:([A-Za-z0-9_.:-]+)")
 SHA_RE = re.compile(r"\b[0-9a-f]{64}\b")
+EXT_RE = re.compile(r"^ext:[a-z0-9-]+:[A-Za-z0-9_.:-]+$")
 
 
 def parse_rows(markdown: str) -> list[dict[str, str]]:
@@ -53,6 +58,9 @@ def validate(markdown: str) -> list[str]:
             errors.append(f"{cid}: artifact SHA-256 missing (hex 64 required)")
         gap = row["Does not prove"].strip().lower()
         disposition = row["Child / disposition"]
+        extension = row["Extension"]
+        if extension != "-" and not EXT_RE.match(extension):
+            errors.append(f"{cid}: Extension must be '-' or ext:<module>:<token>")
         children = CHILD_RE.findall(disposition)
         if gap not in ("", "none", "none.") and not children:
             if not (disposition.startswith("scope-limit(out-of-scope-by-design)") and "operator-acceptance:" in disposition):

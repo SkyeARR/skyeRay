@@ -1,7 +1,7 @@
 ---
 name: skye-record-domain
 description: >-
-  Record Domain harness for SkyeRay's permanent, verifiable memory plus lane-safety, RPC, ZFS, and RL-cohort verification. Use for Record Domain, fishtank mirror, ledger MCP, ZFS permanence, flash or mainline lane safety, or claim-ledger work.
+  Record Domain package for SkyeRay's permanent, verifiable memory, including lane safety, RPC flightwatch, ZFS permanence, and RL-cohort checks.
 ---
 
 # SkyeRay Record Domain
@@ -21,9 +21,13 @@ Build the Record Domain as SkyeRay's permanent, verifiable memory. Deliver worki
 
 ## Compatibility
 
-Model-agnostic. Relies on MCP v2 protocol, standard Python, Rust, and Zig tooling, and the Markdown claim-ledger schema. The MCP server runs offline. The evidence protocol is prose plus executable oracles. No provider-specific prompt wrappers, tool-calling annotations, or model pins appear in this package.
+This package is custom. It runs with local or cloud models, in a terminal or in another dashboard. It is not tied to one editor or one model vendor. Frontmatter is only `name` and `description`.
+
+It uses MCP v2, ordinary Python, Rust, and Zig tooling, and the 13-column claim ledger owned by `aceverifyskill` §4. The historical MCP server reads local state only. Evidence is prose plus executable oracles. No provider-specific prompt wrapper, tool-calling annotation, or model pin is in this package.
 
 Do not describe the selftest as Python-stdlib-only. `scripts/ledger_core.py` imports `cryptography` for AEAD. MCP client checks are skipped when `mcp` is not importable. When `zig` is absent, `CoreTests.setUpClass` skips the entire class, including the pure Python oracles, and the process can still exit 0 after `Ran 0 tests`. That exit does not prove those oracles.
+
+Fee, order-lifecycle, and generic crypto recipes stay in `aceverifyskill` §7. Do not copy them into this package. Cite that section.
 
 ## Start in the live repository
 
@@ -40,7 +44,7 @@ Read each file directly from this skill directory only when the task branch requ
 - **ZFS snapshots, holds, EBUSY, bookmarks, raw streams, SHA-256 manifests, no-pruning capacity, and delegated permissions:** [references/zfs-permanence.md](references/zfs-permanence.md). Read before touching `zfs` commands or writing durability claims.
 - **MCP v2 API behavior, exact tool/resource contract, owner token security, strict English grammar, and Zig C ABI/ctypes integration:** [references/mcp-and-zig.md](references/mcp-and-zig.md). Read before implementing the server or Zig boundary.
 - **Health-scored RPC transport, four latency metrics, priority fee math/percentiles, avoiding clustered lanes, bounded same-bytes rebroadcast, and multi-bank slots:** [references/lanes-and-rpc.md](references/lanes-and-rpc.md). Read for real-time flightwatch, lane selection, Solana landing recipes, and stream reconciliation.
-- **Central claim ledger, exact 12 columns, five mandatory artefacts, red/green protocol, mutants, trace replay, SHA-256, Landlock/seccomp/strace, and seed claims/mutants:** [references/verification.md](references/verification.md). Read before formulating or reporting any correctness/safety claim.
+- **Central claim ledger, the 13 columns from `aceverifyskill` §4, five mandatory artefacts, red/green protocol, mutants, trace replay, SHA-256, Landlock, seccomp, strace, and seed claims/mutants:** [references/verification.md](references/verification.md). Read before formulating or reporting any correctness or safety claim. Do not restate `aceverifyskill` §7 recipes here.
 - **Dated 2026-10-24 to 2026-12-23 research on semantic formalization, Charon/Aeneas/Lusterna Rust→Lean translation, multi-bank Solana slots, CallDiff, claim laundering, evidence retention/sufficiency, RL rollout steering, post-quantum signing, and IOSCO tokenization:** [references/research-2026-10-24-to-12-23.md](references/research-2026-10-24-to-12-23.md). Read when grounding design choices in recent published evidence; recheck moving feature gates and release status before applying.
 
 ## Core implementation workflow
@@ -134,12 +138,14 @@ Rebroadcast only identical signed bytes within blockhash validity, attempt, and 
 
 ### 7. Verify with the central claim ledger before any completion statement
 
-The claim ledger is the central verification artifact. Use these exact columns (never substitute a prose gap list):
+The claim ledger is the central verification artifact. Use the 13 columns from `aceverifyskill` §4. Do not invent a second header.
 
 ```markdown
-| Claim_id | Invariant (named state) | Harness | Authority (rev) | Rung / tool | Command | Artifact (path + sha256) | Bound / coverage | Trace conformance | Does not prove | Child / disposition | Status |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claim_id | Invariant (named state) | Harness | Authority (rev) | Rung / tool | Command | Artifact (path + sha256) | Bound / coverage | Trace conformance | Does not prove | Child / disposition | Status | Extension |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ```
+
+`Extension` is `-` on Record Domain rows unless a later module sets `ext:<module>:<token>`. The checker is shared. Do not fork it.
 
 Statuses: `VERIFIED`, `MODEL_CHECKED`, `MODEL_ONLY`, `TESTED`, `MUTATION_ONLY`, `SPEC_SHALLOW`, `UNVERIFIED`, `ESTIMATE`. Follow `references/verification.md` for all five mandatory artefacts per safety property and the seed invariants/mutants (`REC-001` through `REC-013`).
 
@@ -168,4 +174,4 @@ The bundled tests cover canonical chain/tamper checks, injected tail-crash recov
 
 Before claiming "it works" or finishing, output the populated claim ledger (or its exact repo path plus all relevant rows and raw command summary), red/green and mutant commands/exits/hashes, and remaining `UNVERIFIED` items with their `does not prove` and child dispositions. Never use forbidden confidence words (`should`, `likely`, `probably`, `looks correct`, `I believe`, `confident`, `seems to work`, `that should be fine`) as substitutes for evidence; tag unsupported claims `UNVERIFIED[...]`.
 
-If any required gap remains open without accepted out-of-scope disposition, report session status **`WORKING`**, never **`DONE`**, name the exact missing child or blocker/operator action, and continue every other non-blocked in-scope implementation item. Open a GitHub PR only when explicitly requested, using `aceverifyskill`'s GitHub device-authentication flow and a clean scope-reviewed branch.
+Where `aceverifyskill` §10 says a missing child claim is a session-stop, this module specifies: halt promotion of that branch, report session state `WORKING`, and continue all non-blocked in-scope work. `DONE` is not a valid answer to an open child. The checker stays the one in `scripts/check_claim_ledger.py`. Do not fork it. Open a GitHub pull request only when explicitly requested, using the device-authentication steps in `aceverifyskill` §13, on a clean scope-reviewed branch.

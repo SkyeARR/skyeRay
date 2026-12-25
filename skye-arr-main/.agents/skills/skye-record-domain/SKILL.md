@@ -31,7 +31,7 @@ Fee, order-lifecycle, and generic crypto recipes stay in `aceverifyskill` §7. D
 
 ## Start in the live repository
 
-1. Load and follow `aceverifyskill` if available. Preserve its evidence protocol, language contract, HSM/signing constraints, and PR device-auth flow. Do not conflate the **runtime record ledger** with the **verification claim ledger**.
+1. Load and follow `aceverifyskill` if available. Preserve its evidence protocol, language contract, HSM/signing constraints. Do not conflate the **runtime record ledger** with the **verification claim ledger**.
 2. Inspect the existing checkout before editing: `git status --short --branch`, `git log -n 5 --oneline`, repo instruction files, workspace `Cargo.toml`, `policy/`, `.verification/`, `bins/skye`, `bins/integrity`, `zig/`, `ports/journal`, `adapters/rpc`, and resident loop code. Never overwrite user or unrelated changes.
 3. Baseline: see the ## Baseline section of `.verification/record-domain-ledger.md`. Re-verify any version-specific fact against the current checkout before editing. The public tree keeps the Rust workspace under `skye-arr-main/`, with `skye`, `ray`, and `skyeray` bins plus `codebase-watchdog`, and `.verification/cli-ledger.md` already has open HSM/Landlock `UNVERIFIED` rows. Preserve those open rows and link children. Do not copy a checkout SHA into this file.
 4. Create `.verification/record-domain-ledger.md` from `assets/claim-ledger-template.md` (or extend the repo's matching claim-ledger convention without changing its exact columns). Put unverified properties in `UNVERIFIED` rows immediately; fill artifact SHA-256 values only from real completed runs.

@@ -74,15 +74,15 @@ Run these from `skye-arr-main/` unless a step says otherwise. `skyeray` does not
      --public-key /var/lib/skye/watchdog-keys/default.pub
    ```
 
-   Keygen prompts twice. The passphrase is at least 12 characters. It refuses to overwrite an existing `default.key` or `default.pub`. The private file is mode `0600`. Put the directory outside the repository. `skyeray watchdog …` only forwards arguments to the `codebase-watchdog` that sits next to the `skyeray` binary. Check exit codes: 0 clean, 1 differences, 2 fatal, 3 Landlock `ENOSYS`, 4 ABI too old, 5 sandbox misconfigured.
+   Keygen prompts twice. The passphrase is at least 12 characters. It refuses to overwrite an existing `default.key` or `default.pub`. The private file is mode `0600`. Put the directory outside the repository. `skyeray watchdog …` only forwards arguments to the `codebase-watchdog` that sits next to the `skyeray` binary. Check itself: 0 no differences, 1 differences, 2 fatal. The Landlock lane codes are the ones in `policy/confinement.md`: 3 `ENOSYS`, 4 ABI below the required set or `EOPNOTSUPP`, 5 a canary, thread count, or filter did not match, 6 the requested lane is not this kernel.
 
-8. Record Domain oracle, separate from Cargo. It needs the `cryptography` package and Zig on `--zig`. MCP checks skip when `mcp` cannot be imported.
+8. Record Domain oracle, separate from Cargo. It needs the `cryptography` package and Zig on `--zig`. MCP checks skip when `mcp` cannot be imported. When `zig` is absent, `CoreTests.setUpClass` skips the entire class, including the pure Python oracles, and the process can still exit 0 after `Ran 0 tests`. That exit does not prove those oracles.
 
    ```sh
    python3 .agents/skills/skye-record-domain/scripts/selftest.py --zig "$(command -v zig)"
    ```
 
-   Measured here: 7 passed, 1 skipped (`mcp` not installed), exit 0. That does not promote any `REC-*` row. The ledger still contains `<sha256-after-run>` placeholders, and `check_claim_ledger.py` rejects those on purpose.
+   Measured here, with Zig 0.17.1 on `PATH`: 7 passed, 1 skipped (`mcp` not installed), exit 0. That does not promote any `REC-*` row. The ledger still contains `<sha256-after-run>` placeholders, and `check_claim_ledger.py` rejects those on purpose.
 
 9. Supply chain, after the desk tests, and only if the tools are installed. CI runs them from `.github/workflows/security-gates.yml`. They were not installed on this host, so they were not re-run.
 
@@ -133,7 +133,7 @@ Workspace root is `skye-arr-main/`. Git root also holds `README.md`, `SECURITY.m
 | `zig/` | Zig hot path. `zig/ffi` is the Rust link crate `skye-zig`. |
 | `policy/` | Authority, Landlock, dependency rule, `desk-live.yaml`. `desk-vault.sops.yaml` stays encrypted. |
 | `scripts/` | The shell steps in this runbook. |
-| `.agents/skills/` | Evidence package and Record Domain package. Reference, not the operator path. |
+| `skye-arr-main/.agents/skills/` | Evidence package and Record Domain package. Reference, not the operator path. |
 | `.verification/` | Claim ledgers. Not a dump of logs or keys. |
 | `.github/workflows/` | `build.yml`, `security-gates.yml`, `landlock-lanes.yml`, `secret-scan.yml`, `codeql.yml`, `mutants.yml`, `scorecard.yml`, `release.yml`. Another `landlock-lanes.yml` lives under `skye-arr-main/.github/workflows/`. |
 
@@ -204,6 +204,14 @@ Two ledgers. Do not merge them.
 Session state while any required child is open: `WORKING`. `DONE` is not a valid answer to an open child. Halt promotion of that branch and keep going on work that is not blocked.
 
 The bundled selftest proves its own Python and Zig oracles (chain, tamper, orphan tail, locked views, English AST, no socket in the historical path, claim-ledger column count, Zig frame). It does not prove ZFS holds, Landlock, HSM custody, or a live landing. MCP was skipped here.
+
+The checker is `skye-arr-main/.agents/skills/skye-record-domain/scripts/check_claim_ledger.py`. Steps above run from `skye-arr-main/`, so the Record Domain ledger is one directory up:
+
+```sh
+python3 .agents/skills/skye-record-domain/scripts/check_claim_ledger.py ../.verification/record-domain-ledger.md
+```
+
+That command is expected to fail while the artifact cells are still `<sha256-after-run>`. A failing checker is not a closed claim. `../.verification/cli-ledger.md` is a different table. Do not pass it to this checker.
 
 ## Security sweep on this pass
 

@@ -195,19 +195,9 @@ fn plan_from_env() -> Result<TriLegPlan, String> {
             fee_atomic: env_u128("SKYE_SETTLE_FEE")?,
             origin: QuoteOrigin::DirectChain,
         },
-        approver_a: std::env::var("SKYE_OWNER")
+        owner: std::env::var("SKYE_OWNER")
             .or_else(|_| std::env::var("SKYE_APPROVER_A"))
             .map_err(|_| "SKYE_OWNER or SKYE_APPROVER_A is required")?,
-        approver_b: match std::env::var("SKYE_APPROVERS_REQUIRED").ok().as_deref() {
-            Some("2") => {
-                std::env::var("SKYE_APPROVER_B").map_err(|_| "SKYE_APPROVER_B is required")?
-            }
-            _ => std::env::var("SKYE_APPROVER_B").unwrap_or_default(),
-        },
-        approvers_required: match std::env::var("SKYE_APPROVERS_REQUIRED").ok().as_deref() {
-            Some("2") => 2,
-            _ => 1,
-        },
         cap_atomic: env_u128("SKYE_CAP_ATOMIC")?,
         spread_samples_ppm: samples()?,
         band_ceiling_ppm: match std::env::var("SKYE_BAND_CEILING_PPM") {

@@ -1,11 +1,9 @@
 //! Policy in front of the token. The token stays policy-agnostic.
 //!
-//! A chain sign is forwarded only after the configured number of distinct,
-//! unexpired approver fingerprints are present and the velocity cap has room.
-//! The default count is 1: one owner. Count 2 is the institutional quorum.
-//! Ed25519 + ML-DSA-65 on a seal are two algorithms for that one owner, not
-//! this counter. The audit row is the label, the digest, and the signature.
-//! It does not contain a PIN or a private key.
+//! A chain sign is forwarded only after one unexpired owner fingerprint is
+//! present and the velocity cap has room. Ed25519 + ML-DSA-65 on a seal are
+//! two algorithms for that owner. The audit row is the label, the digest, and
+//! the signature. It does not contain a PIN or a private key.
 
 use port_signer::SignerError;
 
@@ -35,7 +33,7 @@ pub struct AuditRow {
     pub counter: u64,
 }
 
-/// Middleware counter and quorum.
+/// Middleware counter. One unexpired owner grant admits a sign.
 #[derive(Debug)]
 pub(crate) struct Gate {
     grants: Vec<Grant>,
@@ -44,11 +42,10 @@ pub(crate) struct Gate {
     window_secs: u64,
     audit: Vec<AuditRow>,
     counter: u64,
-    required: usize,
 }
 
 impl Gate {
-    /// One approver, 30 admits per 60 seconds. Call `with_required(2)` for two people.
+    /// One owner, 30 admits per 60 seconds.
     pub(crate) fn new() -> Self {
         Self {
             grants: Vec::new(),
@@ -57,21 +54,9 @@ impl Gate {
             window_secs: 60,
             audit: Vec::new(),
             counter: 0,
-            required: 1,
         }
     }
 
-    /// `2` is two people. Any other value is one owner.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn with_required(mut self, required: usize) -> Self {
-        self.set_required(required);
-        self
-    }
-
-    /// `2` is two people. Any other value is one owner.
-    pub(crate) fn set_required(&mut self, required: usize) {
-        self.required = if required == 2 { 2 } else { 1 };
-    }
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn with_cap(mut self, cap: u32, window_secs: u64) -> Self {
         self.cap = cap;
@@ -108,26 +93,14 @@ impl Gate {
         Ok(())
     }
 
-    /// Quorum is `required` distinct names and the same number of fingerprints.
+    /// One unexpired owner grant admits the sign.
     ///
     /// A grant whose expiry is less than or equal to `now` does not count.
-    /// The admit is counted against the velocity cap only after the quorum passes.
+    /// The admit is counted against the velocity cap only after that grant is present.
     pub(crate) fn admit(&mut self, now: u64) -> Result<(), SignerError> {
-        let mut names = Vec::new();
-        let mut prints = Vec::new();
-        for grant in &self.grants {
-            if grant.expires_unix <= now {
-                continue;
-            }
-            if !names.iter().any(|name: &String| name == &grant.name) {
-                names.push(grant.name.clone());
-            }
-            if !prints.contains(&grant.fingerprint) {
-                prints.push(grant.fingerprint);
-            }
-        }
-        if names.len() < self.required || prints.len() < self.required {
-            return Err(SignerError::Refused("hsm quorum"));
+        let live = self.grants.iter().any(|grant| grant.expires_unix > now);
+        if !live {
+            return Err(SignerError::Refused("owner grant missing"));
         }
         let start = now.saturating_sub(self.window_secs);
         self.window.retain(|stamp| *stamp > start);
@@ -173,50 +146,24 @@ mod tests {
     }
 
     #[test]
-    fn two_distinct_unexpired_grants_are_required() {
-        let mut gate = Gate::new().with_required(2).with_cap(2, 60);
-        let (name, print, exp) = grant("desk-risk", 1, 100);
-        gate.present(name, &print, exp).expect("grant");
-        assert!(gate.admit(50).is_err());
-        let (name, print, exp) = grant("desk-safety", 1, 100);
-        gate.present(name, &print, exp)
-            .expect("same print replaces the name");
-        assert!(gate.admit(50).is_err());
-        let (name, print, exp) = grant("desk-risk", 1, 100);
-        gate.present(name, &print, exp).expect("restore");
-        let (name, print, exp) = grant("desk-safety", 4, 40);
+    fn one_owner_grant_admits_without_another_grant() {
+        let mut gate = Gate::new().with_cap(2, 60);
+        assert!(matches!(
+            gate.admit(50),
+            Err(SignerError::Refused("owner grant missing"))
+        ));
+        let (name, print, exp) = grant("desk-owner", 1, 40);
         gate.present(name, &print, exp).expect("expired");
         assert!(gate.admit(50).is_err());
-        let (name, print, exp) = grant("desk-safety", 4, 100);
-        gate.present(name, &print, exp).expect("second");
+        let (name, print, exp) = grant("desk-owner", 1, 100);
+        gate.present(name, &print, exp).expect("owner");
         assert!(gate.admit(50).is_ok());
         assert!(gate.admit(50).is_ok());
         assert!(matches!(
             gate.admit(50),
             Err(SignerError::Refused("hsm velocity cap"))
         ));
-        assert!(gate.present("desk-risk", &[1, 2, 3], 100).is_err());
+        assert!(gate.present("desk-owner", &[1, 2, 3], 100).is_err());
         assert!(gate.rows().is_empty());
-    }
-
-    #[test]
-    fn one_name_with_two_fingerprints_is_not_a_quorum() {
-        let mut gate = Gate::new().with_required(2);
-        let (name, print, exp) = grant("desk-risk", 1, 100);
-        gate.present(name, &print, exp).expect("first");
-        let (name, print, exp) = grant("desk-risk", 2, 100);
-        gate.present(name, &print, exp).expect("same name");
-        assert!(matches!(
-            gate.admit(50),
-            Err(SignerError::Refused("hsm quorum"))
-        ));
-    }
-
-    #[test]
-    fn one_owner_is_enough_when_the_policy_says_one() {
-        let mut gate = Gate::new();
-        let (name, print, exp) = grant("desk-owner", 1, 100);
-        gate.present(name, &print, exp).expect("grant");
-        assert!(gate.admit(50).is_ok());
     }
 }

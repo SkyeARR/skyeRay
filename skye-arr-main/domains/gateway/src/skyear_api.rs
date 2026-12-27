@@ -616,14 +616,16 @@ fn arb_samples(body: &BTreeMap<String, Value>) -> Result<Vec<u32>, ApiError> {
 /// Typed preview. The response does not echo approver names or the model note.
 /// Signer and broadcast stay false: this route cannot spend.
 fn arb_preview(body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
-    let mut fields = vec![
-        "approver_a", "buy_notional", "buy_fee", "sell_proceeds",
-        "sell_fee", "settle_fee", "cap", "solana_net", "ethereum_net", "bitcoin_net",
-    ];
-    if matches!(body.get("approvers_required"), Some(Value::Integer(2))) {
-        fields.push("approver_b");
+    if body.contains_key(concat!("approver_", "a"))
+        || body.contains_key(concat!("approver_", "b"))
+        || body.contains_key(concat!("approvers_", "required"))
+    {
+        return Err(ApiError { status: 422, message: "one owner".into() });
     }
-    require(body, &fields)?;
+    require(body, &[
+        "owner", "buy_notional", "buy_fee", "sell_proceeds",
+        "sell_fee", "settle_fee", "cap", "solana_net", "ethereum_net", "bitcoin_net",
+    ])?;
     let band = match body.get("band_ceiling_ppm") {
         None => 1_000_000u32,
         Some(Value::Integer(value)) if *value >= 0 && *value <= i128::from(u32::MAX) => *value as u32,
@@ -662,11 +664,7 @@ fn arb_preview(body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, 
             fee_atomic: u128_field(body, "settle_fee")?,
             origin: domain_execution::tri_leg::QuoteOrigin::DirectChain,
         },
-        approver_a: text_field(body, "approver_a")?,
-        approver_b: match body.get("approver_b") {
-            Some(_) => text_field(body, "approver_b")?,
-            None => String::new(),
-        },
+        owner: text_field(body, "owner")?,
         cap_atomic: u128_field(body, "cap")?,
         spread_samples_ppm: arb_samples(body)?,
         band_ceiling_ppm: band,
@@ -1131,8 +1129,7 @@ mod tests {
 
     fn arb_body(proceeds: i128) -> BTreeMap<String, Value> {
         BTreeMap::from([
-            ("approver_a".into(), Value::Text("alice".into())),
-            ("approver_b".into(), Value::Text("bob".into())),
+            ("owner".into(), Value::Text("alice".into())),
             ("buy_notional".into(), Value::Integer(1_000)),
             ("buy_fee".into(), Value::Integer(10)),
             ("sell_proceeds".into(), Value::Integer(proceeds)),
@@ -1160,7 +1157,7 @@ mod tests {
         assert!(matches!(held.body.get("hold"), Some(Value::Text(text)) if text == "profit"));
         assert!(matches!(held.body.get("signer"), Some(Value::Bool(false))));
         assert!(matches!(held.body.get("broadcast"), Some(Value::Bool(false))));
-        assert!(!held.body.contains_key("approver_a"));
+        assert!(!held.body.contains_key("owner"));
         assert!(!held.body.contains_key("model_note"));
 
         let mut injected = loss.clone();

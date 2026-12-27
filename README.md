@@ -97,7 +97,7 @@ Insight. Record a note. Does not arm a send.
 
 These checks are in the tree. They sit beside the gated live desk. `mission` still exits 2 unless the dry-run files are present.
 
-**The Zig hot path builds the transaction bytes.** `skye-arr-main/zig` holds SHA-256, Keccak-256, RLP, the Solana shortvec, the resident tick frame, and the PKCS#11 test module. `skye-arr-main/zig/ffi` is the Rust side of that library. Ethereum, Bitcoin, and Solana assembly still go through `adapters/sdk`, and the HSM quorum, desk sentences, and live health reads from the previous pass stay in place.
+**The Zig hot path builds the transaction bytes.** `skye-arr-main/zig` holds SHA-256, Keccak-256, RLP, the Solana shortvec, the resident tick frame, and the PKCS#11 test module. `skye-arr-main/zig/ffi` is the Rust side of that library. Ethereum, Bitcoin, and Solana assembly still go through `adapters/sdk`, and the owner grant, desk sentences, and live health reads from the previous pass stay in place.
 
 **Every desk flag is listed in one HSM directory.** `skye-arr-main/adapters/hsm/FLAGS.toml` is the flag list. `skye-arr-main/adapters/hsm/phrases.toml` is the spoken-command list. `adapters/hsm/src/knobs.rs` remains the PKCS#11 reader.
 
@@ -294,7 +294,7 @@ A send still wants the HSM or KMS signer outside the software seal. `--live` use
 
 ## Operate
 
-Build, test, Landlock, the watchdog, and the ledgers are [runbook.md](runbook.md). This README does not repeat those commands. Top-level `--live` and `--dry-run` exit 2. The words are `skye run --live` and `skye run --dry-run`. `skye dashboard` opens the loopback page for one owner's typed confirmation. It does not sign and it does not send. Bare `skye` does not open a browser. `approvers_required` defaults to 1.
+Build, test, Landlock, the watchdog, and the ledgers are [runbook.md](runbook.md). This README does not repeat those commands. Top-level `--live` and `--dry-run` exit 2. The words are `skye run --live` and `skye run --dry-run`. `skye dashboard` opens the loopback page for the owner's typed confirmation. It does not sign and it does not send. Bare `skye` does not open a browser. The desk has one owner.
 
 ## Repository layout
 

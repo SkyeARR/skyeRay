@@ -45,9 +45,6 @@ pub(crate) struct LivePolicy {
     pub chain: String,
     pub price_source: String,
     pub price_host: String,
-    pub approver_a: String,
-    pub approver_b: String,
-    pub approvers_required: u8,
     pub owner: String,
     pub notional_atomic: u128,
     pub cap_atomic: u128,
@@ -62,6 +59,7 @@ pub(crate) struct LivePolicy {
 impl LivePolicy {
     /// Policy file, then optional environment overrides.
     pub(crate) fn load() -> Result<Self, String> {
+        refuse_pair_settings(LIVE_POLICY)?;
         let mut policy = Self {
             network: field(LIVE_POLICY, "network").unwrap_or_else(|| "mainnet".into()),
             signer: field(LIVE_POLICY, "signer").unwrap_or_else(|| "hsm".into()),
@@ -69,9 +67,6 @@ impl LivePolicy {
             price_source: field(LIVE_POLICY, "price_source").unwrap_or_else(|| "binance".into()),
             price_host: field(LIVE_POLICY, "price_host")
                 .unwrap_or_else(|| "data-api.binance.vision".into()),
-            approver_a: field(LIVE_POLICY, "approver_a").unwrap_or_else(|| "desk-owner".into()),
-            approver_b: field(LIVE_POLICY, "approver_b").unwrap_or_default(),
-            approvers_required: approvers_required(LIVE_POLICY)?,
             owner: field(LIVE_POLICY, "owner").unwrap_or_else(|| "desk-owner".into()),
             notional_atomic: field_u128(LIVE_POLICY, "notional_atomic").unwrap_or(1),
             cap_atomic: field_u128(LIVE_POLICY, "cap_atomic").unwrap_or(1_000_000),
@@ -116,13 +111,6 @@ impl LivePolicy {
         if policy.network != "mainnet" && policy.network != "testnet" {
             return Err("default network must be mainnet or testnet".into());
         }
-        if let Ok(value) = std::env::var("SKYE_APPROVERS_REQUIRED") {
-            policy.approvers_required = match value.trim() {
-                "1" => 1,
-                "2" => 2,
-                _ => return Err("approvers_required must be 1 or 2".into()),
-            };
-        }
         policy.journal_dir = absolutize(policy.journal_dir);
         policy.key_dir = absolutize(policy.key_dir);
         policy.read_dir = absolutize(policy.read_dir);
@@ -132,11 +120,9 @@ impl LivePolicy {
     /// Gate inputs taken from policy, not from a manual confirm flag.
     pub(crate) fn gate(&self) -> crate::runner::GateInput {
         crate::runner::GateInput {
-            approver_a: std::env::var("SKYE_APPROVER_A")
-                .unwrap_or_else(|_| self.approver_a.clone()),
-            approver_b: std::env::var("SKYE_APPROVER_B")
-                .unwrap_or_else(|_| self.approver_b.clone()),
-            approvers_required: self.approvers_required,
+            owner: std::env::var("SKYE_OWNER")
+                .or_else(|_| std::env::var("SKYE_APPROVER_A"))
+                .unwrap_or_else(|_| self.owner.clone()),
             notional_atomic: self.notional_atomic,
             cap_atomic: self.cap_atomic,
             risk_fault: false,
@@ -411,14 +397,14 @@ impl RiskEvaluator for PolicyRisk {
 }
 
 struct PolicySafety {
-    approvers_ok: bool,
+    owner_ok: bool,
 }
 impl SafetyAuthority for PolicySafety {
     fn authorize(
         &self,
         proposal: &port_driving::Proposal,
     ) -> Result<bool, port_driving::PipelineError> {
-        Ok(proposal.id == "desk-plan" && self.approvers_ok)
+        Ok(proposal.id == "desk-plan" && self.owner_ok)
     }
 }
 
@@ -531,7 +517,7 @@ pub(crate) fn boot(policy: &LivePolicy) -> Result<(), String> {
         cap_ok: policy.notional_atomic <= policy.cap_atomic,
     };
     let safety = PolicySafety {
-        approvers_ok: !policy.approver_a.is_empty(),
+        owner_ok: !policy.owner.is_empty(),
     };
     // An unready desk still journals the authorized hold. It does not send.
     if ready {
@@ -767,28 +753,14 @@ fn present_hsm_grants(
     signer: &adapter_signer::ConfiguredSigner,
     policy: &LivePolicy,
 ) -> Result<(), String> {
-    let grants = adapter_signer::approver_fingerprints()
-        .map_err(|err| format!("approver grant refused: {err}"))?;
-    if policy.approver_a.is_empty() {
-        return Err("approver grant refused: name missing".into());
+    let grant = adapter_signer::owner_fingerprint()
+        .map_err(|err| format!("owner grant refused: {err}"))?;
+    if policy.owner.is_empty() {
+        return Err("owner grant refused: name missing".into());
     }
     signer
-        .set_required(usize::from(policy.approvers_required))
-        .map_err(|err| format!("approver grant refused: {err}"))?;
-    signer
-        .present_grant(&policy.approver_a, &grants.first, grants.expires_unix)
-        .map_err(|err| format!("approver grant refused: {err}"))?;
-    if policy.approvers_required == 2 {
-        if policy.approver_b.is_empty() || policy.approver_b == policy.approver_a {
-            return Err("approver grant refused: second name required".into());
-        }
-        if grants.first == grants.second {
-            return Err("approver grant refused: second fingerprint required".into());
-        }
-        signer
-            .present_grant(&policy.approver_b, &grants.second, grants.expires_unix)
-            .map_err(|err| format!("approver grant refused: {err}"))?;
-    }
+        .present_grant(&policy.owner, &grant.bytes, grant.expires_unix)
+        .map_err(|err| format!("owner grant refused: {err}"))?;
     Ok(())
 }
 
@@ -1048,13 +1020,21 @@ fn field_i64(text: &str, key: &str) -> Option<i64> {
     field(text, key)?.parse().ok()
 }
 
-fn approvers_required(text: &str) -> Result<u8, String> {
-    let raw = field(text, "approvers_required").unwrap_or_else(|| "1".into());
-    match raw.parse::<u8>() {
-        Ok(1) => Ok(1),
-        Ok(2) => Ok(2),
-        _ => Err("approvers_required must be 1 or 2".into()),
+fn refuse_pair_settings(text: &str) -> Result<(), String> {
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let key = line.split(':').next().unwrap_or("").trim();
+        if key == concat!("approver_", "a")
+            || key == concat!("approver_", "b")
+            || key == concat!("approvers_", "required")
+        {
+            return Err("the desk has one owner".into());
+        }
     }
+    Ok(())
 }
 
 fn app_err(message: &str) -> AppError {
@@ -1101,10 +1081,9 @@ mod tests {
     fn policy_loads_one_owner() {
         let policy = LivePolicy::load().expect("policy");
         assert_eq!(policy.signer, "hsm");
-        assert_eq!(policy.approvers_required, 1);
         assert_eq!(policy.owner, "desk-owner");
-        assert_eq!(policy.approver_a, "desk-owner");
-        assert!(policy.approver_b.is_empty());
+        assert!(refuse_pair_settings(LIVE_POLICY).is_ok());
+        assert!(refuse_pair_settings(&format!("{}: bob\n", concat!("approver_", "b"))).is_err());
         assert!(policy.cap_atomic >= policy.notional_atomic);
     }
 

@@ -38,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-pub use adapter_hsm::{ApproverFingerprints, approver_fingerprints, provision_sentence};
+pub use adapter_hsm::{OwnerFingerprint, owner_fingerprint, provision_sentence};
 
 const VERSION: u32 = 1;
 const KDF: &str = "argon2id";
@@ -201,14 +201,6 @@ impl ConfiguredSigner {
     ) -> Result<(), SignerError> {
         match self {
             Self::Hsm(inner) => inner.present_grant(name, fingerprint, expires_unix),
-            Self::Software(_) | Self::Kms(_) => Ok(()),
-        }
-    }
-
-    /// Set the HSM quorum. Software and KMS ignore it. `2` is two people; any other value is one owner.
-    pub fn set_required(&self, required: usize) -> Result<(), SignerError> {
-        match self {
-            Self::Hsm(inner) => inner.set_required(required),
             Self::Software(_) | Self::Kms(_) => Ok(()),
         }
     }

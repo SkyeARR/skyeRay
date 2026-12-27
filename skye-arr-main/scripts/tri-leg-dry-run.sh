@@ -8,7 +8,6 @@ if [ ! -x target/debug/skye ]; then
     cargo build -p skye --bin skye
 fi
 export SKYE_APPROVER_A="${SKYE_APPROVER_A:-alice}"
-export SKYE_APPROVER_B="${SKYE_APPROVER_B:-bob}"
 export SKYE_NOTIONAL_ATOMIC="${SKYE_NOTIONAL_ATOMIC:-1000}"
 export SKYE_BUY_FEE="${SKYE_BUY_FEE:-10}"
 export SKYE_SELL_FEE="${SKYE_SELL_FEE:-10}"

@@ -196,12 +196,13 @@ fn desk_json(book: &Book) -> Result<String, String> {
     }
     let pending = rows.iter().filter(|row| row.status == "pending").count();
     Ok(format!(
-        "{{\"approvals\":{approvals},\"approvers_required\":{},\"as_of_unix\":{},\"blockers\":{},\"bundles\":\"none\",\"chain\":\"not-checked\",\"evidence\":\"UNVERIFIED\",\"factors\":[\"typed confirmation\",\"ed25519+ml-dsa-65\"],\"hsm\":\"not-opened\",\"landlock\":\"not-probed\",\"mode\":{},\"owner\":{},\"pending_count\":{pending},\"pnl\":\"locked\",\"prices\":\"not-dialed\",\"replay\":\"off\",\"send\":\"closed\",\"session\":\"WORKING\",\"shred\":\"not-attached\",\"storage\":\"writable\",\"zfs\":\"not-run\"}}",
-        policy.approvers_required,
-        unix_now(),
-        json_list(&blockers),
-        json_string(&policy_mode()),
-        json_string(&policy.owner),
+        "{{\"approvals\":{approvals},\"as_of_unix\":{now},\"blockers\":{blockers},\"bundles\":\"none\",\"chain\":\"not-checked\",\"evidence\":\"UNVERIFIED\",\"factors\":[\"typed confirmation\",\"ed25519+ml-dsa-65\"],\"hsm\":\"not-opened\",\"landlock\":\"not-probed\",\"mode\":{mode},\"owner\":{owner},\"pending_count\":{pending},\"pnl\":\"locked\",\"prices\":\"not-dialed\",\"replay\":\"off\",\"send\":\"closed\",\"session\":\"WORKING\",\"shred\":\"not-attached\",\"storage\":\"writable\",\"zfs\":\"not-run\"}}",
+        approvals = approvals,
+        now = unix_now(),
+        blockers = json_list(&blockers),
+        mode = json_string(&policy_mode()),
+        owner = json_string(&policy.owner),
+        pending = pending,
     ))
 }
 

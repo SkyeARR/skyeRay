@@ -120,14 +120,9 @@ pub(crate) struct DeskOutcome {
 }
 
 /// Owner gate and the notional cap. An empty owner is a safety denial.
-/// `approvers_required` 1 is one person. 2 still demands two distinct names.
 pub(crate) struct GateInput {
-    /// Operator name. One is enough when `approvers_required` is 1.
-    pub approver_a: String,
-    /// Second name. Used only when `approvers_required` is 2.
-    pub approver_b: String,
-    /// 1 or 2. Zero is not a value this struct accepts from policy.
-    pub approvers_required: u8,
+    /// Sole operator.
+    pub owner: String,
     /// Size the risk check compares with the cap.
     pub notional_atomic: u128,
     /// Maximum notional. A larger size is a risk rejection.
@@ -148,14 +143,9 @@ impl GateInput {
     /// Environment values. A missing name stays empty and fails closed.
     pub(crate) fn from_env() -> Self {
         Self {
-            approver_a: std::env::var("SKYE_OWNER")
+            owner: std::env::var("SKYE_OWNER")
                 .or_else(|_| std::env::var("SKYE_APPROVER_A"))
                 .unwrap_or_default(),
-            approver_b: std::env::var("SKYE_APPROVER_B").unwrap_or_default(),
-            approvers_required: match std::env::var("SKYE_APPROVERS_REQUIRED") {
-                Ok(value) if value == "2" => 2,
-                _ => 1,
-            },
             notional_atomic: env_u128("SKYE_NOTIONAL_ATOMIC").unwrap_or(1),
             cap_atomic: env_u128("SKYE_CAP_ATOMIC").unwrap_or(u128::MAX / 4),
             risk_fault: false,
@@ -166,14 +156,9 @@ impl GateInput {
         }
     }
 
-    fn open_pair(&self) -> bool {
-        let name = self.approver_a.trim();
-        let other = self.approver_b.trim();
-        let name_ok = !name.is_empty() && name.len() <= 64;
-        if self.approvers_required <= 1 {
-            return name_ok;
-        }
-        name_ok && !other.is_empty() && other.len() <= 64 && name != other
+    fn owner_ok(&self) -> bool {
+        let name = self.owner.trim();
+        !name.is_empty() && name.len() <= 64
     }
 }
 
@@ -228,13 +213,13 @@ impl RiskEvaluator for CompoundRisk {
     }
 }
 
-struct DualSafety {
-    approvers_ok: bool,
+struct OwnerSafety {
+    owner_ok: bool,
 }
 
-impl SafetyAuthority for DualSafety {
+impl SafetyAuthority for OwnerSafety {
     fn authorize(&self, proposal: &Proposal) -> Result<bool, PipelineError> {
-        Ok(proposal.id == PLAN_ID && self.approvers_ok)
+        Ok(proposal.id == PLAN_ID && self.owner_ok)
     }
 }
 
@@ -321,8 +306,8 @@ pub(crate) fn run_plan(
         mode,
         profit_ok: pass.gate.profit_ready,
     };
-    let safety = DualSafety {
-        approvers_ok: pass.gate.open_pair(),
+    let safety = OwnerSafety {
+        owner_ok: pass.gate.owner_ok(),
     };
     let ran = execute(
         &FixedProposal,
@@ -455,7 +440,7 @@ fn profit_from_env() -> bool {
 
 /// Gate inputs plus the breaker. One argument so `run_plan` stays within the cap.
 pub(crate) struct GatePass<'a> {
-    /// Approvers, notional, and the fault bit.
+    /// Owner, notional, and the fault bit.
     pub gate: &'a GateInput,
     /// Consecutive failures.
     pub breaker: &'a mut GateBreaker,
@@ -474,9 +459,7 @@ fn tagged_eth() -> FixturePriceFeed {
 #[cfg(test)]
 fn open_gate() -> GateInput {
     GateInput {
-        approver_a: "alice".into(),
-        approver_b: "bob".into(),
-        approvers_required: 1,
+        owner: "alice".into(),
         notional_atomic: 1,
         cap_atomic: 10,
         risk_fault: false,
@@ -579,7 +562,7 @@ mod tests {
             fail("safety denial must not broadcast");
         };
         let mut same = open_gate();
-        same.approver_a.clear();
+        same.owner.clear();
         let mut denied_breaker = GateBreaker::new();
         let mut denied_pass = GatePass {
             gate: &same,

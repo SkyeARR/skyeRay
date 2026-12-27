@@ -1410,11 +1410,8 @@ pub(crate) fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     let mut gate = runner::GateInput::from_env();
     if let Ok(policy) = production::LivePolicy::load() {
         let policy_gate = policy.gate();
-        if gate.approver_a.is_empty() {
-            gate.approver_a = policy_gate.approver_a;
-        }
-        if gate.approver_b.is_empty() {
-            gate.approver_b = policy_gate.approver_b;
+        if gate.owner.is_empty() {
+            gate.owner = policy_gate.owner;
         }
         if !gate.profit_ready {
             gate.profit_ready = policy_gate.profit_ready;

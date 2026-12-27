@@ -1,9 +1,8 @@
 # Default live desk. The no-argument process loads this file.
 # Broadcast still fails closed until the signer, tagged price, journal,
 # Landlock lane, and risk cap pass.
-# One owner. Two gates: a typed confirmation, then the hybrid seal
-# (Ed25519 + ML-DSA-65). Those two algorithms are one approver, not two people.
-# approvers_required: 2 is the institutional desk. It is not the default.
+# One owner. That person types a confirmation, then produces the hybrid seal
+# (Ed25519 + ML-DSA-65). Those two algorithms are not another operator.
 # Software keys are not a fallback for this pathway.
 
 network: mainnet
@@ -13,10 +12,7 @@ confirm: policy
 price_source: binance
 price_host: data-api.binance.vision
 chain: ethereum
-approvers_required: 1
 owner: desk-owner
-approver_a: desk-owner
-approver_b:
 notional_atomic: 1
 cap_atomic: 1000000
 global_drawdown_limit_ppm: 200000

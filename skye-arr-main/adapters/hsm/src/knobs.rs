@@ -22,13 +22,11 @@ pub struct HsmKnobs {
     pub token_label: Option<String>,
 }
 
-/// One certificate fingerprint and the unix time it expires.
+/// The owner certificate fingerprint and the unix time it expires.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ApproverFingerprints {
-    /// `SKYE_APPROVER_A_FP`, 32 bytes.
-    pub first: [u8; 32],
-    /// Same as `first` unless `SKYE_APPROVER_B_FP` is also set.
-    pub second: [u8; 32],
+pub struct OwnerFingerprint {
+    /// `SKYE_APPROVER_A_FP`, 32 bytes. This is the sole owner, not one of a pair.
+    pub bytes: [u8; 32],
     /// `SKYE_APPROVER_EXPIRY`. A grant at or before this instant does not count.
     pub expires_unix: u64,
 }
@@ -64,7 +62,7 @@ pub fn provision_sentence() -> String {
         .unwrap_or_else(|_| "skye-desk-ed25519".to_owned());
     if module_present && pin_present {
         format!(
-            "The token module is on disk and a PIN is set. The desk signs with {secp} and {ed}. One approver is enough. The session stays closed until a sign."
+            "The token module is on disk and a PIN is set. The desk signs with {secp} and {ed}. The session stays closed until a sign."
         )
     } else if module_present {
         "The token module is on disk, but no PIN is set, so the desk will not sign.".to_owned()
@@ -111,20 +109,14 @@ pub(crate) fn pool_from_env() -> Result<usize, SignerError> {
     }
 }
 
-/// One fingerprint is required before `C_Sign`. A second fingerprint is optional.
-pub fn approver_fingerprints() -> Result<ApproverFingerprints, SignerError> {
+/// The owner fingerprint is required before `C_Sign`.
+pub fn owner_fingerprint() -> Result<OwnerFingerprint, SignerError> {
     let expires_unix = std::env::var("SKYE_APPROVER_EXPIRY")
         .map_err(|_| SignerError::Refused("approver expiry is required"))?
         .parse::<u64>()
         .map_err(|_| SignerError::Refused("approver expiry is not a unix time"))?;
-    let first = fingerprint("SKYE_APPROVER_A_FP")?;
-    let second = match std::env::var("SKYE_APPROVER_B_FP") {
-        Ok(value) if !value.trim().is_empty() => fingerprint("SKYE_APPROVER_B_FP")?,
-        _ => first,
-    };
-    Ok(ApproverFingerprints {
-        first,
-        second,
+    Ok(OwnerFingerprint {
+        bytes: fingerprint("SKYE_APPROVER_A_FP")?,
         expires_unix,
     })
 }
@@ -219,19 +211,14 @@ mod tests {
     }
 
     #[test]
-    fn one_fingerprint_is_enough() {
+    fn one_owner_fingerprint_is_enough() {
         set("SKYE_APPROVER_EXPIRY", "100");
         set("SKYE_APPROVER_A_FP", &"11".repeat(32));
-        unset("SKYE_APPROVER_B_FP");
-        let grants = approver_fingerprints().expect("one");
-        assert_eq!(grants.first, grants.second);
-        assert_eq!(grants.expires_unix, 100);
-        set("SKYE_APPROVER_B_FP", &"11".repeat(32));
-        let same = approver_fingerprints().expect("same");
-        assert_eq!(same.first, same.second);
+        let grant = owner_fingerprint().expect("one");
+        assert_eq!(grant.bytes[0], 0x11);
+        assert_eq!(grant.expires_unix, 100);
         unset("SKYE_APPROVER_EXPIRY");
         unset("SKYE_APPROVER_A_FP");
-        unset("SKYE_APPROVER_B_FP");
     }
 
     #[test]

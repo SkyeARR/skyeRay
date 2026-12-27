@@ -38,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-pub use adapter_hsm::{ApproverFingerprints, approver_fingerprints, provision_sentence};
+pub use adapter_hsm::{OwnerFingerprint, owner_fingerprint, provision_sentence};
 
 const VERSION: u32 = 1;
 const KDF: &str = "argon2id";

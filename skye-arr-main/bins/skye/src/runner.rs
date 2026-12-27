@@ -75,7 +75,8 @@ pub(crate) fn require_desk_plan(chain_name: &str) -> Result<(), String> {
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(now.saturating_add(300));
-    let idempotency_key = std::env::var("SKYE_IDEMPOTENCY_KEY").unwrap_or_else(|_| PLAN_ID.to_owned());
+    let idempotency_key =
+        std::env::var("SKYE_IDEMPOTENCY_KEY").unwrap_or_else(|_| PLAN_ID.to_owned());
     let plan = domain_execution::Plan {
         venue: chain_name.to_owned(),
         chain,
@@ -87,7 +88,8 @@ pub(crate) fn require_desk_plan(chain_name: &str) -> Result<(), String> {
         idempotency_key,
         plan_hash_version: domain_execution::plan_runner::PLAN_HASH_VERSION,
     };
-    plan.validate(now).map_err(|err| format!("plan refused: {err:?}"))
+    plan.validate(now)
+        .map_err(|err| format!("plan refused: {err:?}"))
 }
 
 #[cfg(test)]
@@ -117,12 +119,10 @@ pub(crate) struct DeskOutcome {
     pub key_id: String,
 }
 
-/// Dual control and the notional cap. An empty approver is a safety denial.
+/// Owner gate and the notional cap. An empty owner is a safety denial.
 pub(crate) struct GateInput {
-    /// Operator name. One is enough.
-    pub approver_a: String,
-    /// Optional second name. Not required.
-    pub approver_b: String,
+    /// Sole operator.
+    pub owner: String,
     /// Size the risk check compares with the cap.
     pub notional_atomic: u128,
     /// Maximum notional. A larger size is a risk rejection.
@@ -143,19 +143,21 @@ impl GateInput {
     /// Environment values. A missing name stays empty and fails closed.
     pub(crate) fn from_env() -> Self {
         Self {
-            approver_a: std::env::var("SKYE_APPROVER_A").unwrap_or_default(),
-            approver_b: std::env::var("SKYE_APPROVER_B").unwrap_or_default(),
+            owner: std::env::var("SKYE_OWNER")
+                .or_else(|_| std::env::var("SKYE_APPROVER_A"))
+                .unwrap_or_default(),
             notional_atomic: env_u128("SKYE_NOTIONAL_ATOMIC").unwrap_or(1),
             cap_atomic: env_u128("SKYE_CAP_ATOMIC").unwrap_or(u128::MAX / 4),
             risk_fault: false,
             profit_ready: profit_from_env(),
             owner_signature: std::env::var("SKYE_OWNER_SIG").unwrap_or_default(),
-            journal_credit: env_u128("SKYE_JOURNAL_CREDIT").and_then(|value| u64::try_from(value).ok()),
+            journal_credit: env_u128("SKYE_JOURNAL_CREDIT")
+                .and_then(|value| u64::try_from(value).ok()),
         }
     }
 
-    fn open_pair(&self) -> bool {
-        let name = self.approver_a.trim();
+    fn owner_ok(&self) -> bool {
+        let name = self.owner.trim();
         !name.is_empty() && name.len() <= 64
     }
 }
@@ -211,13 +213,13 @@ impl RiskEvaluator for CompoundRisk {
     }
 }
 
-struct DualSafety {
-    approvers_ok: bool,
+struct OwnerSafety {
+    owner_ok: bool,
 }
 
-impl SafetyAuthority for DualSafety {
+impl SafetyAuthority for OwnerSafety {
     fn authorize(&self, proposal: &Proposal) -> Result<bool, PipelineError> {
-        Ok(proposal.id == PLAN_ID && self.approvers_ok)
+        Ok(proposal.id == PLAN_ID && self.owner_ok)
     }
 }
 
@@ -304,8 +306,8 @@ pub(crate) fn run_plan(
         mode,
         profit_ok: pass.gate.profit_ready,
     };
-    let safety = DualSafety {
-        approvers_ok: pass.gate.open_pair(),
+    let safety = OwnerSafety {
+        owner_ok: pass.gate.owner_ok(),
     };
     let ran = execute(
         &FixedProposal,
@@ -344,7 +346,9 @@ fn price_ok(mode: ExecutionMode, source: &str) -> bool {
 }
 
 fn env_u128(name: &str) -> Option<u128> {
-    std::env::var(name).ok().and_then(|value| value.parse().ok())
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse().ok())
 }
 
 /// Live funding check. Dry-run does not spend, so it skips the ledger.
@@ -356,8 +360,10 @@ fn treasury_before_send(mode: ExecutionMode, gate: &GateInput) -> Result<(), Str
     if mode != ExecutionMode::Live {
         return Ok(());
     }
-    let amount = u64::try_from(gate.notional_atomic).map_err(|_| "notional does not fit the ledger".to_owned())?;
-    let cap = u64::try_from(gate.cap_atomic).map_err(|_| "cap does not fit the ledger".to_owned())?;
+    let amount = u64::try_from(gate.notional_atomic)
+        .map_err(|_| "notional does not fit the ledger".to_owned())?;
+    let cap =
+        u64::try_from(gate.cap_atomic).map_err(|_| "cap does not fit the ledger".to_owned())?;
     let credit = gate.journal_credit.unwrap_or(amount);
     let funding = domain_capital::treasury::FundingRecord {
         epoch: 1,
@@ -434,7 +440,7 @@ fn profit_from_env() -> bool {
 
 /// Gate inputs plus the breaker. One argument so `run_plan` stays within the cap.
 pub(crate) struct GatePass<'a> {
-    /// Approvers, notional, and the fault bit.
+    /// Owner, notional, and the fault bit.
     pub gate: &'a GateInput,
     /// Consecutive failures.
     pub breaker: &'a mut GateBreaker,
@@ -453,8 +459,7 @@ fn tagged_eth() -> FixturePriceFeed {
 #[cfg(test)]
 fn open_gate() -> GateInput {
     GateInput {
-        approver_a: "alice".into(),
-        approver_b: "bob".into(),
+        owner: "alice".into(),
         notional_atomic: 1,
         cap_atomic: 10,
         risk_fault: false,
@@ -557,7 +562,7 @@ mod tests {
             fail("safety denial must not broadcast");
         };
         let mut same = open_gate();
-        same.approver_a.clear();
+        same.owner.clear();
         let mut denied_breaker = GateBreaker::new();
         let mut denied_pass = GatePass {
             gate: &same,
@@ -730,16 +735,18 @@ mod tests {
             gate: &gate,
             breaker: &mut breaker,
         };
-        assert!(run_plan(
-            ExecutionMode::Live,
-            signer_handle(&signer),
-            &tagged_eth(),
-            "ETH",
-            b"0xabcd",
-            &mut pass,
-            &mut broadcast,
-        )
-        .is_err());
+        assert!(
+            run_plan(
+                ExecutionMode::Live,
+                signer_handle(&signer),
+                &tagged_eth(),
+                "ETH",
+                b"0xabcd",
+                &mut pass,
+                &mut broadcast,
+            )
+            .is_err()
+        );
         assert!(!called.load(Ordering::SeqCst));
 
         gate.owner_signature = "ab".repeat(32);
@@ -749,16 +756,18 @@ mod tests {
             gate: &gate,
             breaker: &mut breaker,
         };
-        assert!(run_plan(
-            ExecutionMode::Live,
-            signer_handle(&signer),
-            &tagged_eth(),
-            "ETH",
-            b"0xabcd",
-            &mut pass,
-            &mut broadcast,
-        )
-        .is_err());
+        assert!(
+            run_plan(
+                ExecutionMode::Live,
+                signer_handle(&signer),
+                &tagged_eth(),
+                "ETH",
+                b"0xabcd",
+                &mut pass,
+                &mut broadcast,
+            )
+            .is_err()
+        );
         assert!(!called.load(Ordering::SeqCst));
     }
 

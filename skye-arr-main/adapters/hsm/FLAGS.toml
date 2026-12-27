@@ -6,11 +6,9 @@ SKYE_API | Model API spend used by the runner score.
 SKYE_API_KEY | Venue or model API key. Not a signer key.
 SKYE_API_SECRET | Venue or model API secret.
 SKYE_ADDRESS | Desk address used by SKYE BALANCE and RAY BALANCE.
-SKYE_APPROVER_A | First approver name. policy/desk-live.yaml supplies the default.
-SKYE_APPROVER_A_FP | 64 hex characters. SHA-256 of the first approver certificate. Not the certificate.
-SKYE_APPROVER_B | Second approver name. policy/desk-live.yaml supplies the default.
-SKYE_APPROVER_B_FP | 64 hex characters. SHA-256 of the second approver certificate. Optional when one fingerprint is enough.
-SKYE_APPROVER_EXPIRY | Unix time when the approver grant expires.
+SKYE_APPROVER_A | Owner name when SKYE_OWNER is unset. policy/desk-live.yaml supplies the default.
+SKYE_APPROVER_A_FP | 64 hex characters. SHA-256 of the owner certificate. Not the certificate.
+SKYE_APPROVER_EXPIRY | Unix time when the owner grant expires.
 SKYE_ARB_PROBE | When yes, the arb command prices without a live send.
 SKYE_ARB_SIGN | When yes, a clear arb plan may be signed.
 SKYE_ASSET_PAIR | Plan pair, default DESK/USD.
@@ -65,7 +63,7 @@ SKYE_NOTIONAL_ATOMIC | Notional the risk check compares with the cap.
 SKYE_OBSERVED | Observed text for the runner score.
 SKYE_OFFLINE | 1 does not dial and does not send.
 SKYE_OPERATOR_LOCK | Operator lock path.
-SKYE_OWNER | Listed so the name is locatable. The live grant uses SKYE_APPROVER_A.
+SKYE_OWNER | Owner name. SKYE_APPROVER_A is the same person when this is unset.
 SKYE_OWNER_EXPIRY | Listed so the name is locatable. The live grant uses SKYE_APPROVER_EXPIRY.
 SKYE_OWNER_FP | Listed so the name is locatable. The live grant uses SKYE_APPROVER_A_FP.
 SKYE_OWNER_SIG | Owner funding signature, hex.

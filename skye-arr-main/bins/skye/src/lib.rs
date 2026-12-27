@@ -6,8 +6,10 @@
 mod cli;
 mod strategy;
 mod commands;
+mod dashboard;
 mod adapter_registry;
 mod app;
+mod approval;
 mod arb;
 mod archive;
 mod bootstrap;
@@ -71,6 +73,7 @@ skye balance — dial the desk address balance and do not send
 skye check — dial health, dial balance, then print the signer provision line
 skye usdc-quote — print the local 1000 usdc quote, dial=0
 skye ata-balance — print the local ata record, dial=0
+skye dashboard — loopback page for the typed confirmation. it does not sign or send
 ray — paper loop, broadcast=0, signed=0
 ray run — paper loop, no sign and no broadcast
 ray trade — paper loop, no order
@@ -88,6 +91,7 @@ skyeray doctest — cargo test --doc --workspace --locked
 skyeray lint — cargo clippy --workspace --all-targets --locked -- -D warnings
 skyeray fmt — cargo fmt --check, and it does not rewrite the tree
 skyeray repro — run scripts/repro-check.sh
+skyeray dashboard — open the loopback desk page. it does not trade
 skyeray watchdog keygen — write default.key and default.pub; run it again to rotate
 skyeray watchdog check — compare the tree to the signed baseline
 skyeray watchdog watch — keep comparing the tree to that baseline
@@ -1406,11 +1410,8 @@ pub(crate) fn runner_exit(mode: domain_capital::ExecutionMode) -> i32 {
     let mut gate = runner::GateInput::from_env();
     if let Ok(policy) = production::LivePolicy::load() {
         let policy_gate = policy.gate();
-        if gate.approver_a.is_empty() {
-            gate.approver_a = policy_gate.approver_a;
-        }
-        if gate.approver_b.is_empty() {
-            gate.approver_b = policy_gate.approver_b;
+        if gate.owner.is_empty() {
+            gate.owner = policy_gate.owner;
         }
         if !gate.profit_ready {
             gate.profit_ready = policy_gate.profit_ready;

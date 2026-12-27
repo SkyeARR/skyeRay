@@ -46,6 +46,7 @@ Trace: `cli::tests::skye_and_ray_parse_as_different_commands` parses `run --live
 | skyeray-watchdog-keygen | fail. `landlock: ENOSYS: CONFIG_SECURITY_LANDLOCK is not enabled`. No key files | scope-limit(needs-tool:CONFIG_SECURITY_LANDLOCK). Operator 2026-12-23: "I pre-authorised everything" | UNVERIFIED |
 | skyeray-watchdog-check | pass on a missing public key. A sealed tree was not produced | scope-limit(needs-tool:CONFIG_SECURITY_LANDLOCK). Same acceptance | UNVERIFIED |
 | skyeray-watchdog-watch | pass because the missing key exits nonzero. Interval tamper of a sealed tree was not run | scope-limit(needs-tool:CONFIG_SECURITY_LANDLOCK). Same acceptance | UNVERIFIED |
+| one-owner | pass. One owner name arms a clear tri-leg seal. One unexpired fingerprint admits an HSM sign. A missing owner still holds. Re-adding a pair setting fails `the_tree_does_not_name_a_second_approver`. | none | TESTED |
 | skyeray-no-network | pass. Mutant connects to `127.0.0.1:1`; strace shows `socket(` and `connect(`; exit 101 | none | TESTED |
 | skyeray-old-name | pass. Mutant `process::exit(2)` before parse; exit 101. No migration line, per the acceptance | none | TESTED |
 | ray-english-paper | `ray trade`, `do not send`, `SKYE BUY` print `strategy=paper`, `broadcast=0`, `signed=0`. Mutant prints `sent_attempts=1`; exit 101 | none | TESTED |

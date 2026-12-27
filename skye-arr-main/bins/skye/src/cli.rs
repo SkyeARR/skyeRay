@@ -21,6 +21,8 @@ pub(crate) enum SkyeCmd {
     Help,
     /// A legacy flag. The process prints the new form and exits 2.
     Legacy(&'static str),
+    /// Local loopback dashboard. Does not broadcast.
+    Dashboard,
     /// Not a new-surface command. The historical desk handles it.
     Historical,
 }
@@ -120,6 +122,7 @@ pub(crate) fn parse_skye(args: &[String]) -> SkyeCmd {
         "trade" => SkyeCmd::Trade,
         "usdc-quote" => SkyeCmd::UsdcQuote,
         "ata-balance" => SkyeCmd::AtaBalance,
+        "dashboard" => SkyeCmd::Dashboard,
         "help" | "--help" | "-h" => SkyeCmd::Help,
         _ => SkyeCmd::Historical,
     }
@@ -195,6 +198,7 @@ fn dispatch_skye(cmd: SkyeCmd) -> i32 {
         }
         SkyeCmd::UsdcQuote => crate::usdc_quote_exit(),
         SkyeCmd::AtaBalance => crate::ata_balance_exit(),
+        SkyeCmd::Dashboard => crate::dashboard::serve(),
         SkyeCmd::Trade => skye_trade(),
         SkyeCmd::Run(flags) => skye_run(flags),
         SkyeCmd::Help => {
@@ -232,9 +236,11 @@ fn paper_hold() -> i32 {
 fn dispatch_ray_sentence(found: crate::commands::Sentence) -> i32 {
     use crate::commands::Sentence;
     match found {
-        Sentence::Run | Sentence::Trade | Sentence::Buy | Sentence::Sell | Sentence::StayOffline => {
-            paper_hold()
-        }
+        Sentence::Run
+        | Sentence::Trade
+        | Sentence::Buy
+        | Sentence::Sell
+        | Sentence::StayOffline => paper_hold(),
         Sentence::RefuseLive => {
             eprintln!("[ray] does not broadcast");
             2

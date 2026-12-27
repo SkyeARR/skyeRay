@@ -520,10 +520,10 @@ state = "out-of-program"
 
 [[card]]
 id = "B6"
-title = "Desk text is the single hybrid operator seal, not two human signers"
+title = "Desk text is the single owner seal"
 touches = ["skye-arr-main/docs/desk-roles.md"]
 blocked_by = ["B1"]
-gate = "the desk does not require a second human signature"
+gate = "one owner grant arms a sign"
 kind = "doc"
 lane = "out"
 program = "out"

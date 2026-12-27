@@ -3,7 +3,7 @@
 //! The private key stays on the token. This crate keeps a logged-in session
 //! pool, asks the token for `CKM_ECDSA` on a pre-hashed digest, and normalizes
 //! the signature in middleware. It does not export a private key. A missing
-//! module, token, PIN, or two-approver grant fails closed.
+//! module, token, PIN, or the owner grant fails closed.
 
 #![allow(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
@@ -13,7 +13,7 @@ mod knobs;
 mod secp;
 
 pub use gate::AuditRow;
-pub use knobs::{ApproverFingerprints, HsmKnobs, approver_fingerprints, provision_sentence};
+pub use knobs::{HsmKnobs, OwnerFingerprint, owner_fingerprint, provision_sentence};
 
 use std::ffi::{CString, c_void};
 use std::path::{Path, PathBuf};
@@ -376,7 +376,7 @@ impl PortSigner for HsmSigner {
 }
 
 impl HsmSigner {
-    /// Record one approver fingerprint. Chain signing needs two distinct unexpired grants.
+    /// Record the owner fingerprint. One unexpired grant admits a sign.
     pub fn present_grant(
         &self,
         name: &str,
@@ -1402,18 +1402,13 @@ mod tests {
         HsmSigner::ensure_signing_keys(Path::new(&module), pin.as_bytes()).expect("generate");
         let signer = HsmSigner::open(Path::new(&module), pin.as_bytes()).expect("open");
         let mut risk = [1u8; 32];
-        let mut safety = [2u8; 32];
         risk[0] = 1;
-        safety[0] = 2;
         let exp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock")
             .as_secs()
             .saturating_add(60);
-        signer.present_grant("desk-risk", &risk, exp).expect("risk");
-        signer
-            .present_grant("desk-safety", &safety, exp)
-            .expect("safety");
+        signer.present_grant("desk-owner", &risk, exp).expect("owner");
         pin.zeroize();
         let public_key = signer.public_key().expect("public");
         assert!(!public_key.is_empty());

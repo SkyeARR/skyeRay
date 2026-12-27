@@ -3,7 +3,7 @@
 //!
 //! This is not an HTLC and not a sandwich. Cross-chain legs are not atomic:
 //! a failed sell does not unwind the buy. The gate therefore refuses the
-//! signer unless two distinct approvers, the notional cap, an optional
+//! signer unless the owner name, the notional cap, an optional
 //! Welford band, and a 10% net-over-all-in check all pass. A model note can
 //! only veto. There is no CEX quote origin. Mainnet identities can be priced
 //! and hashed. A broadcast still needs a signature, a known-network trio, and
@@ -103,7 +103,7 @@ pub struct Leg {
     pub origin: QuoteOrigin,
 }
 
-/// The plan the gate sees. Approver names are identifiers, not instructions.
+/// The plan the gate sees. The owner name is an identifier, not an instruction.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TriLegPlan {
     /// Solana buy.
@@ -112,10 +112,8 @@ pub struct TriLegPlan {
     pub sell: Leg,
     /// Bitcoin settle.
     pub settle: Leg,
-    /// First operator. Must differ from [`Self::approver_b`].
-    pub approver_a: String,
-    /// Second operator.
-    pub approver_b: String,
+    /// Sole operator. The typed confirmation and the seal are both this person.
+    pub owner: String,
     /// Maximum buy notional. A larger size is a hold.
     pub cap_atomic: u128,
     /// Recent direct spreads, parts per million. Fewer than two does not block.
@@ -131,7 +129,7 @@ pub struct TriLegPlan {
 pub enum HoldReason {
     /// The trio is not buy-Solana, sell-Ethereum, settle-Bitcoin.
     Shape,
-    /// An approver is missing, too long, or not distinct.
+    /// The owner name is missing or not an identifier.
     Approver,
     /// Buy notional is zero or above the cap.
     Notional,
@@ -194,10 +192,11 @@ pub fn evaluate(plan: &TriLegPlan) -> TriLegDecision {
     let hold = match economics {
         None => Some(HoldReason::Shape),
         Some(_) if !shape_ok(plan) => Some(HoldReason::Shape),
-        Some(_) if !approvers_ok(&plan.approver_a, &plan.approver_b) => Some(HoldReason::Approver),
-        Some(_) if plan.buy.notional_atomic == 0
-            || plan.buy.notional_atomic > plan.cap_atomic
-            || plan.buy.notional_atomic > crate::gate_law::NOTIONAL_CAP =>
+        Some(_) if !owner_ok(&plan.owner) => Some(HoldReason::Approver),
+        Some(_)
+            if plan.buy.notional_atomic == 0
+                || plan.buy.notional_atomic > plan.cap_atomic
+                || plan.buy.notional_atomic > crate::gate_law::NOTIONAL_CAP =>
         {
             Some(HoldReason::Notional)
         }
@@ -292,7 +291,9 @@ pub fn sign_if_clear(
     decision: &TriLegDecision,
     sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, &'static str>,
 ) -> Result<Option<Vec<u8>>, &'static str> {
-    if decision.hold.is_some() || Clearance::admit(decision.gross, decision.all_in, decision.notional_atomic, 0).is_none() {
+    if decision.hold.is_some()
+        || Clearance::admit(decision.gross, decision.all_in, decision.notional_atomic, 0).is_none()
+    {
         return Ok(None);
     }
     let signature = sign(&decision.decision_hash)?;
@@ -351,10 +352,8 @@ fn shape_ok(plan: &TriLegPlan) -> bool {
         && plan.settle.proceeds_atomic == 0
 }
 
-fn approvers_ok(left: &str, right: &str) -> bool {
-    let left = left.trim();
-    let right = right.trim();
-    identifier_ok(left) && identifier_ok(right) && left != right
+fn owner_ok(owner: &str) -> bool {
+    identifier_ok(owner.trim())
 }
 
 fn identifier_ok(value: &str) -> bool {
@@ -420,7 +419,7 @@ fn decision_hash(
     net: u128,
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"skye-tri-leg/v1");
+    hasher.update(b"skye-tri-leg/v2");
     hasher.update([match hold {
         None => 0,
         Some(HoldReason::Shape) => 1,
@@ -439,10 +438,8 @@ fn decision_hash(
     push_leg(&mut hasher, &plan.sell);
     push_leg(&mut hasher, &plan.settle);
     hasher.update(plan.cap_atomic.to_be_bytes());
-    hasher.update((plan.approver_a.len() as u32).to_be_bytes());
-    hasher.update(plan.approver_a.as_bytes());
-    hasher.update((plan.approver_b.len() as u32).to_be_bytes());
-    hasher.update(plan.approver_b.as_bytes());
+    hasher.update((plan.owner.len() as u32).to_be_bytes());
+    hasher.update(plan.owner.as_bytes());
     hasher.update(PSBT_SKELETON);
     let digest = hasher.finalize();
     let mut out = [0u8; 32];
@@ -521,8 +518,7 @@ mod tests {
                 10,
             ),
             settle: leg(LegChain::Bitcoin, LegNet::Signet, LegSide::Settle, 0, 0, 10),
-            approver_a: "alice".into(),
-            approver_b: "bob".into(),
+            owner: "alice".into(),
             cap_atomic: cap,
             spread_samples_ppm: Vec::new(),
             band_ceiling_ppm: 1_000_000,
@@ -579,13 +575,16 @@ mod tests {
         forged.net = 0;
         forged.live_spend_allowed = true;
         assert_eq!(signs_of(&forged), 0);
-        assert_eq!(sends_of(&forged, Some(&[1]), "yes").expect("forged loss"), 0);
+        assert_eq!(
+            sends_of(&forged, Some(&[1]), "yes").expect("forged loss"),
+            0
+        );
     }
 
     #[test]
     fn approver_notional_and_band_hold_before_a_profitable_sign() {
         let mut same = clearing();
-        same.approver_b = "alice".into();
+        same.owner.clear();
         let decision = evaluate(&same);
         assert_eq!(decision.hold, Some(HoldReason::Approver));
         assert_eq!(signs_of(&decision), 0);
@@ -602,6 +601,13 @@ mod tests {
         let decision = evaluate(&wide);
         assert_eq!(decision.hold, Some(HoldReason::Band));
         assert_eq!(signs_of(&decision), 0);
+    }
+
+    #[test]
+    fn one_owner_arms_without_a_second_approver() {
+        let decision = evaluate(&clearing());
+        assert_eq!(decision.hold, None);
+        assert_eq!(signs_of(&decision), 1);
     }
 
     #[test]
@@ -661,7 +667,10 @@ mod tests {
             sends_of(&decision, Some(&[9]), "no"),
             Err("live confirm is required")
         );
-        assert_eq!(sends_of(&decision, Some(&[9]), "yes").expect("mainnet send"), 1);
+        assert_eq!(
+            sends_of(&decision, Some(&[9]), "yes").expect("mainnet send"),
+            1
+        );
     }
 
     #[test]

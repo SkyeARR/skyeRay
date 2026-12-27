@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkyeRay desk</title>
+<style>
+  :root { color-scheme: dark; --bg:#10140f; --card:#1a2218; --line:#31402c; --text:#e7f0df; --muted:#9aab90; --ok:#8fdf6a; --warn:#e2c15a; --bad:#e07a62; --accent:#d7e26a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 "Iowan Old Style", Palatino, Georgia, serif; background:radial-gradient(1200px 400px at 10% -10%, #24301c, var(--bg)); color:var(--text); }
+  header { position:sticky; top:0; z-index:2; display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:10px 12px; background:#0c100bf2; border-bottom:1px solid var(--line); }
+  header strong { color:var(--accent); letter-spacing:.04em; }
+  .pill { border:1px solid var(--line); border-radius:999px; padding:2px 10px; color:var(--muted); background:#12180f; }
+  .pill.ok { color:var(--ok); } .pill.warn { color:var(--warn); } .pill.bad { color:var(--bad); }
+  main { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; padding:12px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; min-height:120px; }
+  section.stale { opacity:.55; }
+  h2 { margin:0 0 8px; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
+  button, input, select { font:inherit; color:inherit; background:#0e140d; border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  button { cursor:pointer; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  pre, .mono { font-family:ui-monospace, monospace; font-size:12px; white-space:pre-wrap; word-break:break-word; }
+  .locked { color:var(--muted); }
+  #palette { display:none; position:fixed; left:12px; right:12px; top:72px; background:#0e140d; border:1px solid var(--accent); border-radius:12px; padding:12px; z-index:5; }
+  #toast { position:fixed; right:12px; bottom:12px; left:12px; display:flex; flex-direction:column; gap:6px; }
+  .toast { background:#2a2018; border:1px solid var(--warn); border-radius:8px; padding:8px 10px; }
+  .hidden { display:none !important; }
+  article { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; }
+  ul { margin:6px 0 0; padding-left:18px; }
+</style>
+</head>
+<body>
+<header id="bar">
+  <strong>SKYERAY</strong>
+  <span class="pill bad" id="safe">send closed</span>
+  <span class="pill" id="mode">mode</span>
+  <span class="pill" id="blockers">blockers</span>
+  <span class="pill" id="pending">pending</span>
+  <span class="pill" id="chain">chain</span>
+  <span class="pill" id="storage">storage</span>
+  <span class="pill warn" id="session">WORKING</span>
+  <select id="persona" aria-label="persona"><option>owner</option><option>agent</option><option>auditor</option></select>
+  <button id="focus" type="button">focus</button>
+  <button id="palette-open" type="button">commands</button>
+</header>
+<main id="grid"></main>
+<div id="palette">
+  <p>Strict composer. Unknown words are refused. This does not decrypt and does not send.</p>
+  <div class="row"><input id="palette-q" placeholder="pending, show decisions, chain status, slot lag above 2"><button id="palette-go" type="button">preview</button></div>
+  <pre id="palette-ast">AST appears before anything runs.</pre>
+</div>
+<div id="toast"></div>
+<script>
+const token = (location.hash.match(/token=([0-9a-f]+)/) || [])[1] || "";
+if (token) history.replaceState(null, "", location.pathname);
+const headers = { "Authorization": "Bearer " + token, "Content-Type": "application/json" };
+const seen = new Set();
+function esc(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({ "&":"&", "<":"<", ">":">", '"':""", "'":"&#39;" }[ch]));
+}
+function pill(id, text, kind) {
+  const node = document.getElementById(id);
+  node.textContent = text;
+  node.className = "pill " + (kind || "");
+  node.title = "UNVERIFIED unless this process measured it. Send stays closed.";
+}
+function toast(text) {
+  if (seen.has(text)) return;
+  seen.add(text);
+  const node = document.createElement("div");
+  node.className = "toast";
+  node.textContent = text;
+  document.getElementById("toast").appendChild(node);
+}
+function card(title, body, persona, stale) {
+  const view = document.getElementById("persona").value;
+  if (persona && !persona.split(",").includes(view)) return "";
+  const alert = /UNVERIFIED|REFUSED|waiting|not-checked|not-probed|not-opened|LOCKED/.test(body) ? "1" : "0";
+  return `<section class="${stale ? "stale" : ""}" data-alert="${alert}"><h2>${esc(title)}</h2>${body}</section>`;
+}
+function render(desk) {
+  const age = Math.max(0, Math.floor(Date.now() / 1000) - desk.as_of_unix);
+  const stale = age > 15;
+  pill("safe", "send " + desk.send, "bad");
+  pill("mode", desk.mode, "");
+  pill("blockers", (desk.blockers.length ? desk.blockers.length + " blockers" : "no blocker named"), desk.blockers.length ? "bad" : "ok");
+  pill("pending", desk.pending_count + " pending", desk.pending_count ? "warn" : "");
+  pill("chain", "chain " + desk.chain, "warn");
+  pill("storage", "approvals " + desk.storage, desk.storage === "writable" ? "ok" : "bad");
+  pill("session", desk.session + " / open children not counted here", "warn");
+  const approvals = desk.approvals.map(row => `<article><p><b>${esc(row.approval_id)}</b> ${esc(row.status)}</p><p>WHAT ${esc(row.what)}</p><p>WHY ${esc(row.why)}</p><p>RISK ${esc(row.risk)}</p><p class="mono">plan ${esc(row.plan_hash)}</p><p>${esc(row.summary)}</p>${row.status === "pending" ? `<div class="row"><input data-id="${esc(row.approval_id)}" placeholder="approve ${esc(row.plan_hash.slice(0,8))}"><button data-bind="${esc(row.approval_id)}" type="button">bind text</button></div><p class="locked">Binding stores the text. It does not sign.</p>` : `<pre>${esc(row.payload)}</pre><p class="locked">The seal is a separate gate. This page does not accept signature bytes.</p>`}</article>`).join("") || "<p>No pending plan. Next step: ask for a desk plan, then type a confirmation that includes the first 8 hex characters of the plan hash.</p>";
+  const factors = (desk.factors || []).map(esc).join(", ");
+  const html = [
+    card("Approval inbox", approvals + `<div class="row"><button id="ask" type="button">ask for desk-plan</button></div>`, "owner", stale),
+    card("Gate", `<p>required approvers: ${esc(desk.approvers_required)} (one owner when 1)</p><p>owner: ${esc(desk.owner)}</p><p>factors: ${factors}</p><p>equation: typed text bound to plan hash, then hybrid seal. Two algorithms are not two people.</p><ul><li>typed confirmation ${desk.pending_count ? "WAITING" : "none pending"}</li><li>HSM ${esc(desk.hsm)} UNVERIFIED</li><li>Landlock ${esc(desk.landlock)} UNVERIFIED</li><li>send ${esc(desk.send)}</li></ul><p>What would unblock a real send is outside this page: an open token, a probed lane, a funding signature, and a seal over the bound payload. This page cannot do those.</p><ul>${desk.blockers.map(item => `<li>${esc(item)}</li>`).join("")}</ul>`, "owner,agent,auditor", stale),
+    card("Runbook", `<ol><li>Zig 0.17.1 before cargo</li><li>SKYE_OFFLINE=1 cargo build --locked -p skye -p integrity</li><li>Landlock enforce before keygen</li><li>this dashboard, not bare skye</li></ol><p>This process did not record exit codes. A blank check is not a pass.</p><p class="mono">last event age ${age}s. Grey means the read is older than 15s.</p>`, "owner,auditor", false),
+    card("Evidence", `<p>Record Domain status: ${esc(desk.evidence)}. Placeholder rows are not hashes.</p><p>Does not prove a landing, an open HSM, a ZFS hold, or that a child is DONE.</p><p>Session stays WORKING while this page is up. DONE is not an answer to an open child.</p>`, "auditor,owner", stale),
+    card("Permanence", `<p>Chain verify: ${esc(desk.chain)}. UNVERIFIED.</p><p>ZFS hold tag skye-record: ${esc(desk.zfs)}.</p><p>HEAD tick and reserve-guard are not mounted.</p>`, "auditor", stale),
+    card("Lanes", `<p>No endpoint sample. UNVERIFIED. A missing lane is not a healthy lane.</p><p>Slot lag, stream age, and drop counters are not in this process.</p>`, "agent,owner", stale),
+    card("Shred window", `<p>Shred ingest: ${esc(desk.shred)}. UNVERIFIED.</p><p>A real window would list the slot, received shreds, missing ranges, turbine depth, and the bank id. None of those were measured.</p>`, "agent", stale),
+    card("Balances", `<p class="locked">Wallet balances and token prices: ${esc(desk.prices)}. This page does not dial.</p>`, "owner", stale),
+    card("Bundles", `<p>built → signed → submitted → acked → landed</p><p class="locked">Pipeline: ${esc(desk.bundles)}. No tx_sha256, signature, or attempt count is present.</p>`, "owner,agent", stale),
+    card("PnL", `<p class="locked">PnL ${esc(desk.pnl)}. UNVERIFIED. This view does not decrypt.</p>`, "owner", stale),
+    card("Mirrors", `<p>Owner mirror: the gate above, in sentences.</p><p>Agent mirror: no equation was measured, so none is drawn.</p><p>Auditor mirror: evidence stays ${esc(desk.evidence)}.</p>`, "owner,agent,auditor", stale),
+    card("Composer", `<div class="row"><input id="q" placeholder="show decisions"><button id="compile" type="button">preview AST</button></div><pre id="ast">AST appears before anything runs.</pre>`, "owner,agent", false),
+    card("What-if", `<p>A dry-run preview does not broadcast. The command is skye run --dry-run. This card does not send and does not invent a path.</p>`, "owner", stale),
+    card("Replay", `<p>Time travel: ${esc(desk.replay)}. No tick directory is mounted, so the slider stays off.</p>`, "auditor,owner", stale),
+    card("Explain", `<p>Every pill on this page is a process flag or UNVERIFIED. Click a pill for that sentence. Nothing here is a MEASURED price, slot, or profit.</p>`, "owner,agent,auditor", false)
+  ].join("");
+  document.getElementById("grid").innerHTML = html;
+  if (document.body.dataset.focus === "1") {
+    document.querySelectorAll("section").forEach(node => { if (node.dataset.alert !== "1") node.classList.add("hidden"); });
+  }
+  document.querySelectorAll("[data-bind]").forEach(button => { button.onclick = () => bind(button.dataset.bind); });
+  const ask = document.getElementById("ask");
+  if (ask) ask.onclick = askPlan;
+  const compile = document.getElementById("compile");
+  if (compile) compile.onclick = () => preview(document.getElementById("q").value, "ast");
+}
+async function preview(text, target) {
+  const response = await fetch("/api/v1/query", { method:"POST", headers, body: JSON.stringify({ text }) });
+  const body = await response.json();
+  const node = document.getElementById(target);
+  if (node) node.textContent = body.ast || body.error || "refused";
+}
+async function askPlan() {
+  const response = await fetch("/api/v1/approvals", { method:"POST", headers, body: JSON.stringify({ label:"desk-plan", summary:"resident desk plan", what:"one plan", why:"owner asked", risk:"notional cap" }) });
+  if (!response.ok) toast("ask refused");
+}
+async function bind(id) {
+  const input = document.querySelector(`input[data-id="${id}"]`);
+  const response = await fetch("/api/v1/approvals/bind", { method:"POST", headers, body: JSON.stringify({ approval_id:id, typed_confirmation: input ? input.value : "" }) });
+  if (!response.ok) toast("bind refused");
+}
+function apply(desk) {
+  render(desk);
+  desk.blockers.forEach(toast);
+}
+async function refresh() {
+  const response = await fetch("/api/v1/desk", { headers });
+  if (!response.ok) { pill("safe", "api refused", "bad"); return; }
+  apply(await response.json());
+}
+async function follow() {
+  try {
+    const response = await fetch("/api/v1/events", { headers });
+    if (!response.ok || !response.body) throw new Error("stream");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buf += decoder.decode(chunk.value, { stream: true });
+      let cut;
+      while ((cut = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, cut);
+        buf = buf.slice(cut + 2);
+        const line = block.split("\n").find(item => item.startsWith("data: "));
+        if (line) apply(JSON.parse(line.slice(6)));
+      }
+    }
+  } catch (err) {
+    await refresh();
+  }
+  setTimeout(follow, 2000);
+}
+document.getElementById("focus").onclick = () => {
+  document.body.dataset.focus = document.body.dataset.focus === "1" ? "0" : "1";
+  refresh();
+};
+document.getElementById("persona").onchange = refresh;
+document.getElementById("palette-open").onclick = () => { document.getElementById("palette").style.display = "block"; };
+document.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    document.getElementById("palette").style.display = "block";
+    document.getElementById("palette-q").focus();
+  }
+});
+document.getElementById("palette-go").onclick = () => preview(document.getElementById("palette-q").value, "palette-ast");
+document.getElementById("bar").addEventListener("click", event => {
+  if (event.target.classList.contains("pill")) toast(event.target.id + ": not a live measurement. Send stays closed.");
+});
+follow();
+</script>
+</body>
+</html>

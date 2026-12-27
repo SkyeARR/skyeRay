@@ -376,7 +376,7 @@ impl PortSigner for HsmSigner {
 }
 
 impl HsmSigner {
-    /// Record one approver fingerprint. Chain signing needs two distinct unexpired grants.
+    /// Record one approver fingerprint. Policy decides how many unexpired grants a sign needs.
     pub fn present_grant(
         &self,
         name: &str,
@@ -387,6 +387,15 @@ impl HsmSigner {
             .lock()
             .map_err(|_| SignerError::Locked)?
             .present(name, fingerprint, expires_unix)
+    }
+
+    /// `2` is two people. Any other value is one owner.
+    pub fn set_required(&self, required: usize) -> Result<(), SignerError> {
+        self.gate
+            .lock()
+            .map_err(|_| SignerError::Locked)?
+            .set_required(required);
+        Ok(())
     }
 
     /// Audit rows for accepted signatures. No PIN and no private key.

@@ -110,13 +110,14 @@ fn broadcast_live(decision: &TriLegDecision, signature: Option<&[u8]>) -> Result
     } else {
         std::env::var("SKYE_LIVE_CONFIRM").unwrap_or_default()
     };
-    let sent = domain_execution::tri_leg::broadcast_if_cleared(decision, signature, &confirm, || {
-        if crate::runner_exit(domain_capital::ExecutionMode::Live) == 0 {
-            Ok(())
-        } else {
-            Err("live runner refused the send".to_owned())
-        }
-    })?;
+    let sent =
+        domain_execution::tri_leg::broadcast_if_cleared(decision, signature, &confirm, || {
+            if crate::runner_exit(domain_capital::ExecutionMode::Live) == 0 {
+                Ok(())
+            } else {
+                Err("live runner refused the send".to_owned())
+            }
+        })?;
     if sent {
         Ok(())
     } else {
@@ -128,14 +129,13 @@ fn sign_decision(decision: &TriLegDecision, live: bool) -> Result<Option<Vec<u8>
     if !live && std::env::var("SKYE_ARB_SIGN").ok().as_deref() != Some("yes") {
         return Ok(None);
     }
-    let passphrase = std::env::var("SKYE_SIGNER_PASSPHRASE")
-        .map_err(|_| {
-            if live {
-                "SKYE_SIGNER_PASSPHRASE is required for --arb-live".to_owned()
-            } else {
-                "SKYE_SIGNER_PASSPHRASE is required when SKYE_ARB_SIGN=yes".to_owned()
-            }
-        })?;
+    let passphrase = std::env::var("SKYE_SIGNER_PASSPHRASE").map_err(|_| {
+        if live {
+            "SKYE_SIGNER_PASSPHRASE is required for --arb-live".to_owned()
+        } else {
+            "SKYE_SIGNER_PASSPHRASE is required when SKYE_ARB_SIGN=yes".to_owned()
+        }
+    })?;
     if live && passphrase.len() < 8 {
         return Err("SKYE_SIGNER_PASSPHRASE is required for --arb-live".to_owned());
     }
@@ -195,8 +195,19 @@ fn plan_from_env() -> Result<TriLegPlan, String> {
             fee_atomic: env_u128("SKYE_SETTLE_FEE")?,
             origin: QuoteOrigin::DirectChain,
         },
-        approver_a: std::env::var("SKYE_APPROVER_A").map_err(|_| "SKYE_APPROVER_A is required")?,
-        approver_b: std::env::var("SKYE_APPROVER_B").map_err(|_| "SKYE_APPROVER_B is required")?,
+        approver_a: std::env::var("SKYE_OWNER")
+            .or_else(|_| std::env::var("SKYE_APPROVER_A"))
+            .map_err(|_| "SKYE_OWNER or SKYE_APPROVER_A is required")?,
+        approver_b: match std::env::var("SKYE_APPROVERS_REQUIRED").ok().as_deref() {
+            Some("2") => {
+                std::env::var("SKYE_APPROVER_B").map_err(|_| "SKYE_APPROVER_B is required")?
+            }
+            _ => std::env::var("SKYE_APPROVER_B").unwrap_or_default(),
+        },
+        approvers_required: match std::env::var("SKYE_APPROVERS_REQUIRED").ok().as_deref() {
+            Some("2") => 2,
+            _ => 1,
+        },
         cap_atomic: env_u128("SKYE_CAP_ATOMIC")?,
         spread_samples_ppm: samples()?,
         band_ceiling_ppm: match std::env::var("SKYE_BAND_CEILING_PPM") {

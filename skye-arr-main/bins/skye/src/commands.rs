@@ -64,6 +64,7 @@ pub(crate) fn sentence(raw: &str) -> Option<Sentence> {
         "check the format" | "format check" => Sentence::Ops("fmt"),
         "watch the code" => Sentence::Ops("watchdog"),
         "reproduce the build" => Sentence::Ops("repro"),
+        "dashboard" | "open the dashboard" | "open dashboard" => Sentence::Ops("dashboard"),
         _ => return None,
     })
 }
@@ -126,6 +127,13 @@ mod tests {
         assert_eq!(sentence("check the format"), Some(Sentence::Ops("fmt")));
         assert_eq!(sentence("watch the code"), Some(Sentence::Ops("watchdog")));
         assert_eq!(sentence("build the tree"), Some(Sentence::Ops("build")));
-        assert_eq!(sentence("reproduce the build"), Some(Sentence::Ops("repro")));
+        assert_eq!(
+            sentence("reproduce the build"),
+            Some(Sentence::Ops("repro"))
+        );
+        assert_eq!(
+            sentence("open the dashboard"),
+            Some(Sentence::Ops("dashboard"))
+        );
     }
 }

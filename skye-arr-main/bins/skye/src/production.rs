@@ -2,7 +2,7 @@
 //!
 //! Factories here are the live JSON-RPC adapters, not the in-memory refusals.
 //! A send still fails closed until the HSM session, tagged price, durable
-//! journal, Landlock lane, risk cap, and two policy approvers all pass.
+//! journal, Landlock lane, risk cap, and the owner gates all pass.
 //! Default CI stays offline: an unprovisioned boot does not dial and does not send.
 
 use std::collections::HashMap;
@@ -14,11 +14,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use domain_safety::safety_pipeline::{
-    execute, ChainExecutor, ExecutionJournal, ProposalSource, RiskEvaluator, SafetyAuthority,
+    ChainExecutor, ExecutionJournal, ProposalSource, RiskEvaluator, SafetyAuthority, execute,
 };
 use port_price::{PriceFeed, PriceTick};
 
-use crate::app::{self, AdapterFactory, AdapterSet, AppError, ChainAdapter, JournalEvent, RpcProvider};
+use crate::app::{
+    self, AdapterFactory, AdapterSet, AppError, ChainAdapter, JournalEvent, RpcProvider,
+};
 
 const LIVE_POLICY: &str = include_str!("../../../policy/desk-live.yaml");
 
@@ -45,6 +47,8 @@ pub(crate) struct LivePolicy {
     pub price_host: String,
     pub approver_a: String,
     pub approver_b: String,
+    pub approvers_required: u8,
+    pub owner: String,
     pub notional_atomic: u128,
     pub cap_atomic: u128,
     pub drawdown_ppm: i64,
@@ -65,8 +69,10 @@ impl LivePolicy {
             price_source: field(LIVE_POLICY, "price_source").unwrap_or_else(|| "binance".into()),
             price_host: field(LIVE_POLICY, "price_host")
                 .unwrap_or_else(|| "data-api.binance.vision".into()),
-            approver_a: field(LIVE_POLICY, "approver_a").unwrap_or_else(|| "desk-risk".into()),
-            approver_b: field(LIVE_POLICY, "approver_b").unwrap_or_else(|| "desk-safety".into()),
+            approver_a: field(LIVE_POLICY, "approver_a").unwrap_or_else(|| "desk-owner".into()),
+            approver_b: field(LIVE_POLICY, "approver_b").unwrap_or_default(),
+            approvers_required: approvers_required(LIVE_POLICY)?,
+            owner: field(LIVE_POLICY, "owner").unwrap_or_else(|| "desk-owner".into()),
             notional_atomic: field_u128(LIVE_POLICY, "notional_atomic").unwrap_or(1),
             cap_atomic: field_u128(LIVE_POLICY, "cap_atomic").unwrap_or(1_000_000),
             drawdown_ppm: field_i64(LIVE_POLICY, "global_drawdown_limit_ppm").unwrap_or(200_000),
@@ -74,9 +80,15 @@ impl LivePolicy {
             journal_dir: PathBuf::from(
                 field(LIVE_POLICY, "journal_dir").unwrap_or_else(|| ".skye/journal".into()),
             ),
-            key_dir: PathBuf::from(field(LIVE_POLICY, "key_dir").unwrap_or_else(|| ".skye/keys".into())),
-            read_dir: PathBuf::from(field(LIVE_POLICY, "read_dir").unwrap_or_else(|| ".skye/read".into())),
-            ticks: field_u128(LIVE_POLICY, "ticks").and_then(|value| u64::try_from(value).ok()).unwrap_or(1),
+            key_dir: PathBuf::from(
+                field(LIVE_POLICY, "key_dir").unwrap_or_else(|| ".skye/keys".into()),
+            ),
+            read_dir: PathBuf::from(
+                field(LIVE_POLICY, "read_dir").unwrap_or_else(|| ".skye/read".into()),
+            ),
+            ticks: field_u128(LIVE_POLICY, "ticks")
+                .and_then(|value| u64::try_from(value).ok())
+                .unwrap_or(1),
         };
         if let Ok(value) = std::env::var("SKYE_CHAIN") {
             policy.chain = value;
@@ -104,6 +116,13 @@ impl LivePolicy {
         if policy.network != "mainnet" && policy.network != "testnet" {
             return Err("default network must be mainnet or testnet".into());
         }
+        if let Ok(value) = std::env::var("SKYE_APPROVERS_REQUIRED") {
+            policy.approvers_required = match value.trim() {
+                "1" => 1,
+                "2" => 2,
+                _ => return Err("approvers_required must be 1 or 2".into()),
+            };
+        }
         policy.journal_dir = absolutize(policy.journal_dir);
         policy.key_dir = absolutize(policy.key_dir);
         policy.read_dir = absolutize(policy.read_dir);
@@ -113,8 +132,11 @@ impl LivePolicy {
     /// Gate inputs taken from policy, not from a manual confirm flag.
     pub(crate) fn gate(&self) -> crate::runner::GateInput {
         crate::runner::GateInput {
-            approver_a: std::env::var("SKYE_APPROVER_A").unwrap_or_else(|_| self.approver_a.clone()),
-            approver_b: std::env::var("SKYE_APPROVER_B").unwrap_or_else(|_| self.approver_b.clone()),
+            approver_a: std::env::var("SKYE_APPROVER_A")
+                .unwrap_or_else(|_| self.approver_a.clone()),
+            approver_b: std::env::var("SKYE_APPROVER_B")
+                .unwrap_or_else(|_| self.approver_b.clone()),
+            approvers_required: self.approvers_required,
             notional_atomic: self.notional_atomic,
             cap_atomic: self.cap_atomic,
             risk_fault: false,
@@ -287,7 +309,11 @@ impl crate::adapter_registry::ManagedAdapter for LiveManaged {
     fn wait_ready(&self, _timeout: Duration) -> Result<(), crate::adapter_registry::RegistryError> {
         Ok(())
     }
-    fn health(&self, _timeout: Duration) -> Result<crate::adapter_registry::AdapterHealth, crate::adapter_registry::RegistryError> {
+    fn health(
+        &self,
+        _timeout: Duration,
+    ) -> Result<crate::adapter_registry::AdapterHealth, crate::adapter_registry::RegistryError>
+    {
         Ok(crate::adapter_registry::AdapterHealth {
             name: self.name.into(),
             healthy: true,
@@ -300,7 +326,9 @@ impl crate::adapter_registry::ManagedAdapter for LiveManaged {
     }
 }
 
-pub(crate) fn managed(name: &'static str) -> (String, Arc<dyn crate::adapter_registry::ManagedAdapter>) {
+pub(crate) fn managed(
+    name: &'static str,
+) -> (String, Arc<dyn crate::adapter_registry::ManagedAdapter>) {
     (name.to_owned(), Arc::new(LiveManaged { name }))
 }
 
@@ -335,16 +363,23 @@ impl PriceFeed for TaggedTapeFeed {
             "BTC" => "BTCUSDT",
             "ETH" => "ETHUSDT",
             "SOL" => "SOLUSDT",
-            _ => return Err(port_price::PriceError::Refused("asset id has unsupported characters")),
+            _ => {
+                return Err(port_price::PriceError::Refused(
+                    "asset id has unsupported characters",
+                ));
+            }
         };
         let path = format!("/api/v3/ticker/price?symbol={symbol}");
-        let endpoint = adapter_jsonrpc::HttpsEndpoint::connect(&format!("https://{}:443", self.host))
-            .map_err(|err| port_price::PriceError::Unavailable(format!("{err:?}")))?;
+        let endpoint =
+            adapter_jsonrpc::HttpsEndpoint::connect(&format!("https://{}:443", self.host))
+                .map_err(|err| port_price::PriceError::Unavailable(format!("{err:?}")))?;
         let body = endpoint
             .get(&path)
             .map_err(|err| port_price::PriceError::Unavailable(format!("{err:?}")))?;
-        let text = String::from_utf8(body).map_err(|_| port_price::PriceError::Refused("quote is not utf-8"))?;
-        let price = json_price(&text).ok_or(port_price::PriceError::Refused("quote failed validation"))?;
+        let text = String::from_utf8(body)
+            .map_err(|_| port_price::PriceError::Refused("quote is not utf-8"))?;
+        let price =
+            json_price(&text).ok_or(port_price::PriceError::Refused("quote failed validation"))?;
         Ok(PriceTick {
             asset_id: asset_id.to_owned(),
             price_atomic: price,
@@ -367,7 +402,10 @@ struct PolicyRisk {
     cap_ok: bool,
 }
 impl RiskEvaluator for PolicyRisk {
-    fn evaluate(&self, proposal: &port_driving::Proposal) -> Result<bool, port_driving::PipelineError> {
+    fn evaluate(
+        &self,
+        proposal: &port_driving::Proposal,
+    ) -> Result<bool, port_driving::PipelineError> {
         Ok(proposal.id == "desk-plan" && self.cap_ok)
     }
 }
@@ -376,7 +414,10 @@ struct PolicySafety {
     approvers_ok: bool,
 }
 impl SafetyAuthority for PolicySafety {
-    fn authorize(&self, proposal: &port_driving::Proposal) -> Result<bool, port_driving::PipelineError> {
+    fn authorize(
+        &self,
+        proposal: &port_driving::Proposal,
+    ) -> Result<bool, port_driving::PipelineError> {
         Ok(proposal.id == "desk-plan" && self.approvers_ok)
     }
 }
@@ -385,7 +426,10 @@ struct DurableExecJournal {
     journal: FileJournal,
 }
 impl ExecutionJournal for DurableExecJournal {
-    fn record_authorized(&self, proposal: &port_driving::Proposal) -> Result<(), port_driving::PipelineError> {
+    fn record_authorized(
+        &self,
+        proposal: &port_driving::Proposal,
+    ) -> Result<(), port_driving::PipelineError> {
         self.journal
             .append_line(&format!("authorized {}", proposal.id))
             .map_err(|_| port_driving::PipelineError::JournalUnavailable)
@@ -398,11 +442,15 @@ struct GatedExecutor {
     chain: Arc<dyn ChainAdapter>,
 }
 impl ChainExecutor for GatedExecutor {
-    fn execute_authorized(&self, plan: &port_chain::AuthorizedPlan) -> Result<(), port_driving::PipelineError> {
+    fn execute_authorized(
+        &self,
+        plan: &port_chain::AuthorizedPlan,
+    ) -> Result<(), port_driving::PipelineError> {
         if plan.proposal().id != "desk-plan" || !self.armed {
             return Err(port_driving::PipelineError::ChainUnavailable);
         }
-        let text = String::from_utf8(self.payload.clone()).map_err(|_| port_driving::PipelineError::ChainUnavailable)?;
+        let text = String::from_utf8(self.payload.clone())
+            .map_err(|_| port_driving::PipelineError::ChainUnavailable)?;
         self.chain
             .execute(app::Value::Text(text))
             .map_err(|_| port_driving::PipelineError::ChainUnavailable)?;
@@ -512,7 +560,8 @@ pub(crate) fn send_ready(policy: &LivePolicy) -> bool {
     if offline() || std::env::var("SKYE_BROADCAST").ok().as_deref() == Some("0") {
         return false;
     }
-    if policy.signer == "hsm" && adapter_signer::open_production(&policy.key_dir, "unused-pass", None).is_err()
+    if policy.signer == "hsm"
+        && adapter_signer::open_production(&policy.key_dir, "unused-pass", None).is_err()
     {
         return false;
     }
@@ -572,7 +621,8 @@ pub(crate) fn signed_plan_payload(policy: &LivePolicy) -> Result<Vec<u8>, String
 
 fn unsigned_plan(chain: &str) -> Result<adapter_sdk::UnsignedChainTx, String> {
     let request = tx_request(chain, unsigned_plan_bytes(chain)?)?;
-    adapter_sdk::build_unsigned_chain_tx(&request).map_err(|err| format!("tx build refused: {err:?}"))
+    adapter_sdk::build_unsigned_chain_tx(&request)
+        .map_err(|err| format!("tx build refused: {err:?}"))
 }
 
 fn unsigned_plan_bytes(chain: &str) -> Result<Vec<u8>, String> {
@@ -664,7 +714,9 @@ fn parse_utxos(body: &str) -> Result<Vec<adapter_sdk::Utxo>, String> {
     let mut out = Vec::new();
     for chunk in body.split('{').skip(1) {
         let txid = json_text(chunk, "txid").ok_or("utxo txid")?;
-        let vout = json_text(chunk, "vout").and_then(|value| value.parse().ok()).unwrap_or(0);
+        let vout = json_text(chunk, "vout")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
         let value = json_text(chunk, "value")
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
@@ -689,7 +741,10 @@ fn parse_utxos(body: &str) -> Result<Vec<adapter_sdk::Utxo>, String> {
 fn json_text(body: &str, key: &str) -> Option<String> {
     let needle = format!("\"{key}\"");
     let at = body.find(&needle)?;
-    let after = body[at + needle.len()..].trim_start().strip_prefix(':')?.trim_start();
+    let after = body[at + needle.len()..]
+        .trim_start()
+        .strip_prefix(':')?
+        .trim_start();
     if let Some(text) = after.strip_prefix('"') {
         let end = text.find('"')?;
         return Some(text[..end].to_owned());
@@ -718,8 +773,22 @@ fn present_hsm_grants(
         return Err("approver grant refused: name missing".into());
     }
     signer
+        .set_required(usize::from(policy.approvers_required))
+        .map_err(|err| format!("approver grant refused: {err}"))?;
+    signer
         .present_grant(&policy.approver_a, &grants.first, grants.expires_unix)
         .map_err(|err| format!("approver grant refused: {err}"))?;
+    if policy.approvers_required == 2 {
+        if policy.approver_b.is_empty() || policy.approver_b == policy.approver_a {
+            return Err("approver grant refused: second name required".into());
+        }
+        if grants.first == grants.second {
+            return Err("approver grant refused: second fingerprint required".into());
+        }
+        signer
+            .present_grant(&policy.approver_b, &grants.second, grants.expires_unix)
+            .map_err(|err| format!("approver grant refused: {err}"))?;
+    }
     Ok(())
 }
 
@@ -763,8 +832,10 @@ pub(crate) fn maybe_venue_order(policy: &LivePolicy) -> Result<bool, String> {
     };
     let ack = adapter_jsonrpc::place_order(&order).map_err(|err| format!("{err:?}"))?;
     let _ = adapter_jsonrpc::order_status(&ack.venue, symbol, "deskplan");
-    FileJournal::open(&policy.journal_dir)?
-        .append_line(&format!("venue={} order={} status={}", ack.venue, ack.order_id, ack.status))?;
+    FileJournal::open(&policy.journal_dir)?.append_line(&format!(
+        "venue={} order={} status={}",
+        ack.venue, ack.order_id, ack.status
+    ))?;
     Ok(true)
 }
 
@@ -785,7 +856,9 @@ pub(crate) fn health_report(policy: &LivePolicy) -> String {
 /// Check PKCS#11 provisioning without opening the token.
 pub(crate) fn provision_status() -> String {
     let module = std::env::var("SKYE_PKCS11_MODULE").unwrap_or_default();
-    let pin = std::env::var("SKYE_PKCS11_PIN").ok().is_some_and(|value| !value.is_empty());
+    let pin = std::env::var("SKYE_PKCS11_PIN")
+        .ok()
+        .is_some_and(|value| !value.is_empty());
     let module_present = !module.is_empty() && std::path::Path::new(&module).is_file();
     format!(
         "hsm_ref=hsm://desk/signer module_present={} pin_present={} session=closed\n{}",
@@ -920,7 +993,10 @@ fn read_providers(chain: &str) -> Result<Vec<adapter_jsonrpc::ReadProvider>, App
 
 fn funding_signature(journal_dir: &Path) -> String {
     let path = journal_dir.join("funding.sig");
-    fs::read_to_string(path).unwrap_or_default().trim().to_owned()
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
 }
 
 fn absolutize(path: PathBuf) -> PathBuf {
@@ -939,7 +1015,11 @@ fn json_price(body: &str) -> Option<u128> {
     let text = rest.get(..end)?;
     let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
     let major: u128 = whole.parse().ok()?;
-    let mut minor: String = frac.chars().filter(|ch| ch.is_ascii_digit()).take(8).collect();
+    let mut minor: String = frac
+        .chars()
+        .filter(|ch| ch.is_ascii_digit())
+        .take(8)
+        .collect();
     while minor.len() < 8 {
         minor.push('0');
     }
@@ -950,7 +1030,10 @@ fn json_price(body: &str) -> Option<u128> {
 fn field(text: &str, key: &str) -> Option<String> {
     for line in text.lines() {
         let line = line.trim();
-        if let Some(value) = line.strip_prefix(key).and_then(|rest| rest.strip_prefix(':')) {
+        if let Some(value) = line
+            .strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix(':'))
+        {
             return Some(value.trim().to_owned());
         }
     }
@@ -963,6 +1046,15 @@ fn field_u128(text: &str, key: &str) -> Option<u128> {
 
 fn field_i64(text: &str, key: &str) -> Option<i64> {
     field(text, key)?.parse().ok()
+}
+
+fn approvers_required(text: &str) -> Result<u8, String> {
+    let raw = field(text, "approvers_required").unwrap_or_else(|| "1".into());
+    match raw.parse::<u8>() {
+        Ok(1) => Ok(1),
+        Ok(2) => Ok(2),
+        _ => Err("approvers_required must be 1 or 2".into()),
+    }
 }
 
 fn app_err(message: &str) -> AppError {
@@ -1006,10 +1098,13 @@ mod tests {
     }
 
     #[test]
-    fn policy_loads_hsm_and_two_approvers() {
+    fn policy_loads_one_owner() {
         let policy = LivePolicy::load().expect("policy");
         assert_eq!(policy.signer, "hsm");
-        assert_ne!(policy.approver_a, policy.approver_b);
+        assert_eq!(policy.approvers_required, 1);
+        assert_eq!(policy.owner, "desk-owner");
+        assert_eq!(policy.approver_a, "desk-owner");
+        assert!(policy.approver_b.is_empty());
         assert!(policy.cap_atomic >= policy.notional_atomic);
     }
 

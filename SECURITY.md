@@ -39,4 +39,4 @@ Not defended here:
 
 ## What a report will not change by itself
 
-Opening live capital is not a vulnerability fix. A send still needs an open HSM or KMS session, a confined runner, a funding signature, and two approvers. This tree does not contain an independent audit.
+Opening live capital is not a vulnerability fix. A send still needs an open HSM or KMS session, a confined runner, a funding signature, and the owner gates in `policy/desk-live.yaml`. The default is one owner. This tree does not contain an independent audit.

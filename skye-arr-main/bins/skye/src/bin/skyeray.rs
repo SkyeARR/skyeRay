@@ -55,6 +55,7 @@ fn one_verb(word: &str) -> i32 {
         "sbom" => cargo_status(&["cyclonedx"]),
         "ci" => cargo_status(&["test", "--workspace", "--locked", "--offline"]),
         "repro" => repro(),
+        "dashboard" => dashboard(),
         "watchdog" => watchdog(&[]),
         other => {
             eprintln!("[skyeray] unknown command {other}");
@@ -70,7 +71,9 @@ fn cargo_build() -> i32 {
     set_default(&mut cmd, "CARGO_INCREMENTAL", "0");
     let remap = format!(
         "-C debuginfo=0 --remap-path-prefix={}{}",
-        std::env::current_dir().map(|dir| dir.display().to_string()).unwrap_or_else(|_| ".".to_owned()),
+        std::env::current_dir()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_else(|_| ".".to_owned()),
         "=skyeray"
     );
     set_default(&mut cmd, "RUSTFLAGS", &remap);
@@ -102,6 +105,20 @@ fn status(mut cmd: Command) -> i32 {
     }
 }
 
+fn dashboard() -> i32 {
+    let Some(bin) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("skye")))
+        .filter(|path| path.is_file())
+    else {
+        eprintln!("[skyeray] skye is not next to this binary");
+        return 2;
+    };
+    let mut cmd = Command::new(bin);
+    cmd.arg("dashboard");
+    status(cmd)
+}
+
 fn repro() -> i32 {
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/repro-check.sh");
     let mut cmd = Command::new("sh");
@@ -122,9 +139,5 @@ fn watchdog(args: &[String]) -> i32 {
 fn watchdog_bin() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let path = exe.parent()?.join("codebase-watchdog");
-    if path.is_file() {
-        Some(path)
-    } else {
-        None
-    }
+    if path.is_file() { Some(path) } else { None }
 }

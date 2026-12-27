@@ -3,7 +3,7 @@
 //!
 //! This is not an HTLC and not a sandwich. Cross-chain legs are not atomic:
 //! a failed sell does not unwind the buy. The gate therefore refuses the
-//! signer unless two distinct approvers, the notional cap, an optional
+//! signer unless the configured approver count, the notional cap, an optional
 //! Welford band, and a 10% net-over-all-in check all pass. A model note can
 //! only veto. There is no CEX quote origin. Mainnet identities can be priced
 //! and hashed. A broadcast still needs a signature, a known-network trio, and
@@ -112,10 +112,12 @@ pub struct TriLegPlan {
     pub sell: Leg,
     /// Bitcoin settle.
     pub settle: Leg,
-    /// First operator. Must differ from [`Self::approver_b`].
+    /// First operator.
     pub approver_a: String,
-    /// Second operator.
+    /// Second operator. Empty is allowed when `approvers_required` is 1.
     pub approver_b: String,
+    /// 1 is one owner. 2 keeps two distinct names.
+    pub approvers_required: u8,
     /// Maximum buy notional. A larger size is a hold.
     pub cap_atomic: u128,
     /// Recent direct spreads, parts per million. Fewer than two does not block.
@@ -194,10 +196,15 @@ pub fn evaluate(plan: &TriLegPlan) -> TriLegDecision {
     let hold = match economics {
         None => Some(HoldReason::Shape),
         Some(_) if !shape_ok(plan) => Some(HoldReason::Shape),
-        Some(_) if !approvers_ok(&plan.approver_a, &plan.approver_b) => Some(HoldReason::Approver),
-        Some(_) if plan.buy.notional_atomic == 0
-            || plan.buy.notional_atomic > plan.cap_atomic
-            || plan.buy.notional_atomic > crate::gate_law::NOTIONAL_CAP =>
+        Some(_)
+            if !approvers_satisfy(plan.approvers_required, &plan.approver_a, &plan.approver_b) =>
+        {
+            Some(HoldReason::Approver)
+        }
+        Some(_)
+            if plan.buy.notional_atomic == 0
+                || plan.buy.notional_atomic > plan.cap_atomic
+                || plan.buy.notional_atomic > crate::gate_law::NOTIONAL_CAP =>
         {
             Some(HoldReason::Notional)
         }
@@ -292,7 +299,9 @@ pub fn sign_if_clear(
     decision: &TriLegDecision,
     sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, &'static str>,
 ) -> Result<Option<Vec<u8>>, &'static str> {
-    if decision.hold.is_some() || Clearance::admit(decision.gross, decision.all_in, decision.notional_atomic, 0).is_none() {
+    if decision.hold.is_some()
+        || Clearance::admit(decision.gross, decision.all_in, decision.notional_atomic, 0).is_none()
+    {
         return Ok(None);
     }
     let signature = sign(&decision.decision_hash)?;
@@ -351,10 +360,17 @@ fn shape_ok(plan: &TriLegPlan) -> bool {
         && plan.settle.proceeds_atomic == 0
 }
 
-fn approvers_ok(left: &str, right: &str) -> bool {
+fn approvers_satisfy(required: u8, left: &str, right: &str) -> bool {
     let left = left.trim();
     let right = right.trim();
-    identifier_ok(left) && identifier_ok(right) && left != right
+    if !identifier_ok(left) {
+        return false;
+    }
+    match required {
+        1 => right.is_empty() || (identifier_ok(right) && left != right),
+        2 => identifier_ok(right) && left != right,
+        _ => false,
+    }
 }
 
 fn identifier_ok(value: &str) -> bool {
@@ -439,6 +455,7 @@ fn decision_hash(
     push_leg(&mut hasher, &plan.sell);
     push_leg(&mut hasher, &plan.settle);
     hasher.update(plan.cap_atomic.to_be_bytes());
+    hasher.update([plan.approvers_required]);
     hasher.update((plan.approver_a.len() as u32).to_be_bytes());
     hasher.update(plan.approver_a.as_bytes());
     hasher.update((plan.approver_b.len() as u32).to_be_bytes());
@@ -523,6 +540,7 @@ mod tests {
             settle: leg(LegChain::Bitcoin, LegNet::Signet, LegSide::Settle, 0, 0, 10),
             approver_a: "alice".into(),
             approver_b: "bob".into(),
+            approvers_required: 2,
             cap_atomic: cap,
             spread_samples_ppm: Vec::new(),
             band_ceiling_ppm: 1_000_000,
@@ -579,7 +597,10 @@ mod tests {
         forged.net = 0;
         forged.live_spend_allowed = true;
         assert_eq!(signs_of(&forged), 0);
-        assert_eq!(sends_of(&forged, Some(&[1]), "yes").expect("forged loss"), 0);
+        assert_eq!(
+            sends_of(&forged, Some(&[1]), "yes").expect("forged loss"),
+            0
+        );
     }
 
     #[test]
@@ -602,6 +623,16 @@ mod tests {
         let decision = evaluate(&wide);
         assert_eq!(decision.hold, Some(HoldReason::Band));
         assert_eq!(signs_of(&decision), 0);
+    }
+
+    #[test]
+    fn one_owner_and_an_empty_second_name_is_not_an_approver_hold() {
+        let mut plan = clearing();
+        plan.approvers_required = 1;
+        plan.approver_b.clear();
+        let decision = evaluate(&plan);
+        assert_eq!(decision.hold, None);
+        assert_eq!(signs_of(&decision), 1);
     }
 
     #[test]
@@ -661,7 +692,10 @@ mod tests {
             sends_of(&decision, Some(&[9]), "no"),
             Err("live confirm is required")
         );
-        assert_eq!(sends_of(&decision, Some(&[9]), "yes").expect("mainnet send"), 1);
+        assert_eq!(
+            sends_of(&decision, Some(&[9]), "yes").expect("mainnet send"),
+            1
+        );
     }
 
     #[test]

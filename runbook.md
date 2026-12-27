@@ -115,6 +115,14 @@ Run these from `skye-arr-main/` unless a step says otherwise. `skyeray` does not
 
 `SKYE_SIGNER_BACKEND` is `software`, `kms`, `hsm`, or `auto`. `hsm` is `hsm://desk/signer` and opens only when `SKYE_PKCS11_MODULE` and `SKYE_PKCS11_PIN` are set. The PIN is not in this repository. `SKYE_OWNER_SIG` and `SKYE_JOURNAL_CREDIT` are the live funding gates. Do not put them in a shell history you commit.
 
+The default owner is one person. `policy/desk-live.yaml` sets `approvers_required: 1`. The two gates are a typed confirmation bound to the plan hash, then the hybrid seal. Ed25519 + ML-DSA-65 is one approver and two algorithms. Set `approvers_required: 2` only when a second person holds a different name and a different fingerprint. The dashboard does not sign and does not send. Bare `skye` does not open it:
+
+```sh
+./target/debug/skyeray dashboard
+```
+
+It binds `127.0.0.1:8741`, prints a URL with the session token in the fragment, and tries `xdg-open`. The token is not written to disk. The page reads `GET /api/v1/desk` and `GET /api/v1/events`. A typed confirmation that does not contain the first 8 hex characters of the plan hash is refused, and the same text cannot be reused for a different plan. Binding the text does not produce a signature. The seal still has to be checked by the existing verifier over that payload. Cards that say UNVERIFIED were not measured.
+
 Incident, key rotation, monitoring, and reconciliation stay in `skye-arr-main/docs/runbooks/`. Those files assume you already know the order above.
 
 ## Repository map

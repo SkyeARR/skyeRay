@@ -38,5 +38,5 @@ Callers must build a `Plan` and an armed `CapitalTicket` before submission. The 
 
 Answered by the owner:
 
-* The ticket is armed by two distinct approvers, `SKYE_APPROVER_A` and `SKYE_APPROVER_B`. The second vote is the second name. It is not stored on a chain.
+* The ticket is armed by the owner. The default count is one. `SKYE_APPROVERS_REQUIRED=2` still demands a second distinct name, `SKYE_APPROVER_B`. The typed confirmation is a deliberate-action gate, not that second person. It is not stored on a chain.
 * Per-chain submission is accepted for Ethereum, Bitcoin, and Solana. The default network is mainnet. The recorded test networks still parse.

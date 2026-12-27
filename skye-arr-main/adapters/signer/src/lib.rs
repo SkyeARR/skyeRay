@@ -204,6 +204,14 @@ impl ConfiguredSigner {
             Self::Software(_) | Self::Kms(_) => Ok(()),
         }
     }
+
+    /// Set the HSM quorum. Software and KMS ignore it. `2` is two people; any other value is one owner.
+    pub fn set_required(&self, required: usize) -> Result<(), SignerError> {
+        match self {
+            Self::Hsm(inner) => inner.set_required(required),
+            Self::Software(_) | Self::Kms(_) => Ok(()),
+        }
+    }
 }
 
 /// Open the backend the operator named. `dir` is used only for `software` and for `auto` without a sidecar.

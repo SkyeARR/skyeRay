@@ -75,7 +75,8 @@ pub(crate) fn require_desk_plan(chain_name: &str) -> Result<(), String> {
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(now.saturating_add(300));
-    let idempotency_key = std::env::var("SKYE_IDEMPOTENCY_KEY").unwrap_or_else(|_| PLAN_ID.to_owned());
+    let idempotency_key =
+        std::env::var("SKYE_IDEMPOTENCY_KEY").unwrap_or_else(|_| PLAN_ID.to_owned());
     let plan = domain_execution::Plan {
         venue: chain_name.to_owned(),
         chain,
@@ -87,7 +88,8 @@ pub(crate) fn require_desk_plan(chain_name: &str) -> Result<(), String> {
         idempotency_key,
         plan_hash_version: domain_execution::plan_runner::PLAN_HASH_VERSION,
     };
-    plan.validate(now).map_err(|err| format!("plan refused: {err:?}"))
+    plan.validate(now)
+        .map_err(|err| format!("plan refused: {err:?}"))
 }
 
 #[cfg(test)]
@@ -117,12 +119,15 @@ pub(crate) struct DeskOutcome {
     pub key_id: String,
 }
 
-/// Dual control and the notional cap. An empty approver is a safety denial.
+/// Owner gate and the notional cap. An empty owner is a safety denial.
+/// `approvers_required` 1 is one person. 2 still demands two distinct names.
 pub(crate) struct GateInput {
-    /// Operator name. One is enough.
+    /// Operator name. One is enough when `approvers_required` is 1.
     pub approver_a: String,
-    /// Optional second name. Not required.
+    /// Second name. Used only when `approvers_required` is 2.
     pub approver_b: String,
+    /// 1 or 2. Zero is not a value this struct accepts from policy.
+    pub approvers_required: u8,
     /// Size the risk check compares with the cap.
     pub notional_atomic: u128,
     /// Maximum notional. A larger size is a risk rejection.
@@ -143,20 +148,32 @@ impl GateInput {
     /// Environment values. A missing name stays empty and fails closed.
     pub(crate) fn from_env() -> Self {
         Self {
-            approver_a: std::env::var("SKYE_APPROVER_A").unwrap_or_default(),
+            approver_a: std::env::var("SKYE_OWNER")
+                .or_else(|_| std::env::var("SKYE_APPROVER_A"))
+                .unwrap_or_default(),
             approver_b: std::env::var("SKYE_APPROVER_B").unwrap_or_default(),
+            approvers_required: match std::env::var("SKYE_APPROVERS_REQUIRED") {
+                Ok(value) if value == "2" => 2,
+                _ => 1,
+            },
             notional_atomic: env_u128("SKYE_NOTIONAL_ATOMIC").unwrap_or(1),
             cap_atomic: env_u128("SKYE_CAP_ATOMIC").unwrap_or(u128::MAX / 4),
             risk_fault: false,
             profit_ready: profit_from_env(),
             owner_signature: std::env::var("SKYE_OWNER_SIG").unwrap_or_default(),
-            journal_credit: env_u128("SKYE_JOURNAL_CREDIT").and_then(|value| u64::try_from(value).ok()),
+            journal_credit: env_u128("SKYE_JOURNAL_CREDIT")
+                .and_then(|value| u64::try_from(value).ok()),
         }
     }
 
     fn open_pair(&self) -> bool {
         let name = self.approver_a.trim();
-        !name.is_empty() && name.len() <= 64
+        let other = self.approver_b.trim();
+        let name_ok = !name.is_empty() && name.len() <= 64;
+        if self.approvers_required <= 1 {
+            return name_ok;
+        }
+        name_ok && !other.is_empty() && other.len() <= 64 && name != other
     }
 }
 
@@ -344,7 +361,9 @@ fn price_ok(mode: ExecutionMode, source: &str) -> bool {
 }
 
 fn env_u128(name: &str) -> Option<u128> {
-    std::env::var(name).ok().and_then(|value| value.parse().ok())
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse().ok())
 }
 
 /// Live funding check. Dry-run does not spend, so it skips the ledger.
@@ -356,8 +375,10 @@ fn treasury_before_send(mode: ExecutionMode, gate: &GateInput) -> Result<(), Str
     if mode != ExecutionMode::Live {
         return Ok(());
     }
-    let amount = u64::try_from(gate.notional_atomic).map_err(|_| "notional does not fit the ledger".to_owned())?;
-    let cap = u64::try_from(gate.cap_atomic).map_err(|_| "cap does not fit the ledger".to_owned())?;
+    let amount = u64::try_from(gate.notional_atomic)
+        .map_err(|_| "notional does not fit the ledger".to_owned())?;
+    let cap =
+        u64::try_from(gate.cap_atomic).map_err(|_| "cap does not fit the ledger".to_owned())?;
     let credit = gate.journal_credit.unwrap_or(amount);
     let funding = domain_capital::treasury::FundingRecord {
         epoch: 1,
@@ -455,6 +476,7 @@ fn open_gate() -> GateInput {
     GateInput {
         approver_a: "alice".into(),
         approver_b: "bob".into(),
+        approvers_required: 1,
         notional_atomic: 1,
         cap_atomic: 10,
         risk_fault: false,
@@ -730,16 +752,18 @@ mod tests {
             gate: &gate,
             breaker: &mut breaker,
         };
-        assert!(run_plan(
-            ExecutionMode::Live,
-            signer_handle(&signer),
-            &tagged_eth(),
-            "ETH",
-            b"0xabcd",
-            &mut pass,
-            &mut broadcast,
-        )
-        .is_err());
+        assert!(
+            run_plan(
+                ExecutionMode::Live,
+                signer_handle(&signer),
+                &tagged_eth(),
+                "ETH",
+                b"0xabcd",
+                &mut pass,
+                &mut broadcast,
+            )
+            .is_err()
+        );
         assert!(!called.load(Ordering::SeqCst));
 
         gate.owner_signature = "ab".repeat(32);
@@ -749,16 +773,18 @@ mod tests {
             gate: &gate,
             breaker: &mut breaker,
         };
-        assert!(run_plan(
-            ExecutionMode::Live,
-            signer_handle(&signer),
-            &tagged_eth(),
-            "ETH",
-            b"0xabcd",
-            &mut pass,
-            &mut broadcast,
-        )
-        .is_err());
+        assert!(
+            run_plan(
+                ExecutionMode::Live,
+                signer_handle(&signer),
+                &tagged_eth(),
+                "ETH",
+                b"0xabcd",
+                &mut pass,
+                &mut broadcast,
+            )
+            .is_err()
+        );
         assert!(!called.load(Ordering::SeqCst));
     }
 

@@ -616,10 +616,14 @@ fn arb_samples(body: &BTreeMap<String, Value>) -> Result<Vec<u32>, ApiError> {
 /// Typed preview. The response does not echo approver names or the model note.
 /// Signer and broadcast stay false: this route cannot spend.
 fn arb_preview(body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, Value>), ApiError> {
-    require(body, &[
-        "approver_a", "approver_b", "buy_notional", "buy_fee", "sell_proceeds",
+    let mut fields = vec![
+        "approver_a", "buy_notional", "buy_fee", "sell_proceeds",
         "sell_fee", "settle_fee", "cap", "solana_net", "ethereum_net", "bitcoin_net",
-    ])?;
+    ];
+    if matches!(body.get("approvers_required"), Some(Value::Integer(2))) {
+        fields.push("approver_b");
+    }
+    require(body, &fields)?;
     let band = match body.get("band_ceiling_ppm") {
         None => 1_000_000u32,
         Some(Value::Integer(value)) if *value >= 0 && *value <= i128::from(u32::MAX) => *value as u32,
@@ -659,7 +663,10 @@ fn arb_preview(body: &BTreeMap<String, Value>) -> Result<(u16, BTreeMap<String, 
             origin: domain_execution::tri_leg::QuoteOrigin::DirectChain,
         },
         approver_a: text_field(body, "approver_a")?,
-        approver_b: text_field(body, "approver_b")?,
+        approver_b: match body.get("approver_b") {
+            Some(_) => text_field(body, "approver_b")?,
+            None => String::new(),
+        },
         cap_atomic: u128_field(body, "cap")?,
         spread_samples_ppm: arb_samples(body)?,
         band_ceiling_ppm: band,

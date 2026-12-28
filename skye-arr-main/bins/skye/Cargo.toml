@@ -34,6 +34,7 @@ domain-execution = { path = "../../domains/execution", version = "0.1.0" }
 domain-advisory = { path = "../../domains/advisory", version = "0.1.0" }
 domain-risk = { workspace = true }
 sha2 = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

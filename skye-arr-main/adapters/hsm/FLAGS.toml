@@ -1,117 +1,177 @@
 # Every flag the desk reads. This file is the list. Loaders live next to it.
 # name | what it sets
+#
+# A line that starts with '#' is not a flag. adapters/hsm/tuners/src/lib.rs
+# flags() skips it. get() returns nothing for a name that is not listed below.
+#
+# Public values are filled in the purpose column as "public: ...".
+# That is the value the process uses when the variable is unset.
+# Unset means there is no public default. Do not invent one.
+#
+# Where the others live:
+# - Policy the env can override: skye-arr-main/policy/desk-live.yaml
+#   network mainnet, signer hsm, broadcast after_gates, confirm policy,
+#   price_source binance, price_host data-api.binance.vision,
+#   chain ethereum, owner desk-owner, notional_atomic 1, cap_atomic 1000000,
+#   global_drawdown_limit_ppm 200000, maximum_domain_exposure_ppm 600000,
+#   journal_dir .skye/journal, key_dir .skye/keys, read_dir .skye/read, ticks 1.
+#   Loader: bins/skye/src/production.rs LivePolicy::load.
+# - Encrypted provider hosts and the rate budget: skye-arr-main/policy/desk-vault.sops.yaml
+#   Read by adapters/jsonrpc/src/rate_budget.rs default_read_urls and default_dial_url.
+#   Those hosts are not pasted here. SKYE_RPC_URL and SKYE_READ_URLS override them.
+# - Operator secrets. Not in this file, not in git, not in a comment:
+#   SKYE_API_KEY, SKYE_API_SECRET, SKYE_BINANCE_KEY, SKYE_BINANCE_SECRET,
+#   SKYE_COINBASE_KEY, SKYE_COINBASE_SECRET, SKYE_COINBASE_PASSPHRASE,
+#   SKYE_INFURA_KEY, SKYE_PKCS11_PIN, SKYE_SIGNER_PASSPHRASE, SKYE_SIGN_PASSPHRASE,
+#   SKYE_OWNER_SIG, SKYE_KMS_URL, SKYE_KMS_KEY_ID, SKYE_KMS_PUBLIC_HEX,
+#   SKYE_BTC_KEY, SKYE_SOL_KEY, SKYE_RAW_TX_HEX.
+#   Type the PIN and the software passphrase at the shell. SKYE_INFURA_KEY is not
+#   in the vault file. The HSM key stays on the token.
+# - HSM grant bytes: adapters/hsm/src/knobs.rs reads SKYE_APPROVER_A_FP and
+#   SKYE_APPROVER_EXPIRY. The spoken tuner reads SKYE_OWNER_FP and
+#   SKYE_OWNER_EXPIRY in adapters/hsm/tuners/src/lib.rs. Same owner. Two readers.
+# - Probe children are not operator settings. Search SKYE_ERRNO_CHILD,
+#   SKYE_SECCOMP_CHILD, SKYE_SIGNAL_CHILD, SKYE_TRAP_CHILD, SKYE_SIGIO_PROBE,
+#   SKYE_LL_ROLE, and SKYE_LL_ROOT under adapters/integrity and bins/sandbox-exec.
+# - SKYE_APPROVAL_DIR is read by bins/skye/src/dashboard.rs. It is listed here.
 
-SKYE_ADMIN_DOMAINS | Admin domain list for the sensory lane.
-SKYE_API | Model API spend used by the runner score.
-SKYE_API_KEY | Venue or model API key. Not a signer key.
-SKYE_API_SECRET | Venue or model API secret.
-SKYE_ADDRESS | Desk address used by SKYE BALANCE and RAY BALANCE.
-SKYE_APPROVER_A | Owner name when SKYE_OWNER is unset. policy/desk-live.yaml supplies the default.
-SKYE_APPROVER_A_FP | 64 hex characters. SHA-256 of the owner certificate. Not the certificate.
-SKYE_APPROVER_EXPIRY | Unix time when the owner grant expires.
-SKYE_ARB_PROBE | When yes, the arb command prices without a live send.
-SKYE_ARB_SIGN | When yes, a clear arb plan may be signed.
-SKYE_ASSET_PAIR | Plan pair, default DESK/USD.
-SKYE_BAND_CEILING_PPM | Spread band ceiling for the tri-leg hold.
-SKYE_BINANCE_KEY | Binance key. Venue orders stay closed without it.
-SKYE_BINANCE_SECRET | Binance secret.
-SKYE_BITCOIN_COOKIE | Bitcoin Core cookie path. Not opened by the default desk.
-SKYE_BITCOIN_NET | Bitcoin network name for the arb leg.
-SKYE_BOOK_ARCHIVE | Local book archive path.
-SKYE_BROADCAST | 0 holds the send. Any other value leaves the policy gate in charge.
-SKYE_BTC_DEST | Bitcoin destination for a cross-arb tag.
-SKYE_BTC_KEY | Bitcoin key path for an explicit operator command.
-SKYE_BUDGET_CAP | Session budget cap.
-SKYE_BUDGET_SPENT | Session budget already spent.
-SKYE_BUY_FEE | Buy-leg fee for the arb command.
-SKYE_BUY_IN | Buy-in atomic amount for the runner score.
-SKYE_CAP_ATOMIC | Notional cap.
-SKYE_CHAIN | ethereum, bitcoin, or solana. Overrides policy/desk-live.yaml.
-SKYE_CLIENT_ORDER_ID | Venue client order id.
-SKYE_COINBASE_KEY | Coinbase key.
-SKYE_COINBASE_PASSPHRASE | Coinbase passphrase.
-SKYE_COINBASE_SECRET | Coinbase secret.
-SKYE_COMPUTE | Compute spend used by the runner score.
-SKYE_CONNECT_PORTS | Sandbox connect-port allowlist.
-SKYE_DECISION | Frozen decision text for the runner score.
-SKYE_E2E_READ | Read root for the e2e dry run.
-SKYE_ERRNO_CHILD | Sandbox errno probe child marker.
-SKYE_ETHEREUM_NET | Ethereum network name for the arb leg.
-SKYE_EXCHANGE | Exchange name for a gather read.
-SKYE_EXCHANGE_URL | Exchange URL for a gather read.
-SKYE_EXPECTED_VALUE | Expected value for a priced step.
-SKYE_GROSS_ATOMIC | Gross atomic amount for the arb and runner score.
-SKYE_HEARTBEAT_PATH | Heartbeat file path.
-SKYE_HOLDERS | Holder file path.
-SKYE_HOLD_PATH | File written by skye hold and ray hold. A present file holds the send.
-SKYE_HSM_TEST | 1 runs the provisioned-token test. The Zig module test does not need it.
-SKYE_IDEMPOTENCY_KEY | Plan idempotency key.
-SKYE_INFURA_KEY | Infura key. Not stored in the vault file.
-SKYE_INFURA_URL | Infura URL override.
-SKYE_JOURNAL_CREDIT | Journal credit for the epoch.
-SKYE_JOURNAL_DIR | Journal directory.
-SKYE_KEY_DIR | Key directory. Software seals only. The HSM key stays on the token.
-SKYE_KMS_KEY_ID | KMS sidecar key id.
-SKYE_KMS_PUBLIC_HEX | KMS sidecar public key, hex.
-SKYE_KMS_URL | KMS sidecar URL.
-SKYE_LIVE_CONFIRM | yes arms the older live runner when policy is not the gate.
-SKYE_LL_ROLE | Landlock role for a confinement probe.
-SKYE_LL_ROOT | Landlock root for a confinement probe.
-SKYE_MODEL_NOTE | Model note. Untrusted. Cannot arm a ticket.
-SKYE_MODEL_RUNNER | Model runner path.
-SKYE_NOTIONAL_ATOMIC | Notional the risk check compares with the cap.
-SKYE_OBSERVED | Observed text for the runner score.
-SKYE_OFFLINE | 1 does not dial and does not send.
-SKYE_OPERATOR_LOCK | Operator lock path.
-SKYE_OWNER | Owner name. SKYE_APPROVER_A is the same person when this is unset.
-SKYE_OWNER_EXPIRY | Listed so the name is locatable. The live grant uses SKYE_APPROVER_EXPIRY.
-SKYE_OWNER_FP | Listed so the name is locatable. The live grant uses SKYE_APPROVER_A_FP.
-SKYE_OWNER_SIG | Owner funding signature, hex.
-SKYE_PKCS11_ED25519_LABEL | Ed25519 key label. Default skye-desk-ed25519.
-SKYE_PKCS11_MODULE | PKCS#11 module path. Missing file leaves the token closed.
-SKYE_PKCS11_MODULES | Comma-separated replica module paths. A replica that does not open is skipped.
-SKYE_PKCS11_PIN | User PIN. Never printed.
-SKYE_PKCS11_POOL | Session count on one module. Clamped to 1..=16. Default 4.
-SKYE_PKCS11_SECP_LABEL | secp256k1 key label. Default skye-desk-secp256k1.
-SKYE_PKCS11_TOKEN_LABEL | Token label. Default skye-desk.
-SKYE_PLAN_EXPIRY | Plan expiry unix time.
-SKYE_PLAN_LIMIT | Plan limit price.
-SKYE_PLAN_SIZE | Plan size.
-SKYE_PRICE_URL | Price URL override.
-SKYE_RAW_TX_HEX | Emergency already-signed payload. Not the default path.
-SKYE_READ_ROOT | Landlock read root.
-SKYE_READ_URLS | Read URL allowlist.
-SKYE_RECV_FEE | Receive fee for the runner score.
-SKYE_RPC_URL | Live RPC URL. https only.
-SKYE_RUN_SECS | Resident run bound, seconds.
-SKYE_SANDBOX_EXEC | Sandbox exec helper path.
-SKYE_SECCOMP_CHILD | Seccomp probe child marker.
-SKYE_SELL_FEE | Sell-leg fee for the arb command.
-SKYE_SEND_FEE | Send fee for the runner score.
-SKYE_SESSION_SECS | Session length.
-SKYE_SIDE | BUY or SELL. SKYE BUY and SKYE SELL set this for the live plan.
-SKYE_SETTLE_FEE | Settle-leg fee for the arb command.
-SKYE_SHIM_MARK | Landlock shim mark.
-SKYE_SIGIO_PROBE | SIGIO probe marker.
-SKYE_SIGNAL_CHILD | Signal probe child marker.
-SKYE_SIGNER_BACKEND | software, kms, hsm, or auto. The default pathway is hsm.
-SKYE_SIGNER_PASSPHRASE | Passphrase for an explicit software seal. Not an HSM PIN.
-SKYE_SIGN_PASSPHRASE | Alternate software passphrase name.
-SKYE_SOLANA_NET | Solana network name for the arb leg.
-SKYE_SOL_BLOCKHASH | Solana recent blockhash.
-SKYE_SOL_KEY | Solana key path for an explicit operator command.
-SKYE_SOL_OWNER | Solana owner address for an ATA read.
-SKYE_STEP_COST | Priced step cost.
-SKYE_STREAK | Arb streak file.
-SKYE_TAPE | Local tape path.
-SKYE_TAPE_LOOKBACK_SECS | Tape lookback.
-SKYE_TAPE_PULL | Tape pull marker.
-SKYE_TICKS | Resident tick count.
-SKYE_TOKENS | Token spend for the runner score.
-SKYE_TOKEN_COST | Token cost for a priced step.
-SKYE_TRAP_CHILD | Trap probe child marker.
-SKYE_TXID | Transaction id for reconcile.
-SKYE_VENUE | binance or coinbase.
-SKYE_VENUE_SIDE | BUY or SELL. Spoken buy and sell set this for the venue order.
-SKYE_VENUE_SYMBOL | Venue symbol.
-SKYE_WELFORD_PPM | Welford samples for the arb band.
+# Desk identity. One owner. The hybrid seal is two algorithms, not a second person.
+SKYE_OWNER | public: desk-owner. policy/desk-live.yaml. Wins over SKYE_APPROVER_A.
+SKYE_APPROVER_A | public: desk-owner, only when SKYE_OWNER is unset. Same person.
+SKYE_APPROVER_A_FP | unset. 64 hex characters. SHA-256 of the owner certificate. adapters/hsm/src/knobs.rs. Not the certificate.
+SKYE_APPROVER_EXPIRY | unset. Unix seconds. A grant at or before now does not count. adapters/hsm/src/knobs.rs.
+SKYE_OWNER_FP | unset. 64 hex characters. Spoken tuner only. adapters/hsm/tuners/src/lib.rs owner_fingerprint. Not the knobs grant.
+SKYE_OWNER_EXPIRY | unset. Unix seconds. Spoken tuner only. adapters/hsm/tuners/src/lib.rs owner_expiry. Not the knobs grant.
+SKYE_OWNER_SIG | secret. Hex, at least 32 bytes. bins/skye/src/cli.rs. Not stored in this repo.
+SKYE_MODEL_NOTE | public: empty. Untrusted. Cannot arm a ticket. bins/skye/src/arb.rs.
+
+# Send holds. Either hold is enough. A missing gate still fails closed.
+SKYE_OFFLINE | public hold: 1. Does not dial and does not send. Any other value dials.
+SKYE_BROADCAST | public hold: 0. Any other value leaves policy/desk-live.yaml broadcast after_gates in charge.
+SKYE_HOLD_PATH | public: .skye/hold. A present file holds the send. adapters/hsm/tuners/src/lib.rs hold_path.
+SKYE_LIVE_CONFIRM | public switch: yes, and only when policy/desk-live.yaml is not the gate. bins/skye/src/lib.rs.
+
+# Policy fields the environment may override. Defaults are desk-live.yaml.
+SKYE_CHAIN | public: ethereum. Also bitcoin or solana. bins/skye/src/production.rs.
+SKYE_SIGNER_BACKEND | public: hsm. Also software, kms, or auto. --dry-run defaults to software. bins/skye/src/lib.rs open_signer.
+SKYE_JOURNAL_DIR | public: .skye/journal.
+SKYE_KEY_DIR | public: .skye/keys. Software seals only. The HSM key stays on the token.
+SKYE_READ_ROOT | public: .skye/read. Landlock read root. Falls back to SKYE_KEY_DIR on the older runner.
+SKYE_TICKS | public: 1. Clamped to 1..=400. bins/skye/src/lib.rs resident_loop.
+SKYE_RUN_SECS | public: 0. A positive value is the resident bound, capped at 900 seconds.
+SKYE_NOTIONAL_ATOMIC | public: 1, from policy. --arb requires the variable itself. bins/skye/src/arb.rs.
+SKYE_CAP_ATOMIC | public: 1000000, from policy. Runner from_env uses 85070591730234615865843651857942052863 only when policy is not the caller.
+SKYE_JOURNAL_CREDIT | unset. None uses the notional, which balances. A different credit freezes the desk. bins/skye/src/runner.rs.
+
+# Plan the desk builds. Defaults are enough for require_desk_plan.
+SKYE_ASSET_PAIR | public: DESK/USD.
+SKYE_SIDE | public: BUY. SELL is the other value. SKYE BUY and SKYE SELL set the side without the environment.
+SKYE_PLAN_SIZE | public: 1.
+SKYE_PLAN_LIMIT | public: 1.
+SKYE_PLAN_EXPIRY | public: now plus 300 seconds.
+SKYE_IDEMPOTENCY_KEY | public: desk-plan.
+SKYE_SOL_BLOCKHASH | public placeholder: 11111111111111111111111111111111. Solana plan only. bins/skye/src/runner.rs.
+SKYE_APPROVAL_DIR | public: .skye/approvals. Pending typed confirmation. bins/skye/src/dashboard.rs. Not a second approver.
+
+# Price and tape. Public market data. Not a venue order.
+SKYE_PRICE_URL | unset. Unset uses price_host data-api.binance.vision from policy/desk-live.yaml.
+SKYE_EXCHANGE | public: binance. adapters/sensory/src/lib.rs.
+SKYE_EXCHANGE_URL | public: https://api.binance.com. Must be https.
+SKYE_TAPE | unset. Local tape path. Unset reads one public Kraken page. bins/skye/src/quote.rs.
+SKYE_TAPE_PULL | public switch: 1 pulls one page into SKYE_TAPE.
+SKYE_TAPE_LOOKBACK_SECS | public: 21600. Six hours. bins/skye/src/quote.rs.
+SKYE_BOOK_ARCHIVE | unset. Depth archive path. adapters/gather/src/archive.rs.
+SKYE_HOLDERS | unset. Holder file. Absent file is skipped. bins/skye/src/lib.rs.
+SKYE_STREAK | unset. Arb streak file. bins/cross-arb/src/main.rs.
+SKYE_WELFORD_PPM | public: empty. Comma-separated, at most 64 samples. bins/skye/src/arb.rs.
+
+# Reads. Hosts that are not set here come from the encrypted vault.
+SKYE_RPC_URL | unset. https only. Unset live send uses the first dialable mainnet origin in policy/desk-vault.sops.yaml.
+SKYE_READ_URLS | unset. Comma-separated https origins. Unset uses adapters/jsonrpc default_read_urls for SKYE_CHAIN.
+SKYE_ADMIN_DOMAINS | unset. Comma-separated. When set, the count must match SKYE_READ_URLS. bins/skye/src/lib.rs.
+SKYE_CONNECT_PORTS | unset. Comma-separated. Live uses the RPC port, then this list, then 443.
+SKYE_INFURA_URL | unset. Optional override. adapters/jsonrpc/src/rate_budget.rs. The key is SKYE_INFURA_KEY and is not in the vault file.
+SKYE_ADDRESS | unset. Desk address for SKYE BALANCE and RAY BALANCE. bins/skye/src/lib.rs.
+SKYE_SOL_OWNER | unset. Solana address for an ATA read. bins/skye/src/lib.rs.
+SKYE_TXID | unset. Required by reconcile. bins/skye/src/lib.rs.
+SKYE_BITCOIN_COOKIE | unset. Bitcoin Core cookie path. adapters/utxo/src/esplora.rs. The default desk does not open it.
+
+# Venue order. Closed until the matching secret pair is present. adapters/jsonrpc/src/orders.rs.
+SKYE_VENUE | public: binance. Also coinbase.
+SKYE_VENUE_SYMBOL | public: ETHUSDT.
+SKYE_VENUE_SIDE | public: BUY. SELL is the other value. Spoken buy and sell override it.
+SKYE_CLIENT_ORDER_ID | public: deskplan.
+SKYE_API_KEY | secret. Venue or model key. Not a signer key. adapters/sensory/src/lib.rs.
+SKYE_API_SECRET | secret. Venue or model secret.
+SKYE_BINANCE_KEY | secret. Venue orders stay closed without it.
+SKYE_BINANCE_SECRET | secret.
+SKYE_COINBASE_KEY | secret.
+SKYE_COINBASE_SECRET | secret.
+SKYE_COINBASE_PASSPHRASE | secret.
+SKYE_INFURA_KEY | secret. Not stored in policy/desk-vault.sops.yaml. bins/cross-arb/src/main.rs.
+
+# Signer. hsm is the default pathway. The token stays closed until the module and PIN are present.
+SKYE_PKCS11_MODULE | unset. PKCS#11 module path. Missing file leaves the token closed. adapters/hsm/src/knobs.rs.
+SKYE_PKCS11_MODULES | unset. Comma-separated replica paths. A replica that does not open is skipped.
+SKYE_PKCS11_PIN | secret. User PIN. Never printed. Never committed.
+SKYE_PKCS11_POOL | public: 4. Clamped to 1..=16.
+SKYE_PKCS11_TOKEN_LABEL | public: skye-desk.
+SKYE_PKCS11_ED25519_LABEL | public: skye-desk-ed25519.
+SKYE_PKCS11_SECP_LABEL | public: skye-desk-secp256k1.
+SKYE_HSM_TEST | public switch: 1 runs the provisioned-token test. The Zig module test does not need it.
+SKYE_KMS_URL | secret. HTTP sidecar URL. All three SKYE_KMS_* are required for kms. bins/skye/src/lib.rs open_signer.
+SKYE_KMS_KEY_ID | secret. Sidecar key id.
+SKYE_KMS_PUBLIC_HEX | secret. Sidecar public key, hex.
+SKYE_SIGNER_PASSPHRASE | secret. Software seal only. Not an HSM PIN. Required when SKYE_ARB_SIGN=yes.
+SKYE_SIGN_PASSPHRASE | secret. Alternate software passphrase. adapters/sensory/src/lib.rs.
+
+# Arb command. These have no public default. bins/skye/src/arb.rs plan_from_env.
+SKYE_ARB_PROBE | public switch: yes prices and does not send.
+SKYE_ARB_SIGN | public switch: yes may sign a clear plan. Still needs the software passphrase.
+SKYE_SOLANA_NET | unset. devnet or mainnet-beta.
+SKYE_ETHEREUM_NET | unset. sepolia or mainnet.
+SKYE_BITCOIN_NET | unset. signet or mainnet.
+SKYE_BUY_FEE | unset. Atomic. Required by --arb.
+SKYE_SELL_FEE | unset. Atomic. Required by --arb.
+SKYE_SETTLE_FEE | unset. Atomic. Required by --arb.
+SKYE_GROSS_ATOMIC | unset. Required by --arb and the runner score.
+SKYE_BAND_CEILING_PPM | public: 1000000.
+SKYE_BTC_DEST | cross-arb only. bins/cross-arb default /tmp/testnets/legs/btc.pem. Not the live desk.
+SKYE_BTC_KEY | secret path. bins/cross-arb default /tmp/testnets/btc.pem is a test path, not a live key.
+SKYE_SOL_KEY | secret path. bins/cross-arb default /tmp/testnets/solana.pem is a test path, not a live key.
+SKYE_RAW_TX_HEX | secret. Emergency already-signed payload. Not the default path. bins/skye/src/lib.rs.
+
+# Runner score. No public defaults. A missing number does not clear the 10% gate. bins/skye/src/runner.rs.
+SKYE_BUY_IN | unset. Atomic.
+SKYE_SEND_FEE | unset. Atomic.
+SKYE_RECV_FEE | unset. Atomic.
+SKYE_API | unset. Model API spend. Not a key.
+SKYE_COMPUTE | unset. Compute spend.
+SKYE_TOKENS | public: 0.
+SKYE_DECISION | unset. Frozen decision text.
+SKYE_OBSERVED | unset. Observed text.
+
+# Session cast. 60 to 480 seconds. domains/execution/src/session_cast.rs.
+SKYE_SESSION_SECS | public: 60. Outside 60..=480 is refused.
+SKYE_EXPECTED_VALUE | unset. The provider-call gate stays closed until this is set.
+SKYE_TOKEN_COST | public: 0, and only after SKYE_EXPECTED_VALUE is set.
+SKYE_STEP_COST | unset. Setting it requires SKYE_BUDGET_SPENT and SKYE_BUDGET_CAP.
+SKYE_BUDGET_SPENT | unset. Required only after SKYE_STEP_COST is set.
+SKYE_BUDGET_CAP | unset. Required only after SKYE_STEP_COST is set.
+
+# Model bundle and the mission lock. Not the live send path.
+SKYE_MODEL_RUNNER | unset. Runner path. adapters/bundle/src/lib.rs.
+SKYE_SANDBOX_EXEC | unset. sandbox-exec helper path. adapters/bundle/src/lib.rs.
+SKYE_OPERATOR_LOCK | unset. bins/mission/src/main.rs. Blank is ignored.
+SKYE_E2E_READ | public switch: yes runs the ignored read-only venue dial. adapters/jsonrpc/src/venue.rs.
+
+# Confinement probes. Not read by the no-argument desk.
+SKYE_HEARTBEAT_PATH | unset. Supervisor fifo. adapters/integrity/src/lifecycle.rs. Unset means unwired.
+SKYE_LL_ROLE | probe. adapters/integrity/src/selftest.rs.
+SKYE_LL_ROOT | probe. adapters/integrity/src/selftest.rs.
+SKYE_SHIM_MARK | probe. bins/integrity/tests/landlock_lanes.rs.
+SKYE_ERRNO_CHILD | probe child. Set to 1 inside the child only. adapters/integrity/src/seccomp_comp.rs.
+SKYE_SECCOMP_CHILD | probe child. Set to 1 inside the child only.
+SKYE_SIGNAL_CHILD | probe child. Set to 1 inside the child only.
+SKYE_TRAP_CHILD | probe child. Set to 1 inside the child only.
+SKYE_SIGIO_PROBE | probe. adapters/integrity/src/harden.rs. Presence is the mark.
